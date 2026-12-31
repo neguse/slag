@@ -5,25 +5,32 @@ use slag_ir::*;
 
 /// How the groups of a program are divided into fours.
 ///
-/// The interpreter does not find this out from the instructions of the program.
-/// The code of a target has lost the instructions that nobody needs, and the target divides a group by what is left.
+/// In the place of a target this comes from the code of the target, and not from the program that runs.
+/// The code has lost the instructions that nobody needs, and the target divides a group by what is left.
 ///
 /// The sizes count as the source writes them, so this has to be made before [`specialize`](crate::specialize) puts numbers in the place of those that the host decides.
 /// Made later, it would compare other threads than the target does.
 #[derive(Clone, Debug)]
 pub struct Division {
     lang: Lang,
-    fours: Table<EntryId, Fours>,
+    fours: Table<EntryId, Option<Fours>>,
 }
 
 impl Division {
-    /// For a run in the place of the code for `lang`, which divides the group of each entry point in this way.
-    pub fn of_code(lang: Lang, fours: Table<EntryId, Fours>) -> Division {
+    /// For a run in the place of the code for `lang`. `fours` is [`Setup::fours`] of each entry point in that code.
+    pub fn of_code(lang: Lang, fours: Table<EntryId, Option<Fours>>) -> Division {
         Division { lang, fours }
     }
-    /// For a run in nobody's place.
+    /// For a run in nobody's place. As in Vulkan, a derivative divides the group by its shape when the source does not say it.
     pub fn own<P: Expanded>(m: &Module<P>) -> Division {
-        Division::of_code(Lang::Interp, Fours::of_module(m, Lang::Interp))
+        let of = |(_, e): (_, &EntryPoint)| {
+            let (funcs, _) = m.reached([e.func]);
+            let mut bodies = funcs.iter().map(|&f| &m.funcs[f].body);
+            let has_slopes = bodies.any(|b| b.insts.iter().any(|(_, i)| i.has_slopes()));
+            let by_shape = || Fours::natural(e.threads, Lang::Interp);
+            e.setup.fours.or_else(|| has_slopes.then(by_shape))
+        };
+        Division::of_code(Lang::Interp, m.entries.iter().map(of).collect())
     }
     pub fn bytes(&self) -> usize {
         let Division { lang: _, fours } = self;
@@ -46,7 +53,7 @@ impl Division {
         threads: [u32; 3],
         at: Span,
     ) -> Result<Fours, List<Diag>> {
-        let fours = self.fours[entry];
+        let fours = self.fours[entry].unwrap_or(Fours::Rows);
         match fours.misfit(threads.map(Some), at) {
             Some(d) => Err(List::from([d])),
             None => Ok(fours),

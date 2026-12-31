@@ -227,17 +227,12 @@ fn a_run_ends_where_only_the_run_can_tell() {
         assert_eq!(fault(&run, Some(2)), None, "{lang:?}");
     }
     // The code has no instruction for a value that nobody needs, but the interpreter runs the program as it is written.
-    // So Vulkan has not divided the group into quads, and Direct3D has.
+    // So no target has divided the group into quads, and six threads in a row are not enough for two fours.
     let source = program("", "3, 2, 1", "float unused = ddx_fine(v); all[id.x] = v;");
-    for (lang, wanted) in [
-        (Lang::Spirv, "E31211"),
-        (Lang::Glsl, "E31211"),
-        (Lang::Hlsl, "E31210"),
-        (Lang::Dxil, "E31210"),
-    ] {
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Dxil] {
         let (codes, run) = both(&source, &usual(lang));
         assert_eq!(codes, "", "{lang:?}");
-        assert_eq!(fault(&run, None).as_deref(), Some(wanted), "{lang:?}");
+        assert_eq!(fault(&run, None).as_deref(), Some("E31211"), "{lang:?}");
     }
 }
 
@@ -273,9 +268,9 @@ fn a_thread_reads_from_the_quad_that_the_code_forms() {
     let (fours, slopes) = (Err("E55204"), Err("E36107"));
     // The thread below is two further where four threads in a row are a quad, and four further where two rows share it.
     for (attribute, beside, [vulkan, direct3d, metal, wgsl]) in [
-        ("", "", [Ok(2), Ok(4), Ok(2), Ok(2)]),
+        ("", "", [Ok(2), Ok(2), Ok(2), Ok(2)]),
         ("", slope, [Ok(4), Ok(4), slopes, slopes]),
-        ("", idle, [Ok(2), Ok(4), slopes, slopes]),
+        ("", idle, [Ok(2), Ok(2), slopes, slopes]),
         (rows, "", [Ok(2), fours, Ok(2), fours]),
         (rows, idle, [Ok(2), fours, slopes, slopes]),
         (squares, "", [Ok(4), Ok(4), fours, fours]),
@@ -300,46 +295,80 @@ fn a_thread_reads_from_the_quad_that_the_code_forms() {
     }
 }
 
-/// Only the code of Vulkan and OpenGL has words for how a group is divided.
-/// Elsewhere the driver never learns what the source says, and nothing refuses it as long as nobody reads from a quad.
+/// Nobody can see quads in which no thread is compared, so they must not change who has which lane, or who comes first.
+/// Tests of upstream expect these lanes from devices, for groups of these sizes.
+///
+/// Only the code of Vulkan and OpenGL has words for how a group is divided, and there the words alone divide it.
+/// Elsewhere the driver never learns what the source says.
 #[test]
-fn words_that_the_code_does_not_have_change_no_lane() {
-    let lanes = |attribute: &str, lang: Lang| {
-        let main = "void main(uint i : SV_GroupIndex) { all[i] = WaveGetLaneIndex(); }";
-        let source =
-            format!("RWStructuredBuffer<float> all; {attribute} [numthreads(4, 4, 1)] {main}");
-        written(&both(&source, &usual(lang)).1, |_| ()).unwrap()
-    };
+fn threads_that_are_not_compared_follow_each_other() {
     let (rows, squares) = ("[DerivativeGroupLinear]", "[DerivativeGroupQuad]");
-    for lang in TARGETS {
-        let has_words = matches!(lang, Lang::Spirv | Lang::Glsl);
-        let is_square = |attribute| lanes(attribute, lang)[2] == 4.0;
-        assert_eq!(is_square(""), lang.is_d3d(), "{lang:?}");
-        assert_eq!(is_square(rows), lang.is_d3d(), "{lang:?}");
-        assert_eq!(is_square(squares), lang.is_d3d() || has_words, "{lang:?}");
+    let lane = "all[i] = WaveGetLaneIndex() + (WaveIsFirstLane() ? 100 : 0);";
+    let turn =
+        "uint before = count[0].add(1); all[i] = before % 32 + (before % 32 == 0 ? 100 : 0);";
+    let in_order = |count: u32| -> List<f32> {
+        let of = |i: u32| (i % 32 + if i.is_multiple_of(32) { 100 } else { 0 }) as f32;
+        (0..count).map(of).collect()
+    };
+    for (size, count) in [("8, 8, 1", 64), ("4, 4, 2", 32)] {
+        for (attribute, inside) in [
+            ("", lane),
+            ("", turn),
+            (rows, lane),
+            (squares, lane),
+            (squares, turn),
+        ] {
+            let source = format!(
+                "RWStructuredBuffer<float> all; RWStructuredBuffer<Atomic<uint>> count;
+{attribute} [numthreads({size})] void main(uint i : SV_GroupIndex) {{ {inside} }}"
+            );
+            for lang in Lang::ALL {
+                let run = match lang {
+                    Lang::Interp => asked(&source, Target::Interpreter(usual(lang))),
+                    _ => both(&source, &usual(lang)).1,
+                };
+                // Not every program has the second buffer.
+                let count_from_zero =
+                    |inputs: &mut Inputs| drop(inputs.buffer("count", &[0; 4], 0, None));
+                let seen = written(&run, count_from_zero).unwrap();
+                let has_words = matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Interp);
+                let is_divided = has_words && attribute == squares;
+                let is_in_order = seen[..count as usize] == in_order(count)[..];
+                assert_eq!(is_in_order, !is_divided, "{lang:?} {source}");
+            }
+        }
     }
 }
 
-/// Only Direct3D looks at the shape of a group when the code does not divide it, and only where two rows of two fit.
-/// The interpreter in nobody's place does the same, so that a derivative in it has a direction to the right and one downwards.
+/// Quads by the shape of the group are there for derivatives. Without one, a quad has four threads in a row on every target.
+/// The interpreter in nobody's place counts the derivatives of the program itself, also those that nobody needs.
 #[test]
-fn a_quad_that_the_code_does_not_form_has_four_threads_in_a_row() {
+fn only_a_derivative_divides_a_group_by_its_shape() {
+    let slope = "if (ddx_fine(float(i)) > 100) return;";
+    let idle = "float unused = ddx_fine(float(i));";
     for (size, by_shape) in [
-        ([4, 4, 1], 4),
-        ([8, 2, 1], 8),
-        ([2, 8, 1], 2),
-        ([16, 1, 1], 2),
-        ([1, 16, 1], 2),
-        ([4, 1, 4], 2),
-        ([1, 4, 4], 2),
+        ([4, 4, 1], Some(4)),
+        ([8, 2, 1], Some(8)),
+        ([2, 8, 1], Some(2)),
+        ([16, 1, 1], Some(2)),
+        // Some targets have no fours for a derivative in these.
+        ([1, 16, 1], None),
+        ([4, 1, 4], None),
+        ([1, 4, 4], None),
     ] {
-        let source = quads(size, "", "");
         for lang in Lang::ALL {
-            let has_shape = lang.is_d3d() || lang == Lang::Interp;
-            let below = if has_shape { by_shape } else { 2 };
-            let run = asked(&source, Target::Interpreter(usual(lang)));
-            let seen = written(&run, |_| ());
-            assert_eq!(seen, Ok(seen_with(below)), "{lang:?} {source}");
+            let has_slopes = !matches!(lang, Lang::Metal | Lang::Wgsl);
+            let mut wanted = List::from([("", 2)]);
+            if let Some(by_shape) = by_shape.filter(|_| has_slopes) {
+                let of_idle = if lang == Lang::Interp { by_shape } else { 2 };
+                wanted.extend([(slope, by_shape), (idle, of_idle)]);
+            }
+            for (beside, below) in wanted {
+                let source = quads(size, "", beside);
+                let run = asked(&source, Target::Interpreter(usual(lang)));
+                let seen = written(&run, |_| ());
+                assert_eq!(seen, Ok(seen_with(below)), "{lang:?} {source}");
+            }
         }
     }
 }

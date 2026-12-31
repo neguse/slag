@@ -475,7 +475,7 @@ struct Job {
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
     /// The next output is a run in the place of a target, and this target has taken the program. Its code divides the groups like this.
-    judged: Option<Table<EntryId, Fours>>,
+    judged: Option<Table<EntryId, Option<Fours>>>,
     /// The program, as long as it is not complete.
     open: Option<Expansion>,
     /// What has come up for that program. A call that goes on with it must not take these for mistakes in modules, because then it would stop before it has found the others.

@@ -189,8 +189,8 @@ pub struct Output {
     /// For each code the same one with what it tells about its source, if [`CodeTarget::separates_debug`] asks for it.
     pub descriptions: List<Code>,
     pub reflection: Option<Reflected>,
-    /// How the code divides the groups of its entry points, for a run in its place.
-    pub(crate) fours: Table<EntryId, Fours>,
+    /// How the target divides the groups of the entry points in the code, for a run in its place.
+    pub(crate) fours: Table<EntryId, Option<Fours>>,
 }
 
 impl Output {
@@ -224,7 +224,7 @@ pub(crate) struct Written {
     pub is_blank: bool,
     pub descriptions: List<Code>,
     pub reflection: Reflection,
-    pub fours: Table<EntryId, Fours>,
+    pub fours: Table<EntryId, Option<Fours>>,
 }
 
 /// How a program is written.
@@ -311,7 +311,7 @@ pub(crate) fn write(
         is_blank: module.entries.is_empty() && !has_only_exports,
         descriptions,
         reflection,
-        fours: Fours::of_module(&module, target.layout.platform.lang),
+        fours: module.entries.iter().map(|(_, e)| e.setup.fours).collect(),
     })
 }
 

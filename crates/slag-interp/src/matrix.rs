@@ -1,6 +1,7 @@
 //! Cooperative matrices, whose numbers are spread over the threads of a wave or a group.
 //!
-//! The numbers are counted row by row. Each thread holds as many of them as the others, one after the other, and thread 0 has the first ones.
+//! The numbers are counted row by row. Each thread holds as many of them as the others, one after the other, and lane 0 has the first ones.
+//! The threads count in the order in which they run, which is that of their lanes. In a group of quads this is not the order of their numbers in the group.
 //! Where the last threads have room for more than there are, their places hold ones, so that a loop over all places never divides by zero because of them.
 //!
 //! The language wants all threads of a matrix to run these instructions together. If some are missing, their numbers are what they were before.

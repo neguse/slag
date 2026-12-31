@@ -1,10 +1,10 @@
 //! What the stages around tessellation, geometry and meshes say about themselves beyond a function.
 
-use crate::module::{Count, EntryId, EntryPoint, Expanded, FuncId, Module};
+use crate::module::{Count, FuncId};
 use crate::nodes::Node;
 use crate::op::names;
 use crate::target::Lang;
-use slag_base::{Diag, Span, Table, text};
+use slag_base::{Diag, Span, text};
 
 names! {
     /// What some vertices make together.
@@ -104,28 +104,6 @@ impl Fours {
             [_, Count::Known(1), _] if !lang.is_d3d() => Fours::Rows,
             _ => Fours::Quads,
         }
-    }
-    /// How a group of this size is divided where a program for `lang` runs. `said` is [`Setup::fours`] of the program that runs.
-    ///
-    /// The lanes of the four follow each other in their wave on every target, so this also decides which thread has which lane.
-    /// Nothing may ask here whether threads are compared: a pass has seen that in the code, and `said` tells it.
-    pub fn at_run(said: Option<Fours>, threads: [Count; 3], lang: Lang) -> Fours {
-        match lang {
-            // Without an execution mode, a quad of Vulkan is four lanes in a row, and drivers number the lanes like the threads.
-            Lang::Spirv | Lang::Glsl => said.unwrap_or(Fours::Rows),
-            // These have no word for it, so the driver never learns what the source says.
-            // Shader models before 6.6 leave it open for a program that only reads from a quad.
-            Lang::Hlsl | Lang::Dxil => Fours::natural(threads, lang),
-            // Metal does it like this on every device, and WGSL leaves it open.
-            Lang::Metal | Lang::Wgsl => Fours::Rows,
-            // There is no code that could tell whether anybody compares threads, and only quads make sense of a derivative downwards.
-            Lang::Interp => said.unwrap_or(Fours::natural(threads, lang)),
-        }
-    }
-    /// The same for each entry point of a program.
-    pub fn of_module<P: Expanded>(m: &Module<P>, lang: Lang) -> Table<EntryId, Fours> {
-        let of = |(_, e): (_, &EntryPoint)| Fours::at_run(e.setup.fours, e.threads, lang);
-        m.entries.iter().map(of).collect()
     }
     /// Says at `place` that Direct3D divides a group in this way, although the source names the other one.
     pub fn imposed(self, place: Span) -> Diag {
@@ -238,7 +216,8 @@ pub struct Setup {
     /// The function of a hull shader that runs once for a patch.
     pub patch: Option<FuncId>,
     pub lanes: Lanes,
-    /// `None` when the threads of a group do not compare values, or when the target decides. [`Fours::at_run`] knows what the group does then.
+    /// What the source says about the group. After the passes, this is what the target does with it.
+    /// `None` stands for four threads in a row then, with lanes in the order of the threads.
     pub fours: Option<Fours>,
     /// The samples that a fragment shader sees as covered are those that passed the early tests.
     pub post_depth: bool,

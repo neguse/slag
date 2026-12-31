@@ -440,14 +440,14 @@ entry compute \"main\" main threads 4 2 2 setup({setup})"
     let reads = ["wave.quad_read_y", "wave.quad_read_x"];
     // In a quad, the thread below is ten further than the first one, and the thread to the right is one further.
     // Threads that follow each other are all in one row of the group.
-    // A group with a second direction has quads when nothing is written.
-    for (setup, wanted) in [
-        ("fours quads", 9.0),
-        ("fours rows", 1.0),
-        ("lanes 8, fours quads", 9.0),
-        ("lanes 8", 9.0),
+    // When nothing is written, only a derivative gives quads to a group with a second direction.
+    for (setup, of_slopes, of_reads) in [
+        ("fours quads", 9.0, 9.0),
+        ("fours rows", 1.0, 1.0),
+        ("lanes 8, fours quads", 9.0, 9.0),
+        ("lanes 8", 9.0, 1.0),
     ] {
-        assert_eq!(found(slopes, setup), [wanted; 16], "{setup}");
-        assert_eq!(found(reads, setup)[0], wanted, "{setup}");
+        assert_eq!(found(slopes, setup), [of_slopes; 16], "{setup}");
+        assert_eq!(found(reads, setup)[0], of_reads, "{setup}");
     }
 }
