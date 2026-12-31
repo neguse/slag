@@ -137,10 +137,17 @@ impl World {
         self.has_told |= self.settled.errors() > errors;
         r
     }
-    /// Whether an error has been reported since the last call that nobody will report again, because an answer that lacks something is stored.
-    pub fn take_told(&mut self) -> bool {
-        core::mem::take(&mut self.has_told)
+    /// What is found from now on belongs to a request. The mistakes of the modules are there for all of them.
+    pub fn start_requests(&mut self) {
+        self.has_told = false;
+        self.disputed_in_modules = self.disputed.len();
     }
+    /// Forgets what the last request has heard, because nobody has said it to the next one.
+    pub fn forget_request(&mut self) {
+        let own = self.disputed.iter().take(self.disputed_in_modules);
+        self.disputed = own.copied().collect();
+    }
+    /// Whether an error has been reported for a request that nobody will report again, because an answer that lacks something is stored.
     pub fn has_told(&self) -> bool {
         self.has_told
     }

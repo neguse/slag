@@ -592,6 +592,8 @@ pub struct World {
     pub given_up: Option<Span>,
     /// The shifts and divisions without a value that have been reported.
     pub(crate) disputed: Set<Disputed>,
+    /// How many of them belong to the modules. The others are from the request, and the next one has to hear of them again.
+    pub(crate) disputed_in_modules: usize,
     pub meter: Meter,
     pub units: Table<UnitId, Unit>,
     /// How many of them have been searched for `&` before a place, and whether there was one.
@@ -950,6 +952,7 @@ impl World {
             has_told: false,
             given_up: None,
             disputed: Set::new(),
+            disputed_in_modules: 0,
             meter: Meter::unlimited(),
             units: Table::new(),
             searched: (0, false),

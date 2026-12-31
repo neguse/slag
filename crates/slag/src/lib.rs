@@ -723,6 +723,7 @@ impl Session {
                 if front.is_checked {
                     // This was about a request that has been given up.
                     front.new_messages();
+                    front.world.forget_request();
                 }
                 let meter = &mut front.world.meter;
                 meter.begin_request(request.limits.work_per_request);
@@ -896,7 +897,7 @@ impl Front {
         r?;
         if !self.is_checked {
             // These mistakes stay with the modules, for every request.
-            self.world.take_told();
+            self.world.start_requests();
             self.is_checked = true;
         }
         if self.reading.only_tokens {

@@ -406,6 +406,46 @@ fn a_program_that_has_failed_changes_no_other_answer() {
     }
 }
 
+/// A session knows which calculations it has complained about, and the place of each. That is about the modules and the last request, not about the next one.
+#[test]
+fn a_request_hears_what_the_last_one_has_heard() {
+    let files = [(
+        "late.slang",
+        "RWStructuredBuffer<int> o;
+        struct Amount<let N : int> { static const int value = 1 << N; }
+        int get<let N : int>() { return Amount<N>.value; }
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void main<let N : int>() { o[0] = N; }
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void other() { o[0] = get<40>(); }",
+    )];
+    for (lang, told) in [
+        (Lang::Spirv, &["E30005"][..]),
+        (Lang::Wgsl, &["E30005", "E56116"]),
+    ] {
+        let ask = |entry: &str| {
+            let mut r = request_to_run("late.slang");
+            r.entries[0].name = text(entry);
+            r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(lang)))]);
+            r
+        };
+        // One calculates it in the request itself, one in the file, and one in the shader.
+        let all = ["main<(1<<40)>", "main<Amount<40>.value>", "other"].map(ask);
+        let alone = all.each_ref().map(|r| session(&files).compile(r));
+        assert_eq!(codes(&alone[2]), told, "{lang:?}");
+        for a in &alone {
+            assert!(codes(a).contains(&"E30005"), "{lang:?}");
+        }
+        for first in 0..all.len() {
+            for (next, r) in all.iter().enumerate() {
+                let mut s = session(&files);
+                s.compile(&all[first]);
+                let what = format!("{lang:?}: {next} after {first}");
+                assert_same(&s.compile(r), &alone[next], &what);
+                assert_same(&s.compile(r), &alone[next], &what);
+            }
+        }
+    }
+}
+
 /// Otherwise a host would blame the other targets too, which have their code, and could run a program with holes.
 #[test]
 fn what_only_the_interpreter_lacks_is_said_about_it_alone() {

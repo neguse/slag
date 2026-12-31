@@ -71,6 +71,7 @@ impl World {
             notes,
             // Tables whose elements own nothing.
             disputed,
+            disputed_in_modules: _,
             taken,
             syms,
             magic,
