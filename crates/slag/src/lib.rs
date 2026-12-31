@@ -473,6 +473,8 @@ struct Job {
     exports: List<Export>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
+    /// The next output is a run in the place of a target, and this target has taken the program.
+    is_judged: bool,
     /// The program, as long as it is not complete.
     open: Option<Expansion>,
     /// What has come up for that program. A call that goes on with it must not take these for mistakes in modules, because then it would stop before it has found the others.
@@ -495,6 +497,7 @@ impl Job {
             conformances: List::new(),
             exports: List::new(),
             outputs: List::new(),
+            is_judged: false,
             open: None,
             found: Diags::new(),
             programs: List::new(),
@@ -786,29 +789,44 @@ impl Front {
         while job.goal != Some(Goal::Messages)
             && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
         {
-            let output = match t {
-                _ if job.goal == Some(Goal::Needs) => {
-                    // Whatever else is wrong, code that is understood needs what it needs.
-                    self.check_entry_needs(job, &t)?;
-                    let found = self.new_messages();
-                    job.add_for_next(found);
-                    Output::empty(Status::Failed)
-                }
-                Target::None => Output::empty(Status::Ok),
-                // A program on its way has been allowed.
-                _ if job.open.is_none() && !self.allows(job, &t)? => Output::empty(Status::Failed),
-                _ => {
-                    let program = self.expand(job, &t)?;
-                    self.weigh(store, checks, job);
-                    self.world.meter.check()?;
-                    self.output(job, &t, program)
-                }
-            };
-            job.outputs.push(output);
+            let judge = t.judge().filter(|_| !job.is_judged);
+            let output = self.make(store, checks, job, judge.as_ref().unwrap_or(&t))?;
+            // A target that takes the program has answered only the first half of the question.
+            job.is_judged = judge.is_some() && output.status == Status::Ok;
+            if !job.is_judged {
+                job.outputs.push(output);
+            }
             self.weigh(store, checks, job);
             self.world.meter.cut()?;
         }
         Ok(())
+    }
+    /// Makes what a target gets of the program, or says why it gets nothing.
+    fn make(
+        &mut self,
+        store: &Store,
+        checks: &Checks,
+        job: &mut Job,
+        t: &Target,
+    ) -> Result<Output, Stop> {
+        Ok(match t {
+            _ if job.goal == Some(Goal::Needs) => {
+                // Whatever else is wrong, code that is understood needs what it needs.
+                self.check_entry_needs(job, t)?;
+                let found = self.new_messages();
+                job.add_for_next(found);
+                Output::empty(Status::Failed)
+            }
+            Target::None => Output::empty(Status::Ok),
+            // A program on its way has been allowed.
+            _ if job.open.is_none() && !self.allows(job, t)? => Output::empty(Status::Failed),
+            _ => {
+                let program = self.expand(job, t)?;
+                self.weigh(store, checks, job);
+                self.world.meter.check()?;
+                self.output(job, t, program)
+            }
+        })
     }
     /// Checks the modules, finds the entry points, and decides what can be done with them.
     ///
@@ -1024,6 +1042,7 @@ impl Front {
         let out = ready;
         // Behind a wrong stage come mistakes that this explains, so it does not wait until they are gone.
         for t in request.targets.iter() {
+            let t = &t.judge().unwrap_or_else(|| t.clone());
             if let Target::Code(c) = t {
                 let (offer, stage) = (t.offer(request), c.profile.and_then(|p| p.stage));
                 for &e in out.iter() {

@@ -125,6 +125,7 @@ impl Job {
             conformances,
             exports,
             outputs,
+            is_judged: _,
             open,
             found,
             programs,

@@ -1,12 +1,34 @@
 //! How the interpreter runs a program for another target.
 //!
+//! A program runs in the place of a target only if the target takes it, so its code is made first.
+//! Nothing but the passes and the emitter of a target knows what it refuses, and a second list of that would soon say something else.
+//!
 //! A program can ask which target it is for, and the bytes of its buffers lie by the rules of that target.
 //! So the interpreter gives the results of the target only if it does both the same way.
 
-use crate::CodeTarget;
+use crate::{CodeTarget, Lines, Target};
 use slag_interp::Memory;
 use slag_ir::{Lang, Need, Platform, Rules, Space};
 use slag_layout::rules::Family;
+
+impl Target {
+    /// The target that has to take the program before the interpreter runs it in the place of that target.
+    pub(crate) fn judge(&self) -> Option<Target> {
+        let Target::Interpreter(t) = self else {
+            return None;
+        };
+        t.stands_for().map(|_| {
+            Target::Code(CodeTarget {
+                // A run starts one entry point, so it does not matter whether they fit into one file.
+                separate: !t.library,
+                only_layout: false,
+                // Nobody sees the code.
+                lines: Lines::None,
+                ..t.clone()
+            })
+        })
+    }
+}
 
 impl CodeTarget {
     /// The interpreter as a target of its own. It has the rules of a C compiler, and `raw` for types in raw buffers: [`Rules::Std430`], or [`Rules::Scalar`].
