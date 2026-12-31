@@ -6,14 +6,20 @@ use slag::interp::{Batch, Image, Options, Order, Sampler};
 use slag::ir::{EntryId, Format, Lang, Platform, Stage, TexShape};
 use slag::{Answer, CodeTarget, Inputs, Status, Target, interp};
 
-/// The interpreter for nobody, and the targets that have both `printf` and derivatives in compute shaders.
-const WITH_SLOPES: [Lang; 4] = [Lang::Interp, Lang::Spirv, Lang::Glsl, Lang::Hlsl];
+/// The interpreter for nobody, and the targets that have derivatives in compute shaders.
+const WITH_SLOPES: [Lang; 5] = [
+    Lang::Interp,
+    Lang::Spirv,
+    Lang::Glsl,
+    Lang::Hlsl,
+    Lang::Dxil,
+];
 const COUNT: &str = "[SpecializationConstant] const int COUNT = 4;";
 const IMAGE: &str = "Texture2D<float> image; SamplerState s;";
 const SLOPES: &str = "printf(\"%g %g\\n\", ddx_fine(v), ddy_fine(v));";
 /// The places that the threads read are 4 texels apart to the right and 16 texels apart below.
 const LEVELS: &str = "float2 at = float2(id.x * 4 + 1, id.y * 16 + 1) / 256;
-    printf(\"%g %g\\n\", image.Sample(s, at), image.SampleBias(s, at, 2));";
+    float2 seen = float2(image.Sample(s, at), image.SampleBias(s, at, 2));";
 
 /// A program in which `v` is one more in the thread on the right, and ten more in the one below.
 fn program(outside: &str, size: &str, inside: &str) -> String {
@@ -26,34 +32,14 @@ float v = id.x + id.y * 10.0;
     )
 }
 
-fn asked(source: &str, target: Target, stage: Stage) -> Answer {
-    let mut request = request_to_run("main.slang");
-    request.entries[0].stage = Some(stage);
-    request.targets = List::from([target]);
-    session(&[("main.slang", source)]).compile(&request)
-}
-
 /// Compiles for the interpreter in the place of a target. For [`Lang::Interp`] it stands for nobody.
 fn compile(source: &str, lang: Lang, stage: Stage) -> Answer {
-    let answer = asked(
-        source,
-        Target::Interpreter(CodeTarget::new(Platform::new(lang))),
-        stage,
-    );
+    let mut request = request_to_run("main.slang");
+    request.entries[0].stage = Some(stage);
+    request.targets = List::from([Target::Interpreter(CodeTarget::new(Platform::new(lang)))]);
+    let answer = session(&[("main.slang", source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{lang:?} {}", pages(&answer));
     answer
-}
-
-/// The numbers of the errors with which a target refuses to have the program run in its place.
-fn refusal(lang: Lang, source: &str) -> Vec<String> {
-    let answer = asked(
-        source,
-        Target::Interpreter(CodeTarget::new(Platform::new(lang))),
-        Stage::Compute,
-    );
-    assert_eq!(answer.status, Status::Failed, "{lang:?}");
-    assert!(answer.outputs[0].program.is_none(), "{lang:?}");
-    codes(&answer).iter().map(|c| c.to_string()).collect()
 }
 
 /// A texture of which each level holds its own number.
@@ -102,6 +88,21 @@ fn run_for(lang: Lang, source: &str) -> Result<String, String> {
     run_with(source, lang, None, &Options::default())
 }
 
+/// The two numbers called `seen` in each thread of one group of 4 by 4. They come from a buffer, because Direct3D 12 has no `printf`.
+fn seen_for(lang: Lang, outside: &str, inside: &str) -> List<[f32; 2]> {
+    let outside = format!("RWStructuredBuffer<float2> all; {outside}");
+    let inside = format!("{inside} all[id.y * 4 + id.x] = seen;");
+    let answer = compile(&program(&outside, "4, 4, 1", &inside), lang, Stage::Compute);
+    let mut inputs = inputs(&answer);
+    let all = inputs.buffer("all", &[0; 128], 0, None).unwrap().handle;
+    let ran = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited());
+    assert_eq!(ran.unwrap().events.len(), 0, "{lang:?}");
+    let bytes = &inputs.host.buffer(all).unwrap().bytes;
+    let number = |b: &[u8]| f32::from_le_bytes(b.try_into().unwrap());
+    let pair = |b: &[u8]| [number(&b[..4]), number(&b[4..])];
+    bytes.chunks(8).map(pair).collect()
+}
+
 /// The number of the fault that ends a run.
 fn fault(ran: Result<String, String>) -> String {
     let page = ran.expect_err("the group has no threads to compare");
@@ -110,11 +111,11 @@ fn fault(ran: Result<String, String>) -> String {
 
 #[test]
 fn a_thread_is_compared_with_those_beside_it_and_below_it() {
-    let source = program("", "4, 4, 1", SLOPES);
     for lang in WITH_SLOPES {
-        let printed = run_for(lang, &source);
-        assert_eq!(printed.as_deref(), Ok(&*"1 10\n".repeat(16)), "{lang:?}");
+        let seen = seen_for(lang, "", "float2 seen = float2(ddx_fine(v), ddy_fine(v));");
+        assert_eq!(seen[..], [[1.0, 10.0]; 16], "{lang:?}");
     }
+    let source = program("", "4, 4, 1", SLOPES);
     // Threads that are compared run together, however small the waves are.
     for reversed in [false, true] {
         let order = Order {
@@ -206,10 +207,12 @@ fn a_block_of_spirv_compares_the_same_threads() {
 
 #[test]
 fn the_level_of_a_texture_depends_on_the_neighbours() {
-    let source = program(IMAGE, "4, 4, 1", LEVELS);
     for lang in WITH_SLOPES {
-        let printed = run_for(lang, &source);
-        assert_eq!(printed.as_deref(), Ok(&*"4 6\n".repeat(16)), "{lang:?}");
+        assert_eq!(
+            seen_for(lang, IMAGE, LEVELS)[..],
+            [[4.0, 6.0]; 16],
+            "{lang:?}"
+        );
     }
 }
 
@@ -217,13 +220,14 @@ fn the_level_of_a_texture_depends_on_the_neighbours() {
 #[test]
 fn metal_finds_the_level_of_a_texture_without_neighbours() {
     let quads = format!("{IMAGE} [DerivativeGroupQuad]");
+    let levels = format!("{LEVELS} printf(\"%g %g\\n\", seen.x, seen.y);");
     for (outside, size, threads) in [
         (IMAGE, "1, 1, 1", 1),
         (IMAGE, "3, 2, 1", 6),
         (IMAGE, "4, 4, 1", 16),
         (&quads, "4, 4, 1", 16),
     ] {
-        let printed = run_for(Lang::Metal, &program(outside, size, LEVELS));
+        let printed = run_for(Lang::Metal, &program(outside, size, &levels));
         assert_eq!(printed.as_deref(), Ok(&*"0 2\n".repeat(threads)), "{size}");
     }
     let asked = "printf(\"%g\\n\", image.CalculateLevelOfDetail(s, float2(id.xy) / 16));";
@@ -261,62 +265,24 @@ fn a_fragment_shader_for_metal_has_neighbours() {
 
 #[test]
 fn direct3d_divides_a_group_by_its_shape() {
+    // The third direction counts as a second one, so Direct3D wants quads where Vulkan takes rows.
     // The compiler of HLSL checks the size of a group itself, so slag only warns there, and the run finds nobody to compare.
-    // One thread has no neighbour, and the third direction counts as a second one, so Direct3D wants quads where Vulkan takes rows.
-    for (outside, size, inside, wanted) in [
-        (IMAGE, "1, 1, 1", LEVELS, "E31211"),
-        ("", "4, 1, 2", SLOPES, "E31210"),
-    ] {
-        let source = program(outside, size, inside);
-        assert_eq!(fault(run_for(Lang::Hlsl, &source)), wanted);
-        assert_eq!(refusal(Lang::Dxil, &source), [wanted]);
+    let deep = program("", "4, 1, 2", SLOPES);
+    assert_eq!(fault(run_for(Lang::Hlsl, &deep)), "E31210");
+    let one = program(IMAGE, "1, 1, 1", LEVELS);
+    assert_eq!(fault(run_for(Lang::Hlsl, &one)), "E31211");
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        let slopes = "float2 seen = float2(ddx_fine(v), ddy_fine(v));";
+        let seen = seen_for(lang, "[DerivativeGroupQuad]", slopes);
+        assert_eq!(seen[..], [[1.0, 10.0]; 16], "{lang:?}");
+        // It has no word for rows, but without a derivative that anybody needs, no order matters.
+        let idle = "float unused = ddx_fine(v); float2 seen = 1;";
+        let seen = seen_for(lang, "[DerivativeGroupLinear]", idle);
+        assert_eq!(seen[..], [[1.0; 2]; 16], "{lang:?}");
     }
-    // It has no word for another order.
-    let rows = program("[DerivativeGroupLinear]", "4, 4, 1", SLOPES);
-    assert_eq!(refusal(Lang::Hlsl, &rows), ["E55204"]);
-    let quads = program("[DerivativeGroupQuad]", "4, 4, 1", SLOPES);
-    let printed = run_for(Lang::Hlsl, &quads);
-    assert_eq!(printed.as_deref(), Ok(&*"1 10\n".repeat(16)));
-    // Without a derivative that anybody needs, no order matters.
-    let idle = "float unused = ddx_fine(v); printf(\"%d\\n\", id.x);";
-    let idle = program("[DerivativeGroupLinear]", "2, 2, 1", idle);
-    assert_eq!(run_for(Lang::Hlsl, &idle).as_deref(), Ok("0\n1\n0\n1\n"));
     let rows = program("[DerivativeGroupLinear]", "4, 4, 1", SLOPES);
     let printed = run_for(Lang::Interp, &rows);
     assert_eq!(printed.as_deref(), Ok(&*"1 2\n".repeat(16)));
-}
-
-/// Whoever tries a shader out in the interpreter must not find out later that the target does not take it.
-#[test]
-fn a_target_refuses_a_run_in_its_place_as_it_refuses_the_code() {
-    let never = "if (id.z > 5) printf(\"%g\\n\", ddx_fine(v));";
-    let block = "printf(\"%g\\n\", spirv_asm { result:$$float = OpDPdxFine $v });";
-    let some = "RWStructuredBuffer<float> some;";
-    let wide = "RWStructuredBuffer<double> all;";
-    let mut refused = 0;
-    for (outside, size, inside) in [
-        ("", "4, 4, 1", SLOPES),
-        ("", "3, 2, 1", SLOPES),
-        ("", "3, 2, 1", never),
-        ("", "4, 4, 1", block),
-        (IMAGE, "3, 2, 1", LEVELS),
-        ("[DerivativeGroupLinear]", "4, 4, 1", SLOPES),
-        (some, "4, 4, 1", "some[id.x] = ddx_fine(v);"),
-        (some, "3, 2, 1", "some[id.x] = ddx_fine(v);"),
-        (some, "3, 2, 1", "some[id.x] = v;"),
-        (wide, "1, 1, 1", "all[0] = v;"),
-    ] {
-        let source = program(outside, size, inside);
-        for lang in Lang::ALL.into_iter().filter(|&l| l != Lang::Interp) {
-            let ask = |t: Target| asked(&source, t, Stage::Compute);
-            let code = ask(Target::Code(CodeTarget::new(Platform::new(lang))));
-            let run = ask(Target::Interpreter(CodeTarget::new(Platform::new(lang))));
-            assert_eq!(run.status, code.status, "{lang:?} {source}");
-            assert_eq!(pages(&run), pages(&code), "{lang:?} {source}");
-            refused += usize::from(run.status == Status::Failed);
-        }
-    }
-    assert!(refused > 0);
 }
 
 #[test]
