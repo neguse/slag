@@ -66,7 +66,7 @@ struct Needed {
 impl Needed {
     /// Where to point: at the code, or at the shader when the code has no place in the source.
     fn place(&self, shader: Span) -> Span {
-        match self.at.is_none() {
+        match self.at.is_unknown() {
             true => shader,
             false => Span::at(self.at, 1),
         }

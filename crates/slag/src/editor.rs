@@ -427,7 +427,7 @@ impl View {
         let start = self.world.sources.start_of(self.file);
         let len = self.text().len() as u32;
         let offset = at.0.checked_sub(start.0)?;
-        (!at.is_none() && offset <= len).then_some(offset)
+        (!at.is_unknown() && offset <= len).then_some(offset)
     }
     /// The text of the file, with the word that was put in for the cursor.
     pub fn text(&self) -> &str {
@@ -567,7 +567,7 @@ impl View {
             }
         }
         for n in found {
-            if !n.at.is_none() {
+            if !n.at.is_unknown() {
                 self.add(n, false);
             }
         }

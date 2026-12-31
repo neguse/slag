@@ -632,7 +632,7 @@ pub fn expand<P: Expanded>(
     let mut inner = Copier::new(b, taken);
     inner.keeps_names = f.inline != Inline::Small;
     // The user knows this call, and not the one for which the function was made.
-    inner.place = f.span.is_none().then_some(loc);
+    inner.place = f.span.is_unknown().then_some(loc);
     for (p, &a) in b.params().iter().zip(args) {
         inner.map(p, a);
     }

@@ -884,7 +884,7 @@ impl<'a> Emitter<'a> {
         }
         let g = &self.m.globals[id];
         let loc = self.loc;
-        if !g.span.is_none() {
+        if !g.span.is_unknown() {
             self.loc = g.span.start;
         }
         let slot = match g.kind {

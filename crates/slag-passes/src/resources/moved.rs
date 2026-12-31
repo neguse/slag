@@ -17,7 +17,7 @@ impl Splitter<'_> {
         };
         let (name, at) = w.declared;
         let is_binding_each = self.platform.lang.is_khronos() || self.platform.lang == Lang::Wgsl;
-        if !is_binding_each || at.is_none() {
+        if !is_binding_each || at.is_unknown() {
             return;
         }
         let mut moved: List<u32> = found

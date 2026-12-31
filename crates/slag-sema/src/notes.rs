@@ -290,7 +290,7 @@ impl Fx<'_> {
     }
     pub(crate) fn note_declared(&mut self, l: LocalId) {
         let v = Variable::of(&self.t.locals[l]);
-        if !v.name.is_none() && !v.at.is_none() {
+        if !v.name.is_none() && !v.at.is_unknown() {
             self.write(v.at, Meant::Variable(v));
         }
     }
@@ -517,7 +517,7 @@ impl Fx<'_> {
 
     fn is_cursor(&self, at: Loc) -> bool {
         let notes = self.w.notes.as_ref();
-        notes.is_some_and(|n| !n.cursor.is_none() && n.cursor == at)
+        notes.is_some_and(|n| !n.cursor.is_unknown() && n.cursor == at)
     }
     fn write_offer(&mut self, is_member: bool, items: List<Item>) {
         let cx = self.cx;

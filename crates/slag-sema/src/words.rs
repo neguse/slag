@@ -435,7 +435,7 @@ pub(crate) fn is_about_this(ast: &Ast, d: DeclId, m: &Modifier) -> bool {
     m.kind == ModKind::Word(Word::Const)
         && !is_variable
         && m.span.start > decl.name_span.start
-        && !decl.name_span.is_none()
+        && !decl.name_span.is_unknown()
 }
 
 /// Whether a word before a type belongs to the variables after its `}`, as in `static struct S { int x; } a;`.

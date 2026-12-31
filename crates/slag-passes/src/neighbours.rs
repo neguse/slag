@@ -101,7 +101,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
             e.setup.fours = Some(natural);
             // Nobody wrote that the group is divided, so this shows what needs it.
-            if !looks.slope.is_none() {
+            if !looks.slope.is_unknown() {
                 place = Span::at(looks.slope, 1);
             }
         }

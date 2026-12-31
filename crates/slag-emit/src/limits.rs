@@ -569,7 +569,7 @@ pub(crate) fn dispatches(m: &Module<Target>, f: FuncId) -> Option<Diag> {
 
 /// A place in a shader. Code without a place of its own is reported at the function.
 fn place(m: &Module<Target>, f: FuncId, at: Loc) -> Span {
-    match at.is_none() {
+    match at.is_unknown() {
         true => m.funcs[f].span,
         false => Span::at(at, 1),
     }

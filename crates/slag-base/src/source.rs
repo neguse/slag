@@ -13,11 +13,11 @@ pub struct Loc(pub u32);
 
 impl Loc {
     pub const NONE: Loc = Loc(0);
-    pub fn is_none(self) -> bool {
+    pub fn is_unknown(self) -> bool {
         self.0 == 0
     }
     pub fn offset(self, by: usize) -> Loc {
-        if self.is_none() {
+        if self.is_unknown() {
             self
         } else {
             Loc(self.0 + by as u32)
@@ -52,12 +52,12 @@ impl Span {
             end: start.offset(len),
         }
     }
-    pub fn is_none(self) -> bool {
-        self.start.is_none()
+    pub fn is_unknown(self) -> bool {
+        self.start.is_unknown()
     }
     /// The text from the start of `self` to the end of `other`.
     pub fn to(self, other: Span) -> Span {
-        match (self.is_none(), other.is_none()) {
+        match (self.is_unknown(), other.is_unknown()) {
             (true, _) => other,
             (_, true) => self,
             _ => Span::new(self.start, other.end),
@@ -266,7 +266,7 @@ impl Sources {
         Loc(self.items[id].base)
     }
     pub fn find(&self, loc: Loc) -> Option<SourceId> {
-        if loc.is_none() {
+        if loc.is_unknown() {
             return None;
         }
         let i = self

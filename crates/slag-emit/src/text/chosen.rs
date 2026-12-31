@@ -52,7 +52,7 @@ impl Emitter<'_> {
                 true => Kind::Field,
                 false => Kind::Param,
             };
-            let at = match f.loc.is_none() {
+            let at = match f.loc.is_unknown() {
                 true => self.m.structs[s].span,
                 false => Span::at(f.loc, 1),
             };

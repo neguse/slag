@@ -78,7 +78,7 @@ impl Numbering {
     }
     /// What a position of the session is here. `None` when its source belongs to somebody else.
     pub fn own(&self, sources: &Sources, l: Loc) -> Option<Loc> {
-        if l.is_none() {
+        if l.is_unknown() {
             return Some(l);
         }
         let id = sources.find(l)?;
@@ -87,7 +87,7 @@ impl Numbering {
     }
     /// The position in the session for one that [`Numbering::own`] gives. `None` when there is no such position.
     pub fn back(&self, sources: &Sources, l: Loc) -> Option<Loc> {
-        if l.is_none() {
+        if l.is_unknown() {
             return Some(l);
         }
         let i = self.starts.partition_point(|&s| s <= l.0).checked_sub(1)?;

@@ -57,7 +57,7 @@ fn check_global(m: &Module<Mono>, g: GlobalId, names: &Names, diags: &mut Diags)
                 .help(
                     "move the resource out of the element, for example into an array of resources",
                 );
-                if !around.is_none() {
+                if !around.is_unknown() {
                     d = d.label(around, text!("'{name}' is a field of this struct"));
                 }
                 diags.push(d);

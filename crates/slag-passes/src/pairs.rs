@@ -37,7 +37,7 @@ pub fn is_pair(types: &Types, structs: &Structs, ty: TypeId) -> bool {
     };
     let fields = &structs[s].fields;
     // No struct of a program can get both kinds of samplers from one place of the host.
-    fields.len() == 3 && structs[s].span.is_none() && (0..).zip(fields).all(|(k, f)| is(k, f))
+    fields.len() == 3 && structs[s].span.is_unknown() && (0..).zip(fields).all(|(k, f)| is(k, f))
 }
 
 /// Which of the two bindings that layout gives to the whole belongs to a field of the struct.

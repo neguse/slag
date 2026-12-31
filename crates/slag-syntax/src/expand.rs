@@ -657,7 +657,7 @@ fn substitute(
         }
         match *part {
             Part::Tokens(start, end) => {
-                if base.is_none() {
+                if base.is_unknown() {
                     let len = (body.end.0 - body.start.0) as usize;
                     base = cx.sources.add_macro(call, body.start, len);
                 }

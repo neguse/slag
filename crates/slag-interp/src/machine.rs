@@ -69,7 +69,7 @@ impl<P: Expanded> World<'_, P> {
         };
         // Nobody wrote that the group is divided, so this shows what needs it.
         let here = Span::at(i.loc, 1);
-        let place = |s: Span| if s.is_none() { here } else { s };
+        let place = |s: Span| if s.is_unknown() { here } else { s };
         Err(Fault::Diag(found.iter().map(|d| d.moved(place)).collect()))
     }
     /// Counts memory before it is taken, because running out of it would end the host.

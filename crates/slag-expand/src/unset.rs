@@ -139,7 +139,7 @@ fn message(name: &str, declared: Span, by: Loc, r: &Read) -> Diag {
         ),
     };
     let d = match r.at == by {
-        true if r.needs.is_none() => d,
+        true if r.needs.is_unknown() => d,
         true => d.token(Span::at(r.needs, 1)),
         false => d.label(Span::at(r.at, 1), text!("this call needs '{name}' here")),
     };

@@ -705,7 +705,7 @@ impl Preprocessor<'_, '_> {
         let old = self.unit.macros.find(name.text);
         if let Some(old) = old.map(|id| self.unit.macros.get(id)) {
             let word = self.cx.names.get(name.text);
-            let d = if old.name.is_none() {
+            let d = if old.name.is_unknown() {
                 Diag::warning(
                     15404,
                     name.span(),

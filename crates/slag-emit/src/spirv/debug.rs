@@ -515,7 +515,7 @@ impl Body<'_, '_> {
         }
         let name = Name(i.data);
         let params = &self.e.m.funcs[self.f].params;
-        let is_it = |p: &Param| !p.loc.is_none() && (p.loc, p.name) == (i.loc, name);
+        let is_it = |p: &Param| !p.loc.is_unknown() && (p.loc, p.name) == (i.loc, name);
         let argument = params.iter().position(is_it);
         let described = self.e.described(ty).0;
         let string = self.e.w.string(self.e.names.get(name));

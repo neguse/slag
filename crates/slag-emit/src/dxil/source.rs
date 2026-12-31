@@ -134,7 +134,7 @@ impl Emitter<'_> {
         id
     }
     pub fn place_of(&mut self, loc: Loc) -> Option<ll::Loc> {
-        if self.options.lines.is_none() || loc.is_none() {
+        if self.options.lines.is_none() || loc.is_unknown() {
             return None;
         }
         if let Some((l, place)) = self.told.last

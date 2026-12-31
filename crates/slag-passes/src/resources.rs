@@ -1353,7 +1353,7 @@ impl Rewrite<'_, '_, '_> {
             };
             let field = &self.t.structs[s].fields[k as usize];
             if matches!(self.t.types.get(field.ty), Type::ConstantBuffer { .. }) {
-                return (!field.loc.is_none()).then(|| Span::at(field.loc, 1));
+                return (!field.loc.is_unknown()).then(|| Span::at(field.loc, 1));
             }
             ty = field.ty;
         }

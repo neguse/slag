@@ -684,7 +684,7 @@ impl Context<'_> {
                 let what = text!(
                     "{name} reads render target {at} as '{read}', and the shader writes it as '{written}', but {lang} has one type for both"
                 );
-                let place = if l.at.is_none() { s.span } else { l.at };
+                let place = if l.at.is_unknown() { s.span } else { l.at };
                 let d = Diag::new(Severity::Error, TWO_TYPES, place, what);
                 self.diags
                     .push(d.help(text!("read it as '{written}', or write it as '{read}'")));
@@ -740,7 +740,7 @@ impl Context<'_> {
             }
             _ => return,
         };
-        let place = if second.span.is_none() {
+        let place = if second.span.is_unknown() {
             s.span
         } else {
             second.span
@@ -1160,7 +1160,7 @@ impl Context<'_> {
             if s.values > MAX_VALUES {
                 break;
             }
-            if w.inherited.is_none() && !at.is_none() {
+            if w.inherited.is_none() && !at.is_unknown() {
                 w.at = at;
             }
             w.path.push(k as u32);
@@ -1267,7 +1267,7 @@ impl Context<'_> {
             if end > 2 {
                 let (name, last) = (self.names.get(io.semantic), end - 1);
                 let what = text!("'{name}{last}'");
-                let at = if w.at.is_none() { s.span } else { w.at };
+                let at = if w.at.is_unknown() { s.span } else { w.at };
                 let d = self.platform.too_old(since, &what, at);
                 self.diags
                     .push(d.help("or leave out all planes but two, with the numbers 0 and 1"));
@@ -1300,7 +1300,7 @@ impl Context<'_> {
         } else if is_past {
             let name = self.names.get(io.semantic);
             let what = text!("the number of the semantic '{name}' is above 4294967295");
-            let at = if w.at.is_none() { s.span } else { w.at };
+            let at = if w.at.is_unknown() { s.span } else { w.at };
             let d = Diag::new(Severity::Error, Code::UNSUPPORTED, at, what);
             self.diags.push(d.help("use a smaller number"));
         }
@@ -1394,7 +1394,7 @@ impl Context<'_> {
         let each = how.each;
         let at = w.at;
         if io.invariant && is_output {
-            let at = if at.is_none() { s.span } else { at };
+            let at = if at.is_unknown() { s.span } else { at };
             precise::warn_output(at, &io, self.platform.lang, self.diags);
         }
         Leaf {
@@ -2035,7 +2035,7 @@ impl Context<'_> {
             Lang::Spirv => {
                 let what =
                     text!("only some devices have room for more than {ROOM} distances to planes");
-                let at = if at.is_none() { s.span } else { at };
+                let at = if at.is_unknown() { s.span } else { at };
                 self.diags.push(Diag::warning(55204, at, what).help(help));
             }
             // Direct3D counts registers, as for every other value.
@@ -2567,7 +2567,7 @@ fn below(own: &Io, outer: &Io) -> Io {
 /// A mistake in what an entry point takes or gives.
 fn placed(s: &Shell, code: u32, at: Span, what: Text, help: &str) -> Diag {
     let here = "this entry point uses it";
-    let d = match at.is_none() || at == s.span {
+    let d = match at.is_unknown() || at == s.span {
         true => Diag::error(code, s.span, what).here(here),
         false => Diag::error(code, at, what).label(s.span, here),
     };
@@ -2585,14 +2585,14 @@ fn about_both(
     why: Option<Text>,
     new: impl FnOnce(Span) -> Diag,
 ) -> Diag {
-    let is_shown = !value.at.is_none() && value.at != other.at;
+    let is_shown = !value.at.is_unknown() && value.at != other.at;
     let d = match (why, is_shown) {
         (Some(why), true) => new(value.at).here(why),
         (Some(why), false) => new(s.span).here(why),
         (None, true) => new(value.at),
         (None, false) => new(s.span).here("this entry point passes both"),
     };
-    match is_shown && !other.at.is_none() {
+    match is_shown && !other.at.is_unknown() {
         true => d.label(other.at, text!("this is {}", called(&other.name))),
         false => d,
     }

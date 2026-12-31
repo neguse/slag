@@ -79,7 +79,7 @@ impl<'a> Emitter<'a> {
     fn inst(&mut self, i: InstId) {
         let body = self.body();
         let inst = &body.insts[i];
-        if !inst.loc.is_none() {
+        if !inst.loc.is_unknown() {
             self.span = Span::at(inst.loc, 1);
         }
         self.place = Some(inst.loc);

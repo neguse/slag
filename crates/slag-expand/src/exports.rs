@@ -57,7 +57,7 @@ impl Expansion {
                 let name = w.name(func.name);
                 let what = text!("the exported function '{name}' in the code of a library");
                 let mut d = Diag::unsupported(func.span, what, o.help).here(o.what);
-                if !o.at.is_none() {
+                if !o.at.is_unknown() {
                     d = d.note(Span::at(o.at, 1), "this needs it");
                 }
                 w.diags.push(d);

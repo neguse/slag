@@ -44,7 +44,7 @@ pub fn without_told<'a>(
     let mut places = Set::new();
     for &f in reached(above.iter().copied().collect(), &calls).iter() {
         // What stands in the library has the place of its first call, which can be in any function.
-        if !m.funcs[f].span.is_none() {
+        if !m.funcs[f].span.is_unknown() {
             for i in insts(f) {
                 places.insert(i.loc);
             }

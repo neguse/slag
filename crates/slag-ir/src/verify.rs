@@ -87,7 +87,7 @@ fn place_of<P: Expanded>(m: &Module<P>, p: &Problem) -> Span {
     let mut span = p.span;
     let mut open: List<FuncId> = p.func.into_iter().collect();
     let mut seen = Set::from_iter(open.iter().copied());
-    while span.is_none()
+    while span.is_unknown()
         && let Some(wanted) = open.pop()
     {
         for (id, f) in m.funcs.iter() {
@@ -96,7 +96,7 @@ fn place_of<P: Expanded>(m: &Module<P>, p: &Problem) -> Span {
             let found = calls.find(|i| i.op == Op::Call && i.data == wanted.0);
             if let Some(call) = found {
                 span = Span::at(call.loc, 1);
-                if !span.is_none() {
+                if !span.is_unknown() {
                     break;
                 }
                 if seen.insert(id) {
