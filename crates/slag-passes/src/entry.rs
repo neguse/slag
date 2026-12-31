@@ -1253,11 +1253,13 @@ impl Context<'_> {
         } else {
             1
         };
-        self.count(s, distances);
+        // An array that is passed in one piece takes as many locations as its elements.
+        let size = self.m.types.locations(ty);
+        self.count(s, distances.max(size));
         let since = (6, 0);
         if is_distance && self.platform.lang == Lang::Hlsl && !self.platform.allows(since) {
             // Its compiler has two registers for them, one for each number, and Slang puts one distance into each.
-            let end = io.index.saturating_add(self.m.types.locations(ty));
+            let end = io.index.saturating_add(size);
             if end > 2 {
                 let (name, last) = (self.names.get(io.semantic), end - 1);
                 let what = text!("'{name}{last}'");
@@ -1268,7 +1270,6 @@ impl Context<'_> {
             }
         }
         let is_written = w.is_written;
-        let size = self.m.types.locations(ty);
         if let Some(next) = &mut w.inherited {
             next.index = next.index.saturating_add(size);
             next.location = next.location.map(|l| l.saturating_add(size));

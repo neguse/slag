@@ -693,6 +693,21 @@ fn entry_points_that_cannot_be_made_are_reported() {
         ),
         "S0001: slag does not support more than 4096 values between stages yet\n"
     );
+    // Most targets take these arrays in one piece, whose elements all have a location.
+    let two = "fn main(%0/all: float4[LEN] io(A 0), %1/more: float4[LEN] io(B 0)) -> void {\n  return\n}\nentry fragment \"main\" main\n";
+    for lang in [Lang::Spirv, Lang::Hlsl, Lang::Metal] {
+        let refused = |len: &str| {
+            let text = two.replace("LEN", len);
+            legal(lang, &text).err().unwrap_or_default()
+        };
+        assert_eq!(refused("2048"), "");
+        for len in ["2049", "2147483647"] {
+            assert_eq!(
+                refused(len),
+                "S0001: slag does not support more than 4096 values between stages yet\n"
+            );
+        }
+    }
 }
 
 /// Metal has one array for all distances, so their number is what counts.
