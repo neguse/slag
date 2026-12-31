@@ -6,12 +6,14 @@
 Somebody has thought of what a test holds, and real programs hold few mistakes.
 So this tool takes a program that slag accepts, and changes it at one to three places: another expression, type, statement, modifier or declaration, mostly from the same program.
 Whatever comes out, slag has to end by itself, and it has to accept what upstream accepts.
+Upstream finds some mistakes only when it writes code, and some never. So it does not count as accepted if the code for SPIR-V or DXIL is refused, by upstream or by a validator, and that of the real program is not.
 Nobody accepts most of these programs. So a number stands for some of them, up to the first one that a compiler accepts.
 
 The real programs are upstream's tests in the folder SLANG_SOURCE, and all that lies in the folder MIXED_SOURCES if it is there.
 With `--fetch`, this folder gets the tests of DXC, which hold all of HLSL, and the collections of `tools/shader_collections.py`.
 A number stands for the same programs on every machine with the same sources.
 Upstream's compiler is the one in the folder SLANG_BIN if no other is given.
+The validators are SLAG_SPIRV_VAL and SLAG_DXC. Without them, upstream alone says whether its code is right.
 What takes programs apart has to be beside slagc: `cargo build -p slag-syntax --example parts`.
 `--keep` leaves each program there, and what is different from the real one.
 The exit code is 1 when slag refuses what upstream accepts, or does not end by itself.
@@ -104,6 +106,12 @@ AROUND_DECLARATIONS = [
     *("extension int {{ {} }}", "__generic<T_> extension T_ {{ {} }}"),
 ]
 NAME = re.compile(r"[A-Za-z_]\w*")
+# The stages by the names that DXC has for them, and by the endings of files that hold one shader each.
+PROFILES = {"vs": "vertex", "ps": "fragment", "cs": "compute", "gs": "geometry", "hs": "hull", "ds": "domain", "ms": "mesh", "as": "amplification"}
+ENDINGS = {
+    **{"vert": "vertex", "frag": "fragment", "comp": "compute", "geom": "geometry", "tesc": "hull", "tese": "domain", "mesh": "mesh"},
+    **{"task": "amplification", "rgen": "raygeneration", "rchit": "closesthit", "rmiss": "miss", "rahit": "anyhit", "rint": "intersection"},
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -433,6 +441,73 @@ def kept(folder, number, source, text):
     return path
 
 
+def entry_points(path, text):
+    """The functions that a program starts with, each with its stage, as far as the program, the words for its test or the name of its file tell."""
+    found = {}
+
+    def behind(attribute):
+        for at in re.finditer(attribute, text):
+            rest = re.sub(r"^(?:\s*(?:\[[^\]]*\]|//.*\n))+", "", text[at.end() :])
+            if name := re.search(r"(\w+)\s*(?:<[^({;]*>)?\s*\(", rest):
+                yield name[1], at
+
+    for name, at in behind(r'\[\s*shader\s*\(\s*"(\w+)"\s*\)\s*\]'):
+        found.setdefault(name, at[1])
+    if found:
+        return found
+    for line in re.findall(r"//\s*(?:TEST|RUN).*", text):
+        words = dict(re.findall(r"[-/](entry|stage|T|E)\s*(\w+)", line))
+        if words.get("T", "")[:2] in PROFILES:
+            found.setdefault(words.get("E", "main"), PROFILES[words["T"][:2]])
+        elif "entry" in words and "stage" in words:
+            found.setdefault(words["entry"], words["stage"])
+        elif "COMPARE_COMPUTE" in line:
+            found.setdefault("computeMain", "compute")
+    found = {name: stage for name, stage in found.items() if re.search(rf"\b{name}\b\s*[(<]", text)}
+    if found:
+        return found
+    if groups := {name: "compute" for name, _ in behind(r"\[\s*numthreads\b[^\]]*\]")}:
+        return groups
+    main = re.search(r"\b(\w*[mM]ain\w*)\s*\(", text)
+    ending = next((ENDINGS[p] for p in pathlib.Path(path).name.split(".") if p in ENDINGS), None)
+    by_result = "fragment" if re.search("SV_TARGET", text, re.I) else "vertex" if re.search("SV_POSITION", text, re.I) else None
+    return {main[1]: ending or by_result} if main and (ending or by_result) else {}
+
+
+def makes_code(slangc, path, near, starts, target):
+    """Whether upstream makes code of a program for all its entry points, and a validator accepts it."""
+    for entry, stage in starts.items():
+        out = path.with_name(f"{path.name}.{entry}.{target}")
+        out.unlink(missing_ok=True)
+        how, _ = ask(slangc, path, "-I", near, "-target", target, "-entry", entry, "-stage", stage, "-o", out)
+        if how != "accepts" or not out.exists():
+            return False
+        profile = next((p for p, s in PROFILES.items() if s == stage), "lib")
+        spirv_val, dxc = os.environ.get("SLAG_SPIRV_VAL"), os.environ.get("SLAG_DXC")
+        checks = {
+            "spirv": spirv_val and [spirv_val, "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid", out],
+            "hlsl": dxc and [dxc, "-T", f"{profile}_6_6", "-E", entry, "-enable-16bit-types", "-Fo", os.devnull, out],
+        }
+        if checks[target] and ask(*checks[target])[0] != "accepts":
+            return False
+    return True
+
+
+def has_code(slangc, path, source, text):
+    """Whether upstream makes valid code of a program. None if it makes none of the real one either, so that nothing shows it."""
+    near = pathlib.Path(source.path).parent
+    before = path.with_name(f"{path.stem}.before.slang")
+    before.write_bytes(source.text.encode("latin-1"))
+    starts, old = entry_points(source.path, text), entry_points(source.path, source.text)
+    if starts and old:
+        for target in ("spirv", "hlsl"):
+            if makes_code(slangc, path, near, starts, target):
+                return True
+            if makes_code(slangc, before, near, old, target):
+                return False
+    return None
+
+
 def compare(args, mixer, folder, number):
     """What kind of answer the compilers give to the programs of a number, in capitals if it is wrong, and a note about it."""
     for (source, text), _ in zip(mixer.programs(number), range(TRIES)):
@@ -448,7 +523,10 @@ def compare(args, mixer, folder, number):
         if ours == theirs == "accepts":
             return number, "both accept one", ""
         if theirs == "accepts":
-            return number, "ONLY SLAG REFUSES IT", first_error(said)
+            good = has_code(args.slangc, path, source, text)
+            if good is False:
+                return number, "upstream accepts one, but makes no valid code of it", ""
+            return number, "ONLY SLAG REFUSES IT" + ("" if good else ", AND NOTHING SHOWS WHETHER ITS CODE IS VALID"), first_error(said)
         if ours == "accepts":
             return number, f"only upstream refuses it: {first_error(told).split(':')[0]}", ""
     return number, "both refuse all", ""
