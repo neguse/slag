@@ -18,7 +18,7 @@ use crate::gpu::{self, Runner};
 use crate::job::{self, Pipeline};
 use crate::judge;
 use crate::ledger::{Key, State, Verdict};
-use crate::process::{self, Exit};
+use crate::process::{self, Exit, Output};
 use crate::runner::{self, Lab, Outcome};
 use crate::test_input;
 use crate::work::Test;
@@ -68,7 +68,7 @@ pub enum Found {
     Same,
     /// The test says nothing about this target, or nothing at all. The run in place of the target gives the same values.
     Beside,
-    /// Other values, or a run that failed.
+    /// Other values, or none because the compiler or the run has failed.
     Differs(String),
     /// The program that runs the passes does not know something. That says nothing about the passes.
     Cannot(String),
@@ -251,14 +251,9 @@ impl Lab {
             let more = ["-o", &code, "-mono-ir", &mono].map(str::to_string);
             let run = self.subject.slangc([&common[..], &more[..]].concat())?;
             let mut commands = vec![run.command];
-            // Some targets cannot print. That is for the emitter to say, and the passes run all the same.
-            let has_mono = Path::new(&mono).exists();
-            let found =
-                if !matches!(run.output.exit, Exit::Code(0)) && !gpu::refuses(run.output.exit) {
-                    Found::Differs(judge::harness_text(&run.output))
-                } else if !has_mono {
-                    Found::Refused
-                } else {
+            let found = match without_run(&run.output, Path::new(&mono).exists()) {
+                Some(found) => found,
+                None => {
                     let text = format!("program p {mono}\ncompute j p 1 1 1\nrun j\ntext\n");
                     fs::write(&plan, text).map_err(|error| fail(&plan, error))?;
                     let args = [plan.clone()];
@@ -280,7 +275,8 @@ impl Lab {
                         Exit::Code(REFUSED) => Found::Refused,
                         _ => Found::Differs(judge::harness_text(&output)),
                     }
-                };
+                }
+            };
             let beside = match way.is_beside && matches!(found, Found::Same | Found::Differs(_)) {
                 false => None,
                 true => {
@@ -313,6 +309,15 @@ impl Lab {
         }
         Ok(runs)
     }
+}
+
+/// What the end of the compiler says about a program, or nothing when the passes can run what it has written for them.
+fn without_run(compiler: &Output, has_mono: bool) -> Option<Found> {
+    if compiler.exit != Exit::Code(0) && !gpu::refuses(compiler) {
+        return Some(Found::Differs(judge::harness_text(compiler)));
+    }
+    // Some targets cannot print. That is for the emitter to say, and the passes run all the same.
+    (!has_mono).then_some(Found::Refused)
 }
 
 fn found(outcome: &Outcome) -> Result<Found, String> {
@@ -427,7 +432,7 @@ pub fn report(
             (Found::Refused, Some(_)) => {
                 wrong("is refused now, so its line in passes.tsv has to go".into())
             }
-            (Found::Differs(what), _) => wrong(format!("other values, or no end\n{what}")),
+            (Found::Differs(what), _) => wrong(format!("other values, or none\n{what}")),
             (Found::Cannot(what), _) => wrong(format!("cannot run here\n{what}")),
         }
     }
@@ -524,15 +529,50 @@ mod tests {
         }
     }
 
+    /// What is found for a program when the compiler ends like this.
+    fn found_after(exit: Exit, said: &str, has_mono: bool) -> Option<Found> {
+        let (stdout, stderr) = (Vec::new(), said.into());
+        let compiler = Output {
+            exit,
+            stdout,
+            stderr,
+        };
+        without_run(&compiler, has_mono)
+    }
+
     #[test]
-    fn a_compiler_that_crashes_does_not_refuse_the_program() {
-        assert!([2, 77].iter().all(|code| gpu::refuses(Exit::Code(*code))));
-        assert!(
-            [0, 1, 101]
-                .iter()
-                .all(|code| !gpu::refuses(Exit::Code(*code)))
-        );
-        assert!(!gpu::refuses(Exit::Signal(11)) && !gpu::refuses(Exit::Timeout));
+    fn a_program_that_the_compiler_refuses_is_counted() {
+        let said =
+            "error[E36107]: 'main' cannot run in the 'compute' stage for the target 'glsl'\n";
+        for code in [2, 77] {
+            let found = found_after(Exit::Code(code), said, false);
+            assert_eq!(found, Some(Found::Refused));
+            // Only the emitter has refused it, so the passes have something to run.
+            assert_eq!(found_after(Exit::Code(code), said, true), None);
+        }
+        assert!(is_good("", Found::Refused));
+    }
+
+    #[test]
+    fn a_mistake_of_the_compiler_fails_and_is_shown() {
+        let broken = "error[S0002]: the passes made something that the target cannot express: x";
+        for (exit, said) in [
+            (Exit::Code(2), broken),
+            (Exit::Code(77), broken),
+            (Exit::Code(101), "thread 'main' panicked at x"),
+            (Exit::Code(1), "x"),
+            (Exit::Signal(11), ""),
+            (Exit::Timeout, ""),
+        ] {
+            for has_mono in [false, true] {
+                let found = found_after(exit, said, has_mono).unwrap();
+                let (text, is_good) =
+                    report(&[run(found)], &BTreeMap::new(), &BTreeMap::new(), true);
+                assert!(!is_good, "{text}");
+                assert!(text.starts_with("a.slang 1 glsl: "), "{text}");
+                assert!(text.contains(said), "{text}");
+            }
+        }
     }
 
     #[test]

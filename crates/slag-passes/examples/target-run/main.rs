@@ -149,10 +149,7 @@ fn prepared(text: &str) -> Result<(Platform, Module<Target>, Names), Stop> {
         &mut names,
         &mut diags,
     );
-    refuse(&diags).map_err(|stop| match stop {
-        Stop::Failed(what) | Stop::Lacking(what) => Stop::Refused(what),
-        other => other,
-    })?;
+    refused(&diags)?;
     let module = done.map(|p| p.module);
     let module = module.ok_or(Stop::Failed("the passes give no program".into()))?;
     // What follows relies on these rules just as an emitter does.
@@ -191,6 +188,19 @@ fn platform(line: &str) -> Result<Platform, Stop> {
         }
     }
     Ok(platform)
+}
+
+/// Stops at what the passes say about the program.
+///
+/// They check their own result, and a rule that it breaks is their mistake, whatever else they say.
+/// Taken for a refusal, it would look like something that the target lacks, and nobody would hear of it.
+fn refused(diags: &Diags) -> Result<(), Stop> {
+    let errors = diags.iter().filter(|d| d.severity == Severity::Error);
+    match errors.min_by_key(|d| d.code != Code::INTERNAL) {
+        Some(d) if d.code == Code::INTERNAL => Err(stopped(d)),
+        Some(d) => Err(Stop::Refused(format!("{}: {}", d.code, d.message))),
+        None => Ok(()),
+    }
 }
 
 fn refuse(diags: &Diags) -> Result<(), Stop> {

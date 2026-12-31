@@ -139,6 +139,25 @@ fn an_unknown_instruction_is_not_a_failure_of_the_program() {
 }
 
 #[test]
+fn a_rule_that_the_passes_break_is_not_a_refusal() {
+    let after = |codes: &[Code]| {
+        let mut diags = Diags::new();
+        for code in codes {
+            let place = slag_base::Span::default();
+            diags.push(Diag::new(Severity::Error, *code, place, "x"));
+        }
+        refused(&diags)
+    };
+    assert_eq!(after(&[]), Ok(()));
+    let own = Code::INTERNAL;
+    assert!(matches!(after(&[own]), Err(Stop::Failed(_))));
+    for code in [Code::UNSUPPORTED, Code::upstream(36107)] {
+        assert!(matches!(after(&[code]), Err(Stop::Refused(_))));
+        assert!(matches!(after(&[code, own]), Err(Stop::Failed(_))));
+    }
+}
+
+#[test]
 fn mistakes_in_a_plan_are_told() {
     let plan = plan(Lang::Spirv);
     for wrong in [

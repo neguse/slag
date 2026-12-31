@@ -15,7 +15,7 @@ use crate::job::{self, Options, Pipeline};
 use crate::json::Json;
 use crate::judge;
 use crate::ledger::{State, Verdict};
-use crate::process::{self, Exit};
+use crate::process::{self, Exit, Output};
 use crate::runner::{Lab, Outcome, read_json};
 use crate::subject::Run;
 use crate::test_input::{self, Data, Field, Input, Inputs, Texture, Value};
@@ -266,7 +266,7 @@ impl Lab {
             commands.push(run.command.clone());
             if run.output.exit != Exit::Code(0) {
                 let error = judge::harness_text(&run.output);
-                if runner.passes_for.is_some() && refuses(run.output.exit) {
+                if runner.passes_for.is_some() && refuses(&run.output) {
                     // Without code there is nothing to compare, and other methods judge whether that is right.
                     return Ok(Outcome {
                         commands,
@@ -346,7 +346,7 @@ impl Lab {
         let results = Results {
             method,
             buffers: read_buffers(shown, &memory)?,
-            console: process::Output { stdout, ..compiled },
+            console: Output { stdout, ..compiled },
             commands,
         };
         Ok(self.judge_results(test, source, options, results)?)
@@ -356,11 +356,15 @@ impl Lab {
 /// Why there is no result of the passes when the compiler refuses the program.
 pub const REFUSED: &str = "refused";
 
+/// How `slagc` writes the number of a mistake of its own, such as a pass that breaks a rule of the target IR.
+const OWN_MISTAKE: &str = "[S0002]";
+
 /// Whether the compiler has ended with a diagnostic about the program: `REJECTED` and `UNSUPPORTED` of `slagc`.
 ///
-/// Any other end is a mistake of the compiler, and a pass that panics must not look like a target that lacks something.
-pub fn refuses(exit: Exit) -> bool {
-    matches!(exit, Exit::Code(2 | 77))
+/// Any other end is a mistake of the compiler, and a pass that goes wrong must not look like a target that lacks something.
+/// When the compiler finds such a mistake itself, it ends with the code for a mistake in the program, so only the number tells them apart.
+pub fn refuses(output: &Output) -> bool {
+    matches!(output.exit, Exit::Code(2 | 77)) && !output.stderr_text().contains(OWN_MISTAKE)
 }
 
 /// Runs a test until its values are right, but no more than so many times.
