@@ -264,6 +264,10 @@ fn threads_and_the_hardware_give_what_they_know() {
             "%30 = wave.lane_index : float",
         ),
         (
+            "%30 = report_hit %0, %9, %0 : bool",
+            "%30 = report_hit %0, %9, undef<void> : bool",
+        ),
+        (
             "%30 = hit_object_get.root_constant %26, %9 : uint",
             "%30 = hit_object_get.root_constant %26, %0 : uint",
         ),
@@ -301,6 +305,11 @@ fn code_of_a_target_gets_the_operands_that_it_names() {
         (
             "%30 = asm \"result = OpExtInst $$1 glsl450 31 $0\" %0, undef<float> : float",
             "%30 = asm \"result = OpExtInst $$1 glsl450 31\" %0, undef<float> : float",
+        ),
+        // The set of the line before knows no instruction with the other number.
+        (
+            "%30 = asm \"%s = OpExtInstImport 'GLSL.std.450'; result = OpExtInst $$1 %s 31 $0\" %0, undef<float> : float",
+            "%30 = asm \"%s = OpExtInstImport 'GLSL.std.450'; result = OpExtInst $$1 %s 3100 $0\" %0, undef<float> : float",
         ),
         (
             "%30 = asm \"result = truncate $$1 $$1 $0\" %0, undef<float> : float",

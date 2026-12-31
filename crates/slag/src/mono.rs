@@ -8,9 +8,10 @@ use crate::message::messages;
 use crate::output::{self, Writing};
 use crate::{Answer, CodeTarget, EntryRequest, Output, Reflected, Request, Status, Target};
 use slag_base::{
-    Code, Diag, Diags, List, Loc, Meter, Names, Set, Severity, Shared, SourceId, Sources, Span,
-    Text, text,
+    Code, Diag, Diags, List, Loc, Meter, Name, Names, Set, Severity, Shared, SourceId, Sources,
+    Span, Text, text,
 };
+use slag_ir::spirv::{self, Block};
 use slag_ir::{
     Const, EntryParam, Global, GlobalKind, Mode, Module, Mono, Offer, Op, Room, Rule, Scalar,
     Space, Type,
@@ -24,6 +25,9 @@ const BROKEN: Code = Code::own(401);
 const ELSEWHERE: Code = Code::own(402);
 /// The request names other entry points than the program has.
 const OTHER_ENTRIES: Code = Code::own(403);
+/// Something in a block of SPIR-V does not fit.
+/// The front half says so with the same number.
+const MISFIT: Code = Code::own(202);
 
 /// What the first line begins with.
 const MADE_FOR: &str = "expanded for ";
@@ -264,6 +268,13 @@ fn read(
         wrong(BROKEN, made_for, what, help);
         return None;
     }
+    if let Some(set) = unknown_set(&module, &names) {
+        let what = text!("there is no set of extended instructions '{set}'");
+        let help =
+            "write a known one, such as \"GLSL.std.450\", or one that starts with \"NonSemantic.\"";
+        diags.push(Diag::new(Severity::Error, MISFIT, made_for, what).help(help));
+        return None;
+    }
     if let Some(d) = with_other_entries(request, &module, &names, made_for) {
         diags.push(d);
         return None;
@@ -348,6 +359,18 @@ fn only_before_the_back_half(m: &Module<Mono>, names: &Names) -> List<Text> {
         }
     }
     problems
+}
+
+/// A set that a block imports although nobody knows what its instructions do, so that nobody could read the code.
+fn unknown_set(m: &Module<Mono>, names: &Names) -> Option<Text> {
+    let bodies = m.funcs.iter().map(|(_, f)| &f.body);
+    let insts = bodies.flat_map(|b| b.order.as_slice().iter().map(|&i| &b.insts[i]));
+    let blocks = insts.filter(|i| i.op == Op::Asm);
+    let mut blocks = blocks.filter_map(|i| Block::read(names.get(Name(i.data))));
+    blocks.find_map(|b| {
+        let mut sets = b.lines.iter().filter_map(|l| l.import());
+        sets.find(|s| spirv::set_of(s).is_none()).map(Text::from)
+    })
 }
 
 /// Whether a global is in the memory in which the front half puts one of its kind.

@@ -286,3 +286,39 @@ entry fragment \"main\" main
         );
     }
 }
+
+/// Whoever wrote the block can change the name, so the message says what the front half says about it.
+#[test]
+fn an_unknown_set_of_instructions_is_refused_as_in_a_source() {
+    let source = |set: &str| {
+        format!(
+            "RWStructuredBuffer<float> all;
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main() {{
+    float x = all[0];
+    all[1] = spirv_asm {{
+        %set = OpExtInstImport \"{set}\";
+        result:$$float = OpExtInst %set 31 $x
+    }};
+}}
+"
+        )
+    };
+    let request = Request {
+        targets: List::from([Target::Code(telling(Lang::Spirv))]),
+        ..common::request("a.slang")
+    };
+    let compile = |set: &str| {
+        let mut session = common::session(&[("a.slang", source(set))]);
+        session.compile(&request)
+    };
+    let known = compile("GLSL.std.450");
+    let text = known.outputs[0].mono.as_ref().expect("a text");
+    assert!(text.contains("GLSL.std.450"), "{text}");
+    let text = text.replace("GLSL.std.450", "GLSL.std.451");
+    let answer = compile_mono("a.mono-ir", &text, &request);
+    assert_eq!(answer.status, Status::Failed);
+    assert_eq!(said(&answer), said(&compile("GLSL.std.451")));
+    assert_eq!(common::codes(&answer), ["S0202"]);
+}

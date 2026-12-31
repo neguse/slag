@@ -16,7 +16,7 @@ use super::{
 use crate::Space;
 use core::cmp::Ordering;
 use core::fmt::Write;
-use slag_base::{List, Set, Text};
+use slag_base::{List, Map, Set, Text};
 
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Block {
@@ -164,8 +164,11 @@ impl Block {
     ///
     /// Whoever writes the block into a module relies on all of this without asking.
     pub fn is_sound(&self, args: usize) -> bool {
-        let mut known = Set::new();
+        let (mut known, mut imports) = (Set::new(), Map::new());
         self.lines.iter().enumerate().all(|(k, l)| {
+            if let (Some(Target::Id(id)), Some(set)) = (&l.target, l.import()) {
+                imports.insert(id.clone(), set_of(set));
+            }
             let is_there = |p: &Part| match p {
                 Part::Id(name) => known.contains(name),
                 p => p.argument().is_none_or(|n| (n as usize) < args),
@@ -178,7 +181,7 @@ impl Block {
             };
             !REFUSED.contains(&l.op.name())
                 && l.parts.iter().all(is_there)
-                && l.kinds(|_| None).is_sound
+                && l.walk(|_| None, |id| imports.get(id).copied().flatten()).is_sound
                 // A block can leave out the name of a result that nothing uses.
                 && (gives || l.target.is_none())
                 && match &l.target {
@@ -228,6 +231,21 @@ impl Opcode {
 impl Line {
     /// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
     pub fn kinds(&self, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
+        self.walk(known, |_| None)
+    }
+    /// The name of the set of extended instructions that this imports.
+    pub fn import(&self) -> Option<&str> {
+        match self.parts.first() {
+            Some(Part::Str(set)) if self.op.name() == "ExtInstImport" => Some(set),
+            _ => None,
+        }
+    }
+    /// `import` knows the sets that earlier lines have imported.
+    fn walk(
+        &self,
+        known: impl Fn(u32) -> Option<u32>,
+        import: impl Fn(&Text) -> Option<super::Set>,
+    ) -> Operands<'_> {
         let mut out = Operands {
             list: List::new(),
             misses: Ordering::Equal,
@@ -290,6 +308,7 @@ impl Line {
                 _ => {}
             }
             match p {
+                Part::Id(id) if k == kind::IdRef => set = import(id).or(set),
                 Part::Glsl450 => set = set_of("GLSL.std.450"),
                 Part::DebugPrintf => set = set_of("NonSemantic.DebugPrintf"),
                 _ => {}

@@ -1419,7 +1419,13 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::ReportHit => {
                 let [float, uint, bool_] =
                     [Scalar::F32, Scalar::U32, Scalar::Bool].map(|s| self.m.types.scalar(s));
-                matches!(args, [t, kind] | [t, kind, _] if *t == float && *kind == uint)
+                let [t, kind, attributes @ ..] = args else {
+                    return None;
+                };
+                let is_kept = |&a| self.is_value(a) && self.m.ty(a) != Type::Void;
+                (*t, *kind) == (float, uint)
+                    && attributes.len() <= 1
+                    && attributes.iter().all(is_kept)
                     && *results == [bool_]
             }
             Op::EndHit => args.is_empty() && results.is_empty(),
