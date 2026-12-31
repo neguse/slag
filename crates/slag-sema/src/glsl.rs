@@ -34,7 +34,7 @@ pub(crate) fn ray_space(word: &str) -> Option<Space> {
 }
 
 /// The same for an attribute of Slang. The number of the variable is its argument, or the next one that is free.
-pub fn ray_attribute(name: &str) -> Option<Space> {
+pub(crate) fn ray_attribute(name: &str) -> Option<Space> {
     Some(match name {
         "__vulkanRayPayload" => Space::RayPayload,
         "__vulkanCallablePayload" => Space::CallableData,

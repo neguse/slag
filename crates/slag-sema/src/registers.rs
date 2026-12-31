@@ -9,7 +9,7 @@ use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier};
 pub(crate) const OVERLAP: &str = "overlapping-bindings";
 
 /// Whether a text names the warning about two parameters at the same place, for which there are two names in two spellings.
-pub fn names_overlap(name: &str) -> bool {
+pub(crate) fn names_overlap(name: &str) -> bool {
     let letters = || {
         name.chars()
             .filter(|&c| c != '-')

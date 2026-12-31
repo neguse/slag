@@ -362,7 +362,7 @@ impl Expansion {
             return Ok(only(List::from([first])));
         }
         let by = match w.kind(s) {
-            Kind::Global if w.decl(s).init.is_none() => return Ok(only(List::new())),
+            Kind::Global if !w.has_written_value(s) => return Ok(only(List::new())),
             Kind::Global => w.start_function(s)?,
             _ => match w.meaning_for(s, own, &self.program.target.has)? {
                 None => Some(s),

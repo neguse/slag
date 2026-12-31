@@ -591,8 +591,7 @@ impl Expansion {
             Term::Ref { sym, .. } => {
                 let block = (w.kind(sym) == Kind::Block).then_some(sym);
                 if w.kind(sym) == Kind::Struct {
-                    let (ast, d) = (w.ast_of(sym), w.syms[sym].decl);
-                    attrs = w.own_attributes(sym, &ast, d)?;
+                    attrs = w.own_attributes(sym, w.syms[sym].decl)?;
                     if w.speaks_of_targets(sym) {
                         self.uses_target = true;
                         outside = w.outside_of(sym, &self.program.target.has)?;
@@ -776,14 +775,16 @@ impl Expansion {
         for f in w.fields_of(sym)? {
             let written = w.type_of(f)?;
             let ty = w.fill(written, args)?;
-            let SymData { name, span, .. } = w.syms[f];
+            let SymData {
+                name, span, decl, ..
+            } = w.syms[f];
             // Nobody can change a struct that comes with slag, so its mistakes belong to what led to it.
             if !is_ours {
                 self.at = span;
             }
             let loc = span.start;
             let note = self.note_of(w, f, ty)?;
-            let (coherent, memory_words) = crate::entry::memory_of_member(w, f);
+            let (coherent, memory_words) = w.memory_of(f, decl);
             let native = match w.speaks_of_targets(f) {
                 true => {
                     self.uses_target = true;
@@ -794,8 +795,8 @@ impl Expansion {
             self.check_coherent(w, coherent, ty)?;
             let ty = self.ty(w, ty)?;
             out.push(Field {
-                io: crate::entry::io_of(w, f),
-                format: self.format_of(w, &w.ast_of(f), w.syms[f].decl, written, ty),
+                io: w.io_of(f, decl),
+                format: self.format_of(w, w.named_format(f, decl), written, ty),
                 coherent,
                 memory_words,
                 access: w.payload_access(f),

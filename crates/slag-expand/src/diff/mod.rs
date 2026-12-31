@@ -243,7 +243,7 @@ impl<'a> Env<'a> {
         let is_ours = w.has(sym, flag::LIBRARY)
             || w.modules[w.module_of(sym)].image.is_some()
             || w.is_unwritten(sym);
-        if is_ours || w.decl(sym).body.is_some() || w.is_defined_outside(sym) {
+        if is_ours || w.has_written_body(sym) || w.is_defined_outside(sym) {
             return Ok(false);
         }
         if self.d.bodiless.insert(sym) {

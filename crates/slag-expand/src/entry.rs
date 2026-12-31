@@ -2,12 +2,9 @@
 
 use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Code, Diag, List, Loc, Name, Severity, Span, Text, text};
+use slag_base::{Code, Diag, List, Name, Severity, Span, text};
 use slag_ir::*;
-use slag_sema::{
-    Kind, ModuleId, Res, ThreadCount, World, flag, names_overlap, ray_attribute, wrong_thread_count,
-};
-use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
+use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, wrong_thread_count};
 
 const WRITTEN: Code = Code::own(801);
 
@@ -24,10 +21,6 @@ pub(crate) struct Open {
     result: Option<NoteId>,
 }
 
-/// What the words before a member say about its memory, and whether all threads see what is written there.
-pub(crate) fn memory_of_member(w: &World, s: Sym) -> (bool, MemoryWords) {
-    memory_of(&w.ast_of(s), w.syms[s].decl)
-}
 /// What a `buffer` block of GLSL allows, where each block is a type of its own.
 ///
 /// That it is only written stays with the variable, because no language has a type for it.
@@ -35,192 +28,11 @@ pub(crate) fn access_of_block(w: &World, content: TermId) -> Access {
     let Term::Ref { sym, .. } = w.terms.get(content) else {
         return Access::ReadWrite;
     };
-    let (ast, d) = (w.ast_of(sym), w.syms[sym].decl);
-    match ast.has(d, Word::ReadOnly) && !ast.has(d, Word::WriteOnly) {
+    let (_, words) = w.memory_of(sym, w.syms[sym].decl);
+    match words.is_read_only && !words.is_write_only {
         true => Access::Read,
         false => Access::ReadWrite,
     }
-}
-fn memory_of(ast: &Ast, d: DeclId) -> (bool, MemoryWords) {
-    let has = |w| ast.has(d, w);
-    let words = MemoryWords::from_flags([
-        has(Word::Volatile),
-        has(Word::Restrict),
-        has(Word::ReadOnly),
-        has(Word::WriteOnly),
-    ]);
-    // What may change at any time is changed by other threads.
-    let coherent = has(Word::Coherent) || has(Word::GloballyCoherent) || words.is_volatile;
-    (coherent, words)
-}
-
-/// The format that a declaration of an image names. The checker has reported a name that is no format.
-fn named_format(w: &World, ast: &Ast, d: DeclId) -> Option<Format> {
-    let mut names = ast.mods(d).iter().filter_map(|m| match m.kind {
-        ModKind::Attribute if w.name(m.name) == "vk::image_format" => {
-            match ast.exprs[*ast.args(m.args).first()?] {
-                Expr::Str(n) => Some(n),
-                _ => None,
-            }
-        }
-        ModKind::Layout => Some(m.name),
-        _ => None,
-    });
-    names.find_map(|n| Format::from_name(w.name(n)))
-}
-
-/// The word behind the colon of a parameter, as written.
-fn semantic_of(w: &mut World, ast: &Ast, d: DeclId) -> Option<Name> {
-    let mut mods = ast.mods(d).iter();
-    let m = mods.find(|m| m.kind == ModKind::Semantic)?;
-    let (name, written) = (w.name(m.name), w.sources.text(m.span));
-    // A macro that stands there is not the word itself.
-    let text = match (written.strip_prefix(name), m.data) {
-        (Some(_), _) => Text::from(written),
-        (None, 0) => name.into(),
-        (None, n) => text!("{name}{n}"),
-    };
-    Some(w.names.add(&text))
-}
-
-/// What the words after the colon and before the type say about a value that is exchanged between stages.
-fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
-    let mut io = Io::default();
-    let mut found = false;
-    for m in ast.mods(d) {
-        match m.kind {
-            ModKind::Semantic => {
-                io.semantic = m.name;
-                io.index = m.data;
-                io.system = System::from_semantic(w.name(m.name));
-                found = true;
-            }
-            ModKind::Word(word) => {
-                let i = &mut io.interp;
-                if word == Word::Payload {
-                    io.system = Some(System::MeshPayload);
-                    found = true;
-                }
-                let flag = match word {
-                    Word::NoInterpolation | Word::Flat => &mut i.flat,
-                    Word::NoPerspective => &mut i.no_perspective,
-                    Word::Centroid => &mut i.centroid,
-                    Word::Sample => &mut i.sample,
-                    Word::PerVertex => &mut i.per_vertex,
-                    _ => continue,
-                };
-                *flag = true;
-                found = true;
-            }
-            ModKind::Attribute if w.name(m.name) == "vk::invariant" => {
-                io.invariant = true;
-                found = true;
-            }
-            _ => {}
-        }
-    }
-    found.then_some(io)
-}
-
-pub(crate) fn io_of(w: &World, s: Sym) -> Option<Io> {
-    io_of_decl(w, &w.ast_of(s), w.syms[s].decl)
-}
-
-/// The last word of the name with which an attribute or something like `register(t0)` starts.
-fn last_name(w: &World, span: Span) -> Span {
-    let text = w.sources.text(span);
-    let name = text.split('(').next().unwrap_or("");
-    let before = name.rfind("::").map_or(0, |at| {
-        let rest = &name[at + 2..];
-        name.len() - rest.trim_start().len()
-    });
-    w.sources
-        .first_word(Span::new(Loc(span.start.0 + before as u32), span.end))
-}
-
-/// The places that the source chooses for a parameter or member. `s` is the declaration around it, or itself.
-fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
-    let mut out = List::new();
-    // `layout(binding = 1, set = 2)` says one thing in two entries.
-    let mut binding: Option<(u32, u32, Span)> = None;
-    for m in ast.mods(d) {
-        let at = match m.kind {
-            ModKind::Register => {
-                let word = match m.data {
-                    // The checker has reported it. Digits that are made up here would give it a place all the same.
-                    Modifier::NO_NUMBER => Text::from(w.name(m.name)),
-                    n => text!("{}{n}", w.name(m.name)),
-                };
-                let space = match ast.args(m.args).get(1).map(|&e| ast.exprs[e]) {
-                    Some(Expr::Name(n)) => n,
-                    _ => Name::NONE,
-                };
-                At::Register {
-                    word: w.names.add(&word),
-                    space,
-                }
-            }
-            ModKind::PackOffset => At::Offset(m.data * 4),
-            ModKind::Layout => {
-                let n = w.numbers(s, ast, m)?.first().copied().unwrap_or(0);
-                match w.name(m.name) {
-                    "binding" => {
-                        let b = binding.get_or_insert((n, 0, m.span));
-                        b.0 = n;
-                        continue;
-                    }
-                    "set" => {
-                        let b = binding.get_or_insert((0, n, m.span));
-                        b.1 = n;
-                        continue;
-                    }
-                    "location" => At::Location(n),
-                    "index" => At::Index(n),
-                    "input_attachment_index" => At::InputAttachment(n),
-                    "push_constant" => At::PushConstant,
-                    "shaderRecordEXT" | "shaderRecordNV" => At::ShaderRecord,
-                    _ => continue,
-                }
-            }
-            ModKind::Attribute if w.name(m.name) == "allow" => {
-                match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-                    Some(Expr::Str(t)) if names_overlap(w.name(t)) => At::Shared,
-                    _ => continue,
-                }
-            }
-            ModKind::Attribute => {
-                let n = w.numbers(s, ast, m)?;
-                let first = n.first().copied().unwrap_or(0);
-                match w.name(m.name) {
-                    "vk::binding" => At::Binding {
-                        index: first,
-                        set: n.get(1).copied().unwrap_or(0),
-                    },
-                    "vk::location" => At::Location(first),
-                    "vk::index" => At::Index(first),
-                    "vk::offset" => At::Byte(first),
-                    "vk::input_attachment_index" => At::InputAttachment(first),
-                    "vk::push_constant" => At::PushConstant,
-                    "vk::shader_record" => At::ShaderRecord,
-                    _ => continue,
-                }
-            }
-            _ => continue,
-        };
-        out.push(Place {
-            at,
-            span: m.span,
-            word: last_name(w, m.span),
-        });
-    }
-    if let Some((index, set, span)) = binding {
-        out.push(Place {
-            at: At::Binding { index, set },
-            span,
-            word: span,
-        });
-    }
-    Ok(out)
 }
 
 impl Expansion {
@@ -284,32 +96,34 @@ impl Expansion {
     }
     /// Collects what the source says about a declaration and the code does not need.
     pub(crate) fn note_of(&mut self, w: &mut World, s: Sym, ty: TermId) -> Res<Option<NoteId>> {
-        let ast = w.ast_of(s);
-        let d = w.syms[s].decl;
-        self.note_of_decl(w, s, &ast, d, ty)
+        let ty = w.norm(ty).unwrap_or(ty);
+        let origin = self.origin_of(w, ty);
+        let said = w.note_of(s, w.syms[s].decl)?;
+        Ok(self.note_with(origin, said))
     }
-    fn note_of_decl(
+    /// The same for a parameter of `s`.
+    /// The source says nothing about one that the checker has added.
+    fn note_of_param(
         &mut self,
         w: &mut World,
         s: Sym,
-        ast: &Ast,
-        d: DeclId,
-        ty: TermId,
+        p: &slag_sema::Param,
     ) -> Res<Option<NoteId>> {
-        let ty = w.norm(ty).unwrap_or(ty);
-        let note = Note {
-            origin: self.origin_of(w, ty),
-            places: places_of(w, s, ast, d)?,
-            attrs: w.own_attributes(s, ast, d)?,
-            shared: ast.has(d, Word::Shared),
-            span: ast.decls[d].name_span,
-            ..Note::default()
+        let Some(d) = p.decl else {
+            return Ok(None);
         };
+        let ty = w.norm(p.ty).unwrap_or(p.ty);
+        let origin = self.origin_of(w, ty);
+        let said = w.note_of(s, d)?;
+        Ok(self.note_with(origin, said))
+    }
+    fn note_with(&mut self, origin: Origin, said: Note) -> Option<NoteId> {
+        let note = Note { origin, ..said };
         let is_empty = note.origin == Origin::Same
             && note.places.is_empty()
             && note.attrs.is_empty()
             && !note.shared;
-        Ok((!is_empty).then(|| self.note(note)))
+        (!is_empty).then(|| self.note(note))
     }
 
     // Variables outside of functions.
@@ -392,8 +206,7 @@ impl Expansion {
             };
             (buffer.unwrap_or(ty), ty)
         };
-        let ast = w.ast_of(sym);
-        let (coherent, memory_words) = memory_of(&ast, data.decl);
+        let (coherent, memory_words) = w.memory_of(sym, data.decl);
         self.check_coherent(w, coherent, ty)?;
         let id = match is_parameter(w, sym) {
             true => self.type_for_host(w, ty)?,
@@ -407,20 +220,18 @@ impl Expansion {
         } else if w.is_specialized(sym) {
             let number = w.constant_number(sym)?.unwrap_or(GlobalKind::UNNUMBERED);
             (GlobalKind::Specialization(number), Space::Private)
-        } else if let Some(mode) = exchange_of(w, sym, &ast, data.decl) {
+        } else if let Some(mode) = w.exchange_of(sym).filter(|_| is_parameter(w, sym)) {
             // The hardware has its own places for the built-in variables.
             exchange = (!w.has(sym, flag::LIBRARY)).then_some(mode);
             is_invariant = mode == Mode::Out && self.is_said_invariant(w, data.name);
             self.exchanged.push(Exchanged {
                 global: GlobalId(self.module.globals.len() as u32),
                 mode,
-                primitive: crate::setup::received(&ast, data.decl),
+                primitive: w.primitive_of(sym, data.decl),
             });
             (GlobalKind::Static, Space::Private)
         } else if is_parameter(w, sym) {
-            if data.kind == Kind::Global
-                && !ast.has(data.decl, Word::Uniform)
-                && self.may_have_data(id)
+            if data.kind == Kind::Global && !w.is_uniform(sym, data.decl) && self.may_have_data(id)
             {
                 note = Some(self.mark_implicit(note, data.span));
             }
@@ -431,20 +242,23 @@ impl Expansion {
             (GlobalKind::Static, Space::Private)
         };
         let is_special = matches!(kind, GlobalKind::Specialization(_));
-        let mut io = io_of_decl(w, &ast, data.decl);
+        let mut io = w.io_of(sym, data.decl);
         if kind == GlobalKind::Static && space != Space::Private {
-            io.get_or_insert_default().location = location_of(w, sym, &ast, data.decl)?;
+            io.get_or_insert_default().location = w.location_of(sym)?;
         }
         if is_invariant {
             io.get_or_insert_default().invariant = true;
         }
         let semantic = match kind {
-            GlobalKind::Param => semantic_of(w, &ast, data.decl),
+            GlobalKind::Param => w.semantic_of(sym, data.decl),
             _ => None,
         };
         let global = Global {
             format: match kind {
-                GlobalKind::Param => self.format_of(w, &ast, data.decl, inner, id),
+                GlobalKind::Param => {
+                    let named = w.named_format(sym, data.decl);
+                    self.format_of(w, named, inner, id)
+                }
                 _ => Format::UNKNOWN,
             },
             coherent,
@@ -547,7 +361,8 @@ impl Expansion {
         Ok(true)
     }
 
-    /// The format of the images that a declaration gives. `written` is its type in the source, and `ty` is what it is here.
+    /// The format of the images that a declaration gives.
+    /// `named` is the one that stands there, `written` is its type in the source, and `ty` is what it is here.
     ///
     /// Integers and 16-bit numbers have one even where the source names none, because only one fits.
     /// With it a shader also runs on devices that cannot use images without a format.
@@ -555,8 +370,7 @@ impl Expansion {
     pub(crate) fn format_of(
         &self,
         w: &World,
-        ast: &Ast,
-        d: DeclId,
+        named: Option<Format>,
         written: TermId,
         ty: TypeId,
     ) -> Format {
@@ -566,7 +380,7 @@ impl Expansion {
         if t.format.is_known() {
             return t.format;
         }
-        if let Some(named) = named_format(w, ast, d) {
+        if let Some(named) = named {
             return named;
         }
         if self.program.leave_formats_open {
@@ -623,13 +437,11 @@ impl Expansion {
         let written = w.sig(sym)?;
         let sig = w.fill_sig(written, args)?;
         let written: List<TermId> = w.sig_table[written].params.iter().map(|p| p.ty).collect();
-        let ast = w.ast_of(sym);
-        let decl = w.syms[sym].decl;
         let threads = self.threads(w, sym, args)?;
         let mut types = List::new();
         for p in &sig.params {
             self.at = p.span;
-            let coherent = p.decl.is_some_and(|d| memory_of(&ast, d).0);
+            let coherent = p.decl.is_some_and(|d| w.memory_of(sym, d).0);
             self.check_coherent(w, coherent, p.ty)?;
             types.push(self.type_for_host(w, p.ty)?);
         }
@@ -659,14 +471,9 @@ impl Expansion {
         };
         for (((p, &ty), &port), &written) in sig.params.iter().zip(&types).zip(&ports).zip(&written)
         {
-            let (io, asked, note) = match p.decl {
-                Some(d) => (
-                    io_of_decl(w, &ast, d),
-                    ast.has(d, Word::Uniform),
-                    self.note_of_decl(w, sym, &ast, d, p.ty)?,
-                ),
-                None => (None, false, None),
-            };
+            let io = p.decl.and_then(|d| w.io_of(sym, d));
+            let asked = p.decl.is_some_and(|d| w.is_uniform(sym, d));
+            let note = self.note_of_param(w, sym, p)?;
             let named = io.is_some_and(|io| !io.semantic.is_none());
             let is_bound = self.is_bound(ty);
             let is_written = matches!(p.pass, Pass::Out | Pass::InOut) && !is_bound;
@@ -722,13 +529,13 @@ impl Expansion {
                 uniforms.push(None);
                 continue;
             }
-            let memory = p.decl.map(|d| memory_of(&ast, d));
+            let memory = p.decl.map(|d| w.memory_of(sym, d));
             let (coherent, memory_words) = memory.unwrap_or_default();
-            let semantic = p.decl.and_then(|d| semantic_of(w, &ast, d));
+            let semantic = p.decl.and_then(|d| w.semantic_of(sym, d));
             let g = self.module.globals.push(Global {
-                format: p
-                    .decl
-                    .map_or(Format::UNKNOWN, |d| self.format_of(w, &ast, d, written, ty)),
+                format: p.decl.map_or(Format::UNKNOWN, |d| {
+                    self.format_of(w, w.named_format(sym, d), written, ty)
+                }),
                 coherent,
                 memory_words,
                 exchange: None,
@@ -757,7 +564,7 @@ impl Expansion {
             varyings: ios,
             params,
             threads,
-            result: self.note_of_decl(w, sym, &ast, decl, sig.result)?,
+            result: self.note_of(w, sym, sig.result)?,
         })
     }
     /// Adds an entry point that only descriptions of the program mention.
@@ -808,7 +615,7 @@ impl Expansion {
         let ast = w.ast_of(sym);
         let decl = w.syms[sym].decl;
         f.name = w.syms[sym].name;
-        f.result_io = io_of_decl(w, &ast, decl);
+        f.result_io = w.io_of(sym, decl);
         let func = self.module.funcs.push(f);
         // A function that it calls can ask for this too, so what the entry point needs decides and not its attribute.
         let need = w.need_of(sym)?;
@@ -837,18 +644,17 @@ impl Expansion {
         args: ListId,
         f: &mut Func<Mono>,
     ) -> Res<()> {
-        let ast = w.ast_of(s);
         let sig = w.sig(s)?;
         let sig = w.fill_sig(sig, args)?;
         for (p, d) in f.params.iter_mut().zip(&sig.params) {
             if let Some(decl) = d.decl {
-                p.io = io_of_decl(w, &ast, decl);
-                p.note = self.note_of_decl(w, s, &ast, decl, d.ty)?;
+                p.io = w.io_of(s, decl);
+                p.note = self.note_of_param(w, s, d)?;
                 p.patch = self.patch_of(p.note);
             }
         }
         f.name = w.syms[s].name;
-        f.result_io = io_of_decl(w, &ast, w.syms[s].decl);
+        f.result_io = w.io_of(s, w.syms[s].decl);
         Ok(())
     }
     pub(crate) fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
@@ -1071,36 +877,6 @@ impl Edit<Mono, Mono> for Finish {
         }
         false
     }
-}
-
-/// How another stage or the hardware exchanges a variable outside of functions, as `in` and `out` say.
-fn exchange_of(w: &World, s: Sym, ast: &Ast, d: DeclId) -> Option<Mode> {
-    let is_exchanged = matches!(w.kind(s), Kind::Global | Kind::Block) && is_parameter(w, s);
-    match (ast.has(d, Word::In), ast.has(d, Word::Out)) {
-        (true, false) if is_exchanged => Some(Mode::In),
-        (false, true) if is_exchanged => Some(Mode::Out),
-        _ => None,
-    }
-}
-
-/// The number that `layout(location = 1)` gives to a variable.
-///
-/// GLSL has none without a number. An attribute of Slang can leave it to the compiler.
-fn location_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<Option<u32>> {
-    let mods = ast.mods(d);
-    if let Some(m) = mods
-        .iter()
-        .find(|m| ray_attribute(w.name(m.name)).is_some())
-    {
-        return Ok(w.numbers(s, ast, m)?.first().copied());
-    }
-    let mut found = 0;
-    for m in mods {
-        if m.kind == ModKind::Layout && w.name(m.name) == "location" {
-            found = w.numbers(s, ast, m)?.first().copied().unwrap_or(0);
-        }
-    }
-    Ok(Some(found))
 }
 
 /// Whether the host provides a variable.

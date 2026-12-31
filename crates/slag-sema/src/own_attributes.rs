@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::{Attr, AttrArg, Op, Scalar, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, ExprId, ModKind, Modifier};
+use slag_syntax::{DeclId, DeclKind, ExprId, ModKind, Modifier};
 
 /// What an attribute can stand at.
 #[derive(Clone, Copy)]
@@ -52,9 +52,10 @@ impl Target {
 impl World {
     /// The attributes that the program declares itself before a declaration, for the host.
     ///
-    /// `s` is the declaration or, for a parameter, its function.
+    /// `d` is the declaration of `s` or, for a parameter, that of the parameter of `s`.
     /// One with a mistake is left out, because it is reported when the declaration is checked.
-    pub fn own_attributes(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Attr>> {
+    pub fn own_attributes(&mut self, s: Sym, d: DeclId) -> Res<List<Attr>> {
+        let ast = self.ast_of(s);
         let mut out = List::new();
         let data = self.syms[s];
         if data.flags & flag::LIBRARY != 0 {

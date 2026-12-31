@@ -68,7 +68,7 @@ impl Expansion {
             }
         };
         let is_spirv = has.only_target() == Cap::find("spirv");
-        if w.decl(s).body.is_some() && self.meets_static(w, s)? {
+        if w.has_written_body(s) && self.meets_static(w, s)? {
             let what = text!(
                 "'{}' is code of the target here, so nobody passes it the static variable with a resource that its body uses",
                 w.name_in_program(s)

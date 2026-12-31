@@ -1225,7 +1225,7 @@ impl Expansion {
         };
         let Some(generic) = generic else {
             // A function without a body has no meaning here. Errors in a body have been reported.
-            let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
+            let has_none = !w.has_written_body(sym) || w.is_unwritten(sym);
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
                 if !self.derivatives(w).report_bodiless(sym)? {
                     self.report_without_code(w, sym, i.func)?;
@@ -1316,7 +1316,7 @@ impl Expansion {
         if let Some(stop) = r.stop {
             return Err(stop);
         }
-        let mut inline = self.inline_of(w, sym);
+        let mut inline = w.inline_of(sym);
         let wants_numbers = |(at, i): (InstId, &Inst)| {
             i.op.is_native() || i.op == Op::Asm && crate::instruction::wants_numbers(w, &body, at)
         };
@@ -1434,24 +1434,6 @@ impl Expansion {
             _ => None,
         })?;
         Some(self.module.val_type(body, v))
-    }
-    fn inline_of(&self, w: &World, s: Sym) -> Inline {
-        let ast = w.ast_of(s);
-        let d = w.syms[s].decl;
-        let has = |mark| ast.attr(d, mark).is_some();
-        let is_library = w.has(s, flag::LIBRARY);
-        // The short ones of the library take the place of a call without the names of their parameters, which nobody would know.
-        let asks = has(w.attrs.force_inline) || !is_library && has(w.attrs.force_inline_early);
-        // The value of a default argument is nearly always a constant, and the callee may need to know it.
-        if w.gives_default(s) || asks {
-            Inline::Always
-        } else if has(w.attrs.noinline) {
-            Inline::Never
-        } else if is_library {
-            Inline::Small
-        } else {
-            Inline::Free
-        }
     }
 
     /// The function that computes the initial value of a variable.
