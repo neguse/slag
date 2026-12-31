@@ -17,6 +17,7 @@ mod dxil_rays;
 mod dxil_stages;
 mod events;
 mod glsl;
+mod interpreter;
 mod late_lengths;
 mod limits;
 mod matrices;
