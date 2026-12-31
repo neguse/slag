@@ -1,0 +1,9 @@
+error[E55204]: Metal has no mesh without positions
+ --> vertices_without_positions.slang:8:6
+  |
+8 | void build(out vertices Colored corners[3], out indices uint3 triangles[1])
+  |      ^^^^^
+  |
+help: give the vertices a member with 'SV_Position'
+note: only for metal
+

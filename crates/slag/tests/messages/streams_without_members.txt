@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a geometry shader for Direct3D whose vertices have no members yet
+ --> streams_without_members.slang:7:6
+  |
+7 | void build(triangle Nothing corners[3], inout TriangleStream<Nothing> stream)
+  |      ^^^^^
+  |
+help: give the vertices a member, for example one with 'SV_Position'
+

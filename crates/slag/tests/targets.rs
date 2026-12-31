@@ -893,6 +893,11 @@ fn cooperative_matrices_in_empty_arrays() {
 }
 
 #[test]
+fn a_mesh_with_primitives_that_have_no_members() {
+    check("mesh_without_members", &[("build", Stage::Mesh)]);
+}
+
+#[test]
 fn cooperative_matrices() {
     let entry = [("run", Stage::Compute)];
     check("coop_matrices", &entry);

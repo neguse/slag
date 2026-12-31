@@ -184,6 +184,10 @@ impl World {
                     }
                 }
                 "tuple" => parts.push((by, args_of[0])),
+                // Only numbers can be in them, which is checked where such a value is used. Until then everything goes through its parts.
+                "vector" | "matrix" if args_of[0].as_scalar().is_none() => {
+                    parts.push((by, args_of[0]));
+                }
                 "structured" if into_buffers => parts.push((by, args_of[0])),
                 // Whether there is a value may depend on the arguments, and then this is asked again for them.
                 "conditional" if self.terms.as_int(args_of[1]) == Some(1) => {

@@ -2314,6 +2314,25 @@ impl Context<'_> {
                 self.place_output_globals(s, &mut pile.slots);
                 continue;
             }
+            let is_bare = pile.slots.is_empty();
+            let is_position = |o: &Slot| o.io.system == Some(System::Position);
+            if self.platform.lang == Lang::Metal
+                && pile.kind == Outlet::Vertices
+                && !pile.slots.iter().any(is_position)
+            {
+                let what = "mesh without positions";
+                let d = Diag::absent(s.span, self.platform.lang.title(), what);
+                self.diags
+                    .push(d.help("give the vertices a member with 'SV_Position'"));
+            } else if is_bare && pile.kind.is_stream() {
+                let what = "a geometry shader for Direct3D whose vertices have no members";
+                let help = "give the vertices a member, for example one with 'SV_Position'";
+                self.diags.push(Diag::unsupported(s.span, what, help));
+            }
+            if is_bare {
+                // Vertices and primitives of a mesh without members are nothing but a number, which `SetMeshOutputCounts` says.
+                continue;
+            }
             // Metal puts the meaning of a value on the member of a struct, and DXC fails without one.
             let bare = pile.slots.first();
             let bare = bare.filter(|_| pile.kind == Outlet::Indices);

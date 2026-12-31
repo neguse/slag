@@ -1,0 +1,18 @@
+error[E41001]: a value of 'Turn' would contain another one of the same type, and so on without an end
+ --> vectors_of_themselves.slang:2:8
+  |
+2 | struct Turn { vector<Turn, 2> parts; }
+  |        ^^^^
+  |                               ----- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E41001]: a value of 'Inner' would contain another one of the same type, and so on without an end
+ --> vectors_of_themselves.slang:4:8
+  |
+4 | struct Inner { Outer outer; }
+  |        ^^^^^
+  |                      ----- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
