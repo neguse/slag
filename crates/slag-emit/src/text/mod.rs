@@ -116,6 +116,7 @@ pub fn emit(
             crate::pushed::check(module, entries, "WGSL", names, diags);
             crate::limits::check_bindings(module, entries, names, diags);
         }
+        Lang::Hlsl => crate::limits::nodes_beside_matrices(module, entries, diags),
         _ => {}
     }
     let mut e = Emitter::new(module, platform, options, names, diags);

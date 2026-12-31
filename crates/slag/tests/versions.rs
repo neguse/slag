@@ -72,6 +72,36 @@ fn needed(source: &str, shader: (&str, Stage), lang: Lang, ignored: &[&str]) -> 
     }
 }
 
+/// Each of them can still be in a program of its own.
+#[test]
+fn no_shader_model_has_both_nodes_and_cooperative_matrices() {
+    let source = r#"
+        import experimental.workgraph;
+        using namespace linalg;
+        typealias Sum = CoopMat<float, MemoryScope.Workgroup, 4, 16, CoopMatMatrixUse.MatrixAccumulator>;
+        RWByteAddressBuffer numbers;
+
+        [shader("node")] [NodeLaunch("thread")]
+        void starts() { numbers.Store(0, 1); }
+
+        [shader("compute")] [numthreads(32, 1, 1)]
+        void sums() { Sum(1).Store<CoopMatMatrixLayout.RowMajor>(numbers, 256, 16); }
+    "#;
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        for separate in [false, true] {
+            let mut target = CodeTarget::new(Platform::new(lang));
+            target.separate = separate;
+            let mut r = request("main.slang");
+            r.targets = List::from([Target::Code(target)]);
+            (r.complete, r.experimental) = (true, true);
+            let answer = session(&[("main.slang", source)]).compile(&r);
+            let made = answer.outputs.first().map_or(0, |o| o.code.len());
+            let expected = if separate { 2 } else { 0 };
+            assert_eq!(made, expected, "{}: {}", lang.name(), pages(&answer));
+        }
+    }
+}
+
 /// HLSL calculates `half` with 32 bits in the first shader models, and its compiler finds out itself which pixels are helpers.
 const ONLY_IN_DXIL: [&str; 2] = ["a type with 16 bits", "IsHelperLane"];
 

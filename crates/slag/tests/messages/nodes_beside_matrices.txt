@@ -1,0 +1,14 @@
+error[E55204]: cooperative matrices need shader model 6.10, which has no work graphs any more
+  --> nodes_beside_matrices.slang:11:19
+   |
+11 | void sums() { (Sum(1) * 2).Store<CoopMatMatrixLayout.RowMajor>(numbers, 256, 16); }
+   |                   ^
+   |
+note: this node is in the same program
+ --> nodes_beside_matrices.slang:8:6
+  |
+8 | void later() { numbers.Store(0, 1); }
+  |      -----
+  |
+help: compile the nodes in one program, and what has cooperative matrices in another
+

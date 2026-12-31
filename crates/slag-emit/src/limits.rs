@@ -32,6 +32,45 @@ pub(crate) fn exceeds(at: Span, what: Text, help: impl Into<Text>) -> Diag {
     Diag::error(BEYOND, at, what).help(help)
 }
 
+/// Refuses a program with a node and a cooperative matrix. The first shader model with such matrices has no work graphs any more.
+///
+/// If the host has chosen a shader model, the one that it lacks is reported before.
+pub(crate) fn nodes_beside_matrices(m: &Module<Target>, entries: &[EntryId], diags: &mut Diags) {
+    let entries = entries.iter().map(|&e| &m.entries[e]);
+    let Some(node) = entries.clone().find(|e| e.stage == Stage::Node) else {
+        return;
+    };
+    let is_exported = |f: &FuncId| m.funcs[*f].inline.is_exported();
+    let starts = entries
+        .flat_map(|e| [Some(e.func), e.setup.patch])
+        .flatten();
+    let (funcs, _) = m.reached(starts.chain(m.funcs.ids().filter(is_exported)));
+    let is_matrix = |t: TypeId| matches!(m.ty(t), Type::CoopMat { .. });
+    let is_filled = |c: ConstId| match *m.consts.get(c) {
+        Const::Zero(t) | Const::Undef(t) | Const::Composite(t, _) => is_matrix(t),
+        _ => false,
+    };
+    for &f in funcs.iter() {
+        let b = &m.funcs[f].body;
+        let user = b.walk().into_iter().find(|&i| {
+            let mut given = b.args(i).iter().filter_map(|a| a.as_const());
+            b.insts[i].results.iter().any(|v| is_matrix(b.values[v])) || given.any(is_filled)
+        });
+        if let Some(i) = user {
+            let what =
+                "cooperative matrices need shader model 6.10, which has no work graphs any more";
+            let help =
+                "compile the nodes in one program, and what has cooperative matrices in another";
+            let at = Span::at(b.insts[i].loc, 1);
+            let node = m.funcs[node.func].span;
+            diags.push(
+                exceeds(at, what.into(), help).note(node, "this node is in the same program"),
+            );
+            return;
+        }
+    }
+}
+
 /// Checks the size of a group.
 pub(crate) fn threads(stage: Option<Stage>, size: [u32; 3], at: Span) -> Option<Diag> {
     let (most, together) = match stage {
