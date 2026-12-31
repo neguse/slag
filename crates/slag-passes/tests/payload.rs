@@ -91,6 +91,37 @@ fn metal_copies_the_variable_when_all_threads_have_arrived() {
     );
 }
 
+/// What has no content is left out everywhere, but the instruction cannot do without an address.
+#[test]
+fn a_payload_without_content_becomes_a_number_that_nobody_reads() {
+    let text = r#"
+struct Nothing { }
+struct Inside { all: $Nothing[4], none: float4[0] }
+shared @inside: $Inside in shared
+fn main() -> void {
+  dispatch_mesh uint(1), uint(1), uint(1), @inside
+  return
+}
+entry amplification "main" main threads 1 1 1
+"#;
+    expect(
+        &legal(Lang::Spirv, text),
+        r#"
+        shared @payload: uint in payload
+        fn main() -> void {
+          dispatch_mesh uint(1), uint(1), uint(1), @payload
+          return
+        }
+        entry amplification "main" main threads 1 1 1
+        "#,
+    );
+    let (m, mut names) = read(text);
+    let mut diags = Diags::new();
+    let made = prepared(m, &newest(Lang::Dxil), &mut names, &mut diags);
+    assert!(made.is_none());
+    assert_eq!(diags.errors(), 1);
+}
+
 /// The memory from which meshes read exists in no other stage.
 #[test]
 fn a_variable_that_another_stage_uses_is_copied_in_vulkan() {

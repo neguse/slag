@@ -4,8 +4,11 @@
 //! A thread that copies it before that can miss what the others write later.
 //! So on targets with a memory for it the variable itself has to be there.
 
+use crate::calls::has_data;
+use crate::entry::variable;
 use crate::facts::{Facts, Tables, split};
-use slag_base::{List, Map, Names, Set, Span};
+use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
+use slag_ir::borders::type_handed_on;
 use slag_ir::*;
 
 /// Starts mesh shaders with the content of `args[3]`, which has to be at `to` for that.
@@ -64,6 +67,80 @@ impl Edit<Mono, Mono> for Sends<'_, '_> {
         let to = Val::constant(self.t.consts.add(Const::Global(self.to)));
         // Nobody knows how many threads the groups of the caller have.
         send(self.t, &mut c.out, &args, to, false);
+        true
+    }
+}
+
+/// Gives meshes a variable where the program hands them something without content.
+///
+/// All that has no content is left out later, but the instruction cannot do without an address.
+/// Direct3D wants a payload of the same size on both sides, so there the program has to have one. `None` when it does not.
+pub fn fill_payloads(
+    m: &mut Module<Mono>,
+    lang: Lang,
+    names: &mut Names,
+    diags: &mut Diags,
+) -> Option<()> {
+    let mut hollow: List<(FuncId, Set<InstId>)> = List::new();
+    let before = diags.errors();
+    for (f, x) in m.funcs.iter() {
+        let b = &x.body;
+        let is_hollow = |&i: &InstId| {
+            b.insts[i].op == Op::DispatchMesh
+                && type_handed_on(m, b, b.args(i)[3]).is_some_and(|t| !has_data(m, t))
+        };
+        let all = b.order.as_slice().iter().copied();
+        let calls: Set<InstId> = all.filter(is_hollow).collect();
+        if lang.is_d3d() {
+            for &i in calls.iter() {
+                let what = "mesh payloads without members";
+                let d = Diag::absent(Span::at(b.insts[i].loc, 1), lang.device(), what);
+                diags.push(
+                    d.help("put a number into the payload, and give the mesh shader the same type"),
+                );
+            }
+        } else if !calls.is_empty() {
+            hollow.push((f, calls));
+        }
+    }
+    if hollow.is_empty() {
+        return (diags.errors() == before).then_some(());
+    }
+    let ty = m.types.scalar(Scalar::U32);
+    let mut filler = variable(names.add("payload"), ty, GlobalKind::Shared, None);
+    filler.space = Space::Shared;
+    let filler = m.globals.push(filler);
+    let to = Val::constant(m.consts.add(Const::Global(filler)));
+    for (f, calls) in hollow {
+        let new = Copier::run(&m.funcs[f].body, &mut Fill { calls, to });
+        m.funcs[f].body = new;
+    }
+    Some(())
+}
+
+/// Puts another address behind some of the instructions that start meshes.
+struct Fill {
+    calls: Set<InstId>,
+    to: Val,
+}
+
+impl Edit<Mono, Mono> for Fill {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        if !self.calls.contains(&id) {
+            return false;
+        }
+        let mut args = c.vals(c.src.args(id), self);
+        args[3] = self.to;
+        c.out.emit(Op::DispatchMesh, 0, &args, &[]);
         true
     }
 }

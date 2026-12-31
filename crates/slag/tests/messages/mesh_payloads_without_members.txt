@@ -1,0 +1,18 @@
+error[E55204]: Direct3D has no mesh payloads without members
+  --> mesh_payloads_without_members.slang:16:17
+   |
+16 |     DispatchMesh(1, 1, 1, nothing);
+   |                 ^
+   |
+help: put a number into the payload, and give the mesh shader the same type
+note: only for hlsl, dxil
+
+error[E55204]: Direct3D has no mesh payloads without members
+  --> mesh_payloads_without_members.slang:23:17
+   |
+23 |     DispatchMesh(1, 1, 1, inside);
+   |                 ^
+   |
+help: put a number into the payload, and give the mesh shader the same type
+note: only for hlsl, dxil
+

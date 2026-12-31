@@ -123,6 +123,7 @@ pub(crate) fn legalize(
         crate::carriers::give_carriers(&mut m, names);
     }
     pieces::inline_users(&mut m, room, names, diags)?;
+    payload::fill_payloads(&mut m, platform.lang, names, diags)?;
     if platform.lang.is_khronos() {
         payload::move_payloads(&mut m);
     } else if platform.lang.is_d3d() {
