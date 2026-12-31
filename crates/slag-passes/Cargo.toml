@@ -22,3 +22,8 @@ slag-interp = { path = "../slag-interp" }
 
 [[test]]
 name = "all"
+
+# It runs programs in the form that emitters get. As a part of the tests it may know the interpreter.
+[[example]]
+name = "target-run"
+test = true
