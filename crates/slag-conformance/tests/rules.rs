@@ -77,12 +77,29 @@ fn crates_behind_the_front_do_not_need_it() {
     // It joins the two, so whoever needs it gets the front as well.
     assert!(apart.remove("slag"));
     for name in &apart {
-        for part in ["dependencies", "build-dependencies", "dev-dependencies"] {
-            for other in needed(name, part) {
-                assert!(apart.contains(&other), "{name} needs {other} in [{part}]");
-            }
+        for other in locked(name) {
+            assert!(
+                apart.contains(&other),
+                "{name} is built or tested with {other}"
+            );
         }
     }
+}
+
+/// The packages that one is built or tested with, as the lock file names them.
+/// A manifest can name a package in several ways, and only the usual one is read above.
+fn locked(name: &str) -> Vec<String> {
+    let lock = read(&root().join("Cargo.lock"));
+    let mut packages = lock.split("\n[[package]]\n");
+    let own = packages.find(|p| p.starts_with(&format!("name = \"{name}\"\n")));
+    let own = own.unwrap_or_else(|| panic!("{name} is not in the lock file"));
+    let listed = own.split("\ndependencies = [\n").nth(1).unwrap_or("");
+    let listed = listed.split("\n]").next().unwrap_or("");
+    // Behind the name stands a version, where a package exists in two of them.
+    let names = listed
+        .lines()
+        .filter_map(|l| l.trim().trim_matches(['"', ',']).split(' ').next());
+    names.filter(|n| !n.is_empty()).map(String::from).collect()
 }
 
 /// All files of a folder and of those inside it whose name ends like this.
