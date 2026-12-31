@@ -210,7 +210,6 @@ pub(crate) fn describe(
     names: &Names,
     diags: &mut Diags,
 ) -> Reflection {
-    slag_passes::blocks::replace(module, platform.lang, diags);
     let layouts = slag_layout::assign(module, platform, names, diags);
     Reflection::new(module, layouts, names)
 }
