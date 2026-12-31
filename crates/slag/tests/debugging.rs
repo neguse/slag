@@ -1,8 +1,6 @@
 //! What a debugger learns about the variables of the source.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::emit::dxil;
 use slag::emit::spirv;

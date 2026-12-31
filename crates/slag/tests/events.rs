@@ -1,8 +1,6 @@
 //! What the interpreter says about programs that do something without a meaning.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::Inputs;
 use slag::base::Meter;
 use slag::interp::{Event, Options};

@@ -2,9 +2,7 @@
 //!
 //! Upstream has them only for devices, so the expected numbers are calculated by hand.
 
-mod common;
-
-use common::run_source;
+use crate::common::run_source;
 
 /// `main` runs on one thread, which holds all numbers of each matrix.
 #[test]

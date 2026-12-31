@@ -1,8 +1,6 @@
 //! Values have only the types that the target has.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diag, Diags, Names, Span};
 use slag_ir::*;
 use slag_passes::*;

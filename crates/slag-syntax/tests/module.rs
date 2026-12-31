@@ -1,8 +1,6 @@
 //! Declarations, in the form that `dump` gives them.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_syntax::{DeclKind, Options};
 
 #[track_caller]

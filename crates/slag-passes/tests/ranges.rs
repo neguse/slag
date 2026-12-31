@@ -1,10 +1,8 @@
 //! Where the analysis says that the integers of a function lie.
 
-mod common;
-
-use common::eval::{V, leaves};
-use common::random::Rng;
-use common::*;
+use crate::common::eval::{V, leaves};
+use crate::common::random::Rng;
+use crate::common::*;
 use slag_base::Names;
 use slag_ir::*;
 use slag_passes::ranges::Range;

@@ -1,8 +1,6 @@
 //! Variables that have no value for every part when something asks for one.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_ir::*;
 use slag_passes::unwritten;
 

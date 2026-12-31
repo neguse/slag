@@ -2,9 +2,7 @@
 //!
 //! The order in which a query finds its candidates is open, so no test relies on it.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::Inputs;
 use slag::base::{List, Meter};
 use slag::interp::{Event, Geometry, Instance, Options, Order, Primitives, Report, Scene};

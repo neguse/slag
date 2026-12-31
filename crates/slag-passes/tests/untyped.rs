@@ -1,8 +1,6 @@
 //! Resources whose type stands only where a program uses them.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::untyped;

@@ -122,6 +122,29 @@ fn nothing_comes_from_outside() {
     assert!(outside.is_empty(), "{outside:?}");
 }
 
+/// Where the tests of a crate are one program, cargo does not look for their files, and one that nobody names would never run.
+#[test]
+fn every_file_with_tests_belongs_to_a_program() {
+    for entry in fs::read_dir(root().join("crates")).unwrap() {
+        let folder = entry.unwrap().path();
+        let manifest = read(&folder.join("Cargo.toml"));
+        if !manifest.contains("\nautotests = false\n") {
+            continue;
+        }
+        let all = read(&folder.join("tests/all.rs"));
+        for entry in fs::read_dir(folder.join("tests")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let is_part = all.lines().any(|l| l == format!("mod {name};"));
+            let is_whole = manifest.contains(&format!("\n[[test]]\nname = \"{name}\"\n"));
+            assert!(is_part || is_whole, "nothing runs {}", path.display());
+        }
+    }
+}
+
 /// The licenses of data by others ask for their text beside every copy, also beside a library without its sources.
 #[test]
 fn what_others_made_is_in_the_notices() {

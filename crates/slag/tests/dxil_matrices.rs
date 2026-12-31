@@ -1,7 +1,5 @@
 //! What a program for Direct3D tells the runtime about its matrices, so that it can ask the driver for them.
 
-mod common;
-
 use slag::base::{List, Text};
 use slag::emit::dxil;
 use slag::ir::{Lang, Platform, Stage};
@@ -50,7 +48,7 @@ const E4M3: u32 = 21;
 
 /// The words of a part of the container.
 fn part(entry: Option<&str>, name: &[u8; 4]) -> Vec<u32> {
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     if let Some(entry) = entry {
         request.entries.push(EntryRequest {
             module: 0,
@@ -64,9 +62,9 @@ fn part(entry: Option<&str>, name: &[u8; 4]) -> Vec<u32> {
     let mut target = CodeTarget::new(platform);
     target.profile = Profile::named("sm_6_10");
     request.targets = [Target::Code(target)].into();
-    let answer = common::session(&[("main.slang", SOURCE)]).compile(&request);
+    let answer = crate::common::session(&[("main.slang", SOURCE)]).compile(&request);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     let parts = dxil::container::unpack(container).unwrap();
     let part = parts.iter().find(|p| &p.0 == name).unwrap().1;

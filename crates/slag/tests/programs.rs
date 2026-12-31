@@ -1,7 +1,5 @@
 //! Runs whole programs and compares what they print with what upstream makes them print.
 
-mod common;
-
 use std::path::Path;
 
 fn folder() -> std::path::PathBuf {
@@ -13,22 +11,22 @@ fn sources(name: &str) -> Vec<(String, String)> {
     let main = folder().join(name);
     let other = ["hlsl", "glsl"].map(|e| main.with_extension(e));
     let other = other.into_iter().find(|p| p.exists());
-    common::sources(&other.unwrap_or(main.with_extension("slang")))
+    crate::common::sources(&other.unwrap_or(main.with_extension("slang")))
 }
 
 fn request(main: &str) -> slag::Request {
     slag::Request {
         complete: true,
         experimental: true,
-        ..common::request_to_run(main)
+        ..crate::common::request_to_run(main)
     }
 }
 
 fn check(name: &str) {
     let sources = sources(name);
-    let answer = common::session(&sources).compile(&request(&sources[0].0));
+    let answer = crate::common::session(&sources).compile(&request(&sources[0].0));
     let expected = std::fs::read_to_string(folder().join(name).with_extension("txt")).unwrap();
-    assert_eq!(common::run(&answer), expected);
+    assert_eq!(crate::common::run(&answer), expected);
 }
 
 macro_rules! programs {
@@ -48,7 +46,7 @@ programs! { accessors_by_use address_numbers answers_about_types arrays asked_ty
 /// The specification lets programs use every word of the language for something else. Upstream converts to the type here.
 #[test]
 fn functions_can_have_the_name_of_a_type() {
-    let printed = common::run_source(
+    let printed = crate::common::run_source(
         "float half(float x) { return x / 2; }
         float half(int x) { return x / 4.0; }
         void main() { half h = 3; printf(\"%f %f %f\\n\", half(3.0), half(3), float(h)); }",
@@ -59,7 +57,7 @@ fn functions_can_have_the_name_of_a_type() {
 /// Only an extension can do that. The function is in front of it, so that somebody asks for the type before the extension is looked at.
 #[test]
 fn an_extension_can_name_the_derivative_that_the_compiler_makes() {
-    let printed = common::run_source(
+    let printed = crate::common::run_source(
         "struct Pair { float a; float b; }
         float first(Pair.Differential d) { return d.a; }
         extension Pair : IDifferentiable { typealias Differential = Differential; }
@@ -77,7 +75,7 @@ fn an_extension_can_name_the_derivative_that_the_compiler_makes() {
 /// Upstream refuses this, but looking for a name in a circle ends as soon as every namespace has been seen.
 #[test]
 fn namespaces_can_open_each_other() {
-    let printed = common::run_source(
+    let printed = crate::common::run_source(
         "namespace left { using right; int four() { return 4; } }
         namespace right { using left; int five() { return four() + 1; } }
         using right;
@@ -102,10 +100,11 @@ fn unused_text_of_a_target_does_not_stop_a_program() {
             }}"
         )
     };
-    assert_eq!(common::run_source(&source("7")), "7\n");
+    assert_eq!(crate::common::run_source(&source("7")), "7\n");
     // The body must not stand in for the text, because the two may differ.
     let sources = [("test.slang", source("sum"))];
-    let answer = common::session(&sources).compile(&common::request_to_run("test.slang"));
+    let answer =
+        crate::common::session(&sources).compile(&crate::common::request_to_run("test.slang"));
     let codes: Vec<String> = answer.messages.iter().map(|m| m.code.to_string()).collect();
     assert_eq!(codes, ["S0001"]);
 }
@@ -113,7 +112,7 @@ fn unused_text_of_a_target_does_not_stop_a_program() {
 /// Upstream has these only for SPIR-V.
 #[test]
 fn cooperative_vectors_can_lie_in_shared_memory_of_other_types() {
-    let printed = common::run_source(
+    let printed = crate::common::run_source(
         "groupshared uint words[16];
         groupshared float2 pairs[8];
         groupshared half small[16];
@@ -158,7 +157,7 @@ fn broken_programs_are_reported() {
             let lines = whole[broken].1.lines().enumerate();
             let rest = lines.filter(|(i, _)| *i != left_out);
             sources[broken].1 = rest.map(|(_, l)| format!("{l}\n")).collect();
-            let mut session = common::session(&sources);
+            let mut session = crate::common::session(&sources);
             let answer = session.compile(&request(main));
             let failed = answer.status == slag::Status::Failed;
             assert!(

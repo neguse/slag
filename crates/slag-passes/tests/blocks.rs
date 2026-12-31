@@ -1,8 +1,6 @@
 //! Blocks of GLSL that a shader changes, for targets that have only lists of elements.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 

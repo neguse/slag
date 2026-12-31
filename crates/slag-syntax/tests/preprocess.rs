@@ -1,6 +1,4 @@
-mod common;
-
-use common::{Session, on_a_small_stack, text};
+use crate::common::{Session, on_a_small_stack, text};
 use slag_base::{Diag, Shared, SourceId, Stop};
 use slag_syntax::macros::Given;
 use slag_syntax::{Context, Files, Kind, Reader, Unit, preprocess};

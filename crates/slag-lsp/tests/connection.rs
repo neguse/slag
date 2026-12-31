@@ -1,8 +1,6 @@
 //! How a connection starts and ends, and how the server learns about files, folders and settings.
 
-mod common;
-
-use common::{Editor, about, apply, json, uri};
+use crate::common::{Editor, about, apply, json, uri};
 use slag_lsp::Json;
 
 const MAIN: &str = "/work/main.slang";
@@ -160,7 +158,7 @@ fn a_new_file_ends_the_search_for_it() {
 #[test]
 fn typing_reads_no_file_again() {
     let mut e = Editor::new(&[("/work/part.slang", "public int f() { return 1; }\n")]);
-    let (text, place) = common::cursor("import part;\nint g() { return ¦f(); }\n");
+    let (text, place) = crate::common::cursor("import part;\nint g() { return ¦f(); }\n");
     e.open(MAIN, &text);
     e.at("hover", MAIN, &place);
     let before = e.machine.reads;

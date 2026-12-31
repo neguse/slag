@@ -1,7 +1,5 @@
 //! What a container with DXIL says about its shader, and which shaders Direct3D cannot have.
 
-mod common;
-
 use slag::base::Text;
 use slag::emit::dxil;
 use slag::ir::{Lang, Platform, Stage};
@@ -13,7 +11,7 @@ fn compile(source: &str, stage: Stage, minor: Option<u8>) -> Answer {
 }
 
 fn compile_with(source: &str, stage: Stage, minor: Option<u8>, lines: Lines) -> Answer {
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.entries.push(EntryRequest {
         module: 0,
         name: Text::from("main"),
@@ -23,7 +21,7 @@ fn compile_with(source: &str, stage: Stage, minor: Option<u8>, lines: Lines) -> 
     let mut target = target(minor);
     target.lines = lines;
     request.targets = [Target::Code(target)].into();
-    common::session(&[("main.slang", source)]).compile(&request)
+    crate::common::session(&[("main.slang", source)]).compile(&request)
 }
 
 fn target(minor: Option<u8>) -> CodeTarget {
@@ -42,7 +40,7 @@ fn target(minor: Option<u8>) -> CodeTarget {
 fn accepted(source: &str, stage: Stage, minor: Option<u8>) -> (String, u64) {
     let answer = compile(source, stage, minor);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     let module = dxil::read(dxil::container::bitcode(container).unwrap()).unwrap();
     let parts = dxil::container::unpack(container).unwrap();
@@ -85,7 +83,7 @@ fn descriptors_from_the_heaps_are_taken_by_their_numbers() {
     // Only the buffer has a register, so nothing else is in the lists of the resources.
     assert!(text.contains("!\"colors\"") && !text.contains("!\"__slang_resource_heap\""));
     let answer = compile(HEAPS, Stage::Compute, Some(5));
-    assert_eq!(common::codes(&answer), ["E41013"]);
+    assert_eq!(crate::common::codes(&answer), ["E41013"]);
 }
 
 fn signature(source: &str, stage: Stage, output: bool) -> Vec<String> {
@@ -96,7 +94,7 @@ fn signature(source: &str, stage: Stage, output: bool) -> Vec<String> {
 fn elements(source: &str, stage: Stage, name: &[u8; 4]) -> Vec<String> {
     let answer = compile(source, stage, None);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     let parts = dxil::container::unpack(container).unwrap();
     let part = parts.iter().find(|p| &p.0 == name).unwrap().1;
@@ -470,7 +468,7 @@ fn absurd_sizes_are_reported() {
     let refused = |source: &str, stage| {
         let answer = compile(source, stage, None);
         assert!(answer.outputs.iter().all(|o| o.code.is_empty()));
-        assert!(!common::codes(&answer).is_empty(), "{source}");
+        assert!(!crate::common::codes(&answer).is_empty(), "{source}");
     };
     for n in [1u64 << 20, 1 << 28, 1 << 30, (1 << 31) - 1] {
         let geometry = format!(
@@ -600,7 +598,7 @@ void main(uint3 id : SV_DispatchThreadID)
     let container = |lines| {
         let answer = compile_with(source, Stage::Compute, None, lines);
         let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-            panic!("{}", common::pages(&answer));
+            panic!("{}", crate::common::pages(&answer));
         };
         container.to_vec()
     };
@@ -702,15 +700,15 @@ fn runtime_data(part: &[u8]) -> (Vec<Resource>, Vec<Function>) {
 #[test]
 fn a_library_has_all_entry_points_in_one_program() {
     let compile = |minor, separate| {
-        let mut request = common::request("main.slang");
+        let mut request = crate::common::request("main.slang");
         let mut target = target(minor);
         target.separate = separate;
         request.targets = [Target::Code(target)].into();
-        common::session(&[("main.slang", LIBRARY)]).compile(&request)
+        crate::common::session(&[("main.slang", LIBRARY)]).compile(&request)
     };
     let answer = compile(None, false);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     let module = dxil::read(dxil::container::bitcode(container).unwrap()).unwrap();
     let text = dxil::print(&module).to_string();
@@ -760,7 +758,7 @@ fn a_library_has_all_entry_points_in_one_program() {
 
     // Libraries came with shader model 6.3, and a program for one entry point works with all.
     let old = compile(Some(1), false);
-    let page = common::pages(&old);
+    let page = crate::common::pages(&old);
     assert!(page.contains("error[E41013]"), "{page}");
     assert!(page.contains("needs shader model 6.3"), "{page}");
     let separate = compile(Some(1), true);
@@ -773,19 +771,21 @@ fn the_entry_points_of_a_library_have_different_names() {
 namespace a { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
 namespace b { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
 ";
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.targets = [Target::Code(target(None))].into();
-    let page = common::pages(&common::session(&[("main.slang", source)]).compile(&request));
+    let page =
+        crate::common::pages(&crate::common::session(&[("main.slang", source)]).compile(&request));
     assert!(page.contains("error[E55204]"), "{page}");
     assert!(page.contains("have the name 'main'"), "{page}");
 }
 
 #[test]
 fn a_program_without_an_entry_point_is_reported() {
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.targets = [Target::Code(target(None))].into();
     let source = "float half(float x) { return x / 2; }";
-    let page = common::pages(&common::session(&[("main.slang", source)]).compile(&request));
+    let page =
+        crate::common::pages(&crate::common::session(&[("main.slang", source)]).compile(&request));
     assert!(page.contains("error[E55204]"), "{page}");
     assert!(page.contains("without an entry point"), "{page}");
 }

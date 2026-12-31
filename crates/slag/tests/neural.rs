@@ -3,9 +3,7 @@
 //! Every program compares them with the same network in single threads, where nothing is cut into tiles or goes through shared memory.
 //! All numbers are small and whole, so the results have to be equal.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::Meter;
 use slag::interp::{Options, Order};
 use slag::ir::{Lang, Platform};

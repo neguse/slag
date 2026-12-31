@@ -1,8 +1,6 @@
 //! Numbers inside of lists and structs that compilers behind slag's output do not keep right.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_ir::*;
 use slag_passes::*;
 

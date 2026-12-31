@@ -1,8 +1,6 @@
 //! Append and consume buffers for languages that have none.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_ir::*;
 use slag_passes::*;
 

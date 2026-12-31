@@ -1,7 +1,5 @@
 //! An editor that talks to the server, and a machine that only exists in memory.
 
-#![allow(dead_code, reason = "every test file uses another part")]
-
 use slag_lsp::{Host, Json, Server};
 use std::collections::BTreeMap;
 

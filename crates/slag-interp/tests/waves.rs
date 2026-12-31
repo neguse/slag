@@ -1,7 +1,6 @@
 //! Operations over waves and squares of four threads, and `printf`.
 
-mod common;
-use common::*;
+use crate::common::*;
 use slag_interp::*;
 use slag_ir::Mono;
 

@@ -1,8 +1,6 @@
 //! Accesses to memory that threads of other groups see at once.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::*;

@@ -1,8 +1,6 @@
 //! What a user is told about shaders that make vertices.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{CodeTarget, EntryRequest, Target};

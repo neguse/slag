@@ -1,9 +1,7 @@
 //! All passes together: a shader computes the same before and after them.
 
-mod common;
-
-use common::host::{Source, Written};
-use common::*;
+use crate::common::host::{Source, Written};
+use crate::common::*;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Host, Options, Program, Report, dispatch};
 use slag_ir::*;

@@ -3,9 +3,7 @@
 //! With `SLAG_BLESS=1` the page is written anew. What changes has to be read then, because these texts are what a user sees.
 #![cfg(unix)]
 
-mod common;
-
-use common::{folder, slagc};
+use crate::common::{folder, slagc};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -147,7 +145,7 @@ fn wrong_command_lines_are_explained() {
         ("b.hlsl", TWO),
         ("dxc", JUDGE),
     ];
-    let dir = folder("messages", &files);
+    let dir = folder("command_lines", &files);
     std::fs::set_permissions(dir.join("dxc"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut page = String::new();
     for line in LINES {

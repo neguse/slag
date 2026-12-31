@@ -1,7 +1,6 @@
 //! What the interpreter does with a job for each target that it stands in for, and with inputs of all kinds.
 
-mod common;
-use common::{Done, folder, slagc};
+use crate::common::{Done, folder, slagc};
 
 /// Runs a job for the function `cs`. The text of the job is what follows the size of the dispatch.
 fn run(name: &str, source: &str, job: &str, options: &[&str]) -> Done {

@@ -1,7 +1,6 @@
 //! Every instruction that computes a value from values.
 
-mod common;
-use common::{room, run, table};
+use crate::common::{room, run, table};
 
 #[test]
 fn integers_wrap_around() {

@@ -1,7 +1,6 @@
 //! The elementary functions against results that `tools/math_reference.py` computed with 80 digits.
 
-mod common;
-use common::{Bind, run};
+use crate::common::{Bind, run};
 use slag_interp::math::*;
 
 fn format(name: &str) -> Format {

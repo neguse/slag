@@ -1,7 +1,6 @@
 //! Vertex and fragment shaders for inputs that the host has computed.
 
-mod common;
-use common::*;
+use crate::common::*;
 use slag_base::{List, Meter, Names};
 use slag_interp::*;
 use slag_ir::{Expanded, Mono, Scalar, System, Target, parse_ok};

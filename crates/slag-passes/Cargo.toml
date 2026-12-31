@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# `tests/all.rs` names the files.
+autotests = false
 
 [dependencies]
 slag-base = { path = "../slag-base" }
@@ -17,3 +19,6 @@ workspace = true
 
 [dev-dependencies]
 slag-interp = { path = "../slag-interp" }
+
+[[test]]
+name = "all"

@@ -1,8 +1,6 @@
 //! What the options of `slagc` do that are not about code.
 
-mod common;
-
-use common::{Done, folder, slagc};
+use crate::common::{Done, folder, slagc};
 use slag_cli::options::{GROUPS, Use};
 use std::path::Path;
 

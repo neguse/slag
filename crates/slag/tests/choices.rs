@@ -1,8 +1,6 @@
 //! What a host can choose about the code for a target.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::emit::text::Files;
 use slag::ir::{Denormal, Lang, Platform, Rules};
 use slag::{Code, CodeTarget, Language, Lines, Request, Status, Target};

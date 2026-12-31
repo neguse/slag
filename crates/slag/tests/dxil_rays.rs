@@ -1,14 +1,12 @@
 //! The shaders that a ray runs, as Direct3D gets them.
 
-mod common;
-
 use slag::base::Text;
 use slag::emit::dxil;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, Code, CodeTarget, EntryRequest, Target};
 
 fn compile(lang: Lang, source: &str, stage: Stage, version: (u8, u8)) -> Answer {
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.entries.push(EntryRequest {
         module: 0,
         name: Text::from("run"),
@@ -18,7 +16,7 @@ fn compile(lang: Lang, source: &str, stage: Stage, version: (u8, u8)) -> Answer 
     let mut platform = Platform::new(lang);
     platform.version = version;
     request.targets = [Target::Code(CodeTarget::new(platform))].into();
-    common::session(&[("main.slang", source)]).compile(&request)
+    crate::common::session(&[("main.slang", source)]).compile(&request)
 }
 
 /// The module as text, for a shader model `6.minor`, or with 0 for the oldest one that is enough.
@@ -26,7 +24,7 @@ fn accepted(source: &str, stage: Stage, minor: u8) -> String {
     let version = if minor == 0 { (0, 0) } else { (6, minor) };
     let answer = compile(Lang::Dxil, source, stage, version);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     let module = dxil::read(dxil::container::bitcode(container).unwrap()).unwrap();
     dxil::print(&module).to_string()
@@ -35,7 +33,7 @@ fn accepted(source: &str, stage: Stage, minor: u8) -> String {
 fn refused(source: &str, stage: Stage, minor: u8) -> String {
     let answer = compile(Lang::Dxil, source, stage, (6, minor));
     assert!(answer.outputs[0].code.is_empty(), "{source}");
-    common::pages(&answer)
+    crate::common::pages(&answer)
 }
 
 #[track_caller]
@@ -178,7 +176,7 @@ RaytracingAccelerationStructure scene;
     // HLSL refuses this for a field that is a payload itself.
     let answer = compile(Lang::Hlsl, DESCRIBED, Stage::Miss, (6, 7));
     let Code::Text(code) = &answer.outputs[0].code[0] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     has(code, "float seen_0 : read(miss) : write(caller);");
     has(code, " part_0;");

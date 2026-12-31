@@ -1,7 +1,6 @@
 //! Variables, buffers, pointers and atomic operations.
 
-mod common;
-use common::*;
+use crate::common::*;
 use slag_interp::*;
 use slag_ir::{Format, Mono, Rules, Target, TexShape};
 

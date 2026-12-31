@@ -1,8 +1,6 @@
 //! Indexes that are known and lead outside of what they choose from.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, List, Loc, Names, Severity};
 use slag_ir::*;
 use slag_passes::*;

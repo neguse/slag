@@ -1,8 +1,6 @@
 //! Lists in the memory of a thread, which Apple's compiler only keeps right inside of a struct.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Names;
 use slag_ir::*;
 use slag_passes::*;

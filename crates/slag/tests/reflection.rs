@@ -1,8 +1,6 @@
 //! What a host reads about a whole program.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{BindClass, GlobalId, Lang, Platform, Stage, Type};
 use slag::layout::reflect::Reflection;

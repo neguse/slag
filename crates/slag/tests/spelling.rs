@@ -1,8 +1,6 @@
 //! How the code is written: the names, the order of the words, and where parentheses stand.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Code, CodeTarget, EntryRequest, Language, Status, Target};

@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# `tests/all.rs` names the files.
+autotests = false
 
 [features]
 # Answers what an editor asks about a source. The compiler alone is smaller without it.
@@ -30,3 +32,18 @@ slag-base = { path = "../slag-base" }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+
+[[test]]
+name = "deep"
+
+[[test]]
+name = "known_modules"
+
+[[test]]
+name = "session"
+
+[[test]]
+name = "size"

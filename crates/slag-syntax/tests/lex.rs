@@ -1,6 +1,4 @@
-mod common;
-
-use common::{Session, text};
+use crate::common::{Session, text};
 use slag_syntax::literal::{FloatProblem, character, float, int, int_suffix, string};
 use slag_syntax::token::flags;
 use slag_syntax::{IntSuffix, lex::lex};

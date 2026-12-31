@@ -1,10 +1,6 @@
 //! Shaders compute the same as DXIL as they do in the interpreter.
 
-mod common;
-#[path = "../../slag-emit/tests/dxil_run/mod.rs"]
-mod dxil_run;
-
-use dxil_run::{Buffer, Buffers, CONSTANT, READ, UNORDERED};
+use crate::dxil_run::{self, Buffer, Buffers, CONSTANT, READ, UNORDERED};
 use slag::base::{List, Meter};
 use slag::emit::dxil;
 use slag::ir::{Lang, Platform};
@@ -40,7 +36,7 @@ fn inputs() -> Vec<(&'static str, u8, u32, Vec<u8>)> {
 fn compare(name: &str, minor: u8) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/dxil");
     let source = std::fs::read_to_string(folder.join(name).with_extension("slang")).unwrap();
-    let mut request = common::request_to_run("main.slang");
+    let mut request = crate::common::request_to_run("main.slang");
     let platform = Platform {
         version: (6, minor),
         ..Platform::new(Lang::Dxil)
@@ -48,8 +44,13 @@ fn compare(name: &str, minor: u8) {
     let mut target = CodeTarget::new(platform);
     target.profile = Profile::named(&format!("cs_6_{minor}"));
     request.targets.push(Target::Code(target));
-    let answer = common::session(&[("main.slang", &source)]).compile(&request);
-    assert_eq!(answer.status, Status::Ok, "{}", common::pages(&answer));
+    let answer = crate::common::session(&[("main.slang", &source)]).compile(&request);
+    assert_eq!(
+        answer.status,
+        Status::Ok,
+        "{}",
+        crate::common::pages(&answer)
+    );
 
     let mut host = Inputs::new(&answer.outputs[0], 0).unwrap();
     let mut buffers = Buffers::new();

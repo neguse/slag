@@ -1,8 +1,6 @@
 //! Matrices in what a program in HLSL shows to others.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::{borders, calls, compact, lone, split, tidy};

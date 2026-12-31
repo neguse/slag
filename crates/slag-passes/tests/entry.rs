@@ -1,8 +1,6 @@
 //! Entry points in the form of each target.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_passes::*;

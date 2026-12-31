@@ -1,5 +1,4 @@
 //! What the tests of this crate share.
-#![allow(dead_code)]
 
 use slag_base::{Diags, Meter, Name, Names, SourceId, Sources, Stop, Text};
 use slag_syntax::{

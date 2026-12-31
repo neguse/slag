@@ -1,8 +1,6 @@
 //! What the parser says about mistakes, and how it goes on after them.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_syntax::Options;
 
 /// Checks the problems in some source. Each is a line with its number, its place, the text there and the repair.

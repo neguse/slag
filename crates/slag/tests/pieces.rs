@@ -1,8 +1,6 @@
 //! A call can end after every step of the work. The answer is the same wherever that was.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::ir::{Lang, Platform};
 use slag::{CodeTarget, Request, Status, Target};
 

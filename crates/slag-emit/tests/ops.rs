@@ -1,8 +1,6 @@
 //! Every instruction that computes a value from values, for all types that it takes, in all languages.
 
-mod common;
-
-use common::{LANGS, accepts, compile};
+use crate::common::{LANGS, accepts, compile};
 use slag_ir::{Lang, Platform, Scalar};
 use std::fmt::Write;
 

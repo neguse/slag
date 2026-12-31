@@ -1,8 +1,6 @@
 //! What a module test cannot show: options, warnings, and names.
 
-mod common;
-
-use common::{accepts, print};
+use crate::common::{accepts, print};
 use slag_base::{Diags, Names, Sources, Text};
 use slag_emit::text::{Options, emit};
 use slag_ir::*;

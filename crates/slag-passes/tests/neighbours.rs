@@ -1,8 +1,6 @@
 //! What entry points ask for because their threads look at each other.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::*;

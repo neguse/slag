@@ -8,10 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// The languages whose programs are texts.
-#[allow(dead_code, reason = "each test uses a part of this module")]
 pub const TEXTS: [Lang; 4] = [Lang::Metal, Lang::Wgsl, Lang::Hlsl, Lang::Glsl];
 
-#[allow(dead_code, reason = "each test uses a part of this module")]
 pub const LANGS: [Lang; 6] = [
     Lang::Metal,
     Lang::Wgsl,
@@ -22,7 +20,6 @@ pub const LANGS: [Lang; 6] = [
 ];
 
 /// The text of all entry points of a module, or the messages.
-#[allow(dead_code, reason = "each test uses a part of this module")]
 pub fn print(source: &str, lang: Lang) -> Result<String, String> {
     write(source, lang).map(|text| String::from_utf8(text).unwrap())
 }
@@ -45,7 +42,6 @@ fn messages(diags: &Diags) -> String {
 }
 
 /// The file for all entry points of a module that is written as it stands, or the messages.
-#[allow(dead_code, reason = "each test uses a part of this module")]
 pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);
@@ -55,7 +51,6 @@ pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
 }
 
 /// The file for a program that goes through all passes, or the messages.
-#[allow(dead_code, reason = "each test uses a part of this module")]
 pub fn compile(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();
     let mut m: Module<Mono> = parse_ok(source, &mut names);

@@ -1,8 +1,6 @@
 //! Writes to a place that only the running shader knows.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_ir::*;
 use slag_passes::late_writes;
 

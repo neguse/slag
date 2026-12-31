@@ -1,7 +1,6 @@
 //! Threads that part, meet again and leave constructs at different times.
 
-mod common;
-use common::*;
+use crate::common::*;
 use slag_interp::*;
 use slag_ir::Mono;
 

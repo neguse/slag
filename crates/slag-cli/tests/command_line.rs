@@ -1,8 +1,6 @@
 //! What `slagc` does with a command line: what it prints, what it writes, and how it ends.
 
-mod common;
-
-use common::{folder, slagc};
+use crate::common::{folder, slagc};
 
 const TWO_STAGES: &str = r#"
 struct V { float4 at : SV_Position; float2 uv : UV; }
@@ -643,7 +641,7 @@ fn options_that_say_the_same_thing_twice_are_refused() {
 #[test]
 fn a_file_that_cannot_be_written_is_an_error() {
     let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
-    let dir = folder("unwritten", &[("a.slang", source)]);
+    let dir = folder("unwritten_hlsl", &[("a.slang", source)]);
     let done = slagc(&dir, &["a.slang", "-target", "hlsl", "-o", "none/a.hlsl"]);
     assert_eq!(done.code, 2);
     assert_eq!(done.err, "error[E00004]: cannot write 'none/a.hlsl'\n");

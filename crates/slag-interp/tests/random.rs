@@ -1,7 +1,6 @@
 //! Random programs with nested control flow, compared with a direct evaluation of one thread after the other.
 
-mod common;
-use common::*;
+use crate::common::*;
 
 /// The state of one thread in the programs.
 const VARS: usize = 3;

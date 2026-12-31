@@ -3,9 +3,7 @@
 //! The text has to be the one of the file with the same name, where there is one.
 //! With `SLAG_BLESS` set, these files are written instead.
 
-mod common;
-
-use common::{TEXTS, accepts, print};
+use crate::common::{TEXTS, accepts, print};
 use std::fmt::Write;
 use std::path::Path;
 

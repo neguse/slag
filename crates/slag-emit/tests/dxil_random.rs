@@ -1,10 +1,10 @@
 //! Random shaders compute the same as DXIL as they do in the interpreter, whether slag writes the DXIL or DXC makes it of slag's HLSL.
 
-mod compare;
-mod dxil_run;
-
-use compare::passes::{host::Bound, random};
-use compare::{Floats, Kind, Outcome, Shader, compare_all, differences, errors, places};
+use crate::compare::passes::{host::Bound, random};
+use crate::compare::{
+    self, Floats, Kind, Outcome, Shader, compare_all, differences, errors, places,
+};
+use crate::dxil_run;
 use slag_base::Diags;
 use slag_base::float::from_f16_bits;
 use slag_emit::{dxil, text};

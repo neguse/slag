@@ -1,8 +1,6 @@
 //! What Direct3D does not allow is an error for DXIL, and a warning for HLSL, whose compiler may write code for other devices.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::{List, Severity};
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, CodeTarget, EntryRequest, Target};

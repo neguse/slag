@@ -1,8 +1,6 @@
 //! Somebody writes a shader one character at a time, and the server answers after each of them.
 
-mod common;
-
-use common::{Editor, about};
+use crate::common::{Editor, about};
 use slag_lsp::Json;
 
 const MAIN: &str = "/work/main.slang";

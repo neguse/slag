@@ -1,8 +1,6 @@
 //! Rules of older sources that a host can ask for, and the checks and reports that it can switch on and off.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::{List, Meter};
 use slag::interp::{Host, Options};
 use slag::ir::{EntryId, Lang, Platform};

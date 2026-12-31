@@ -5,8 +5,6 @@
 //! How much this changes with twice the `h` says how exact it is.
 //! `SLAG_PROGRAMS=1000..2000` tries these numbers instead of the usual ones.
 
-mod common;
-
 use slag::ir::{Lang, Platform};
 use slag::{Code, CodeTarget, Target};
 use std::fmt::Write;
@@ -574,17 +572,18 @@ void test(R x, R y, R z) {
 fn check(seed: u64) {
     let source = Generator::new(seed).program(seed % 4 == 3, seed % 3 == 2);
     let files = [("test.slang", source.as_str()), ("compare.slang", COMPARE)];
-    let answer = common::session(&files).compile(&common::request_to_run("test.slang"));
+    let answer =
+        crate::common::session(&files).compile(&crate::common::request_to_run("test.slang"));
     let fail = |why: &str| -> ! { panic!("program {seed}: {why}\n{source}") };
     if answer.status != slag::Status::Ok {
-        let pages = common::pages(&answer);
+        let pages = crate::common::pages(&answer);
         // Loops in loops can keep more for the way back than fits into a value of an interface.
         if pages.matches("error[").count() == pages.matches("bytes, such as '__ContextOf").count() {
             return;
         }
         fail(&pages);
     }
-    let printed = std::panic::catch_unwind(|| common::run(&answer));
+    let printed = std::panic::catch_unwind(|| crate::common::run(&answer));
     let printed = printed.unwrap_or_else(|_| fail("it cannot run"));
     for line in printed.lines() {
         let v: Vec<f64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
@@ -614,7 +613,7 @@ fn derivatives_agree_with_differences() {
 /// Such a function only gets a warning, so its derivatives have to be whole functions.
 #[test]
 fn functions_may_end_without_a_result() {
-    let printed = common::run_source(
+    let printed = crate::common::run_source(
         "[Differentiable] float f(float x) { if (x > 1) return x * x; }
         [Differentiable] float g(float x) { }
         void main() {
@@ -644,13 +643,13 @@ fn whole_numbers_keep_nothing_for_the_way_back() {
             [shader(\"compute\")] [numthreads(1, 1, 1)]
             void start() {{ var p = diffPair(r[0]); bwd_diff(f)(p, 1.0); r[1] = p.d; }}"
         );
-        let mut request = common::request("test.slang");
+        let mut request = crate::common::request("test.slang");
         let target = CodeTarget::new(Platform::new(Lang::Hlsl));
         request.targets = [Target::Code(target)].into_iter().collect();
-        let answer = common::session(&[("test.slang", source)]).compile(&request);
+        let answer = crate::common::session(&[("test.slang", source)]).compile(&request);
         match &answer.outputs[0].code[..] {
             [Code::Text(text)] => text.as_str().to_owned(),
-            _ => panic!("{}", common::pages(&answer)),
+            _ => panic!("{}", crate::common::pages(&answer)),
         }
     };
     assert_eq!(code("extension int : IDifferentiable { }"), code(""));
@@ -714,9 +713,9 @@ fn derivatives_that_cannot_be_made_are_reported() {
         ("E30118", mixed),
         ("S0001", misfit),
     ] {
-        let request = common::request_to_run("a.slang");
-        let answer = common::session(&[("a.slang", source)]).compile(&request);
-        let pages = common::pages(&answer);
+        let request = crate::common::request_to_run("a.slang");
+        let answer = crate::common::session(&[("a.slang", source)]).compile(&request);
+        let pages = crate::common::pages(&answer);
         assert!(pages.contains(&format!("error[{code}]")), "{pages}");
     }
 }

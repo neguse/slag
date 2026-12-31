@@ -1,8 +1,6 @@
 //! Integers that the next compiler would calculate in another way.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_ir::*;
 use slag_passes::*;
 

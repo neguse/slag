@@ -2,10 +2,10 @@
 //!
 //! The programs `metal-run` and `vulkan-run` of the folder `tools` run them. `METAL_RUN` and `VULKAN_RUN` hold their paths, and `VULKAN_DRIVER` those of the drivers, as for the tool that judges conformance.
 
-mod compare;
-
-use compare::passes::{host::Bound, random};
-use compare::{Kind, Outcome, Place, Shader, compare_all, differences, errors, is_known, places};
+use crate::compare::passes::{host::Bound, random};
+use crate::compare::{
+    Kind, Outcome, Place, Shader, compare_all, differences, errors, is_known, places,
+};
 use slag_base::Diags;
 use slag_emit::{spirv, text};
 use slag_interp::Handle;
@@ -87,7 +87,7 @@ impl Machine {
     fn compare(&self, seed: u64, kind: Kind) -> Result<Outcome, String> {
         let platform = Platform::new(self.lang);
         // All threads of a random shader write to the same places. The interpreter runs one after the other, but a GPU does not.
-        compare::shader(seed, kind, &platform, [1, 1, 1], |shader| {
+        crate::compare::shader(seed, kind, &platform, [1, 1, 1], |shader| {
             let file = Path::new(env!("CARGO_TARGET_TMPDIR"));
             let file = file.join(format!("{}-{}-{seed}", kind.name(), self.name));
             self.run(&file, &platform, &shader).map_err(|why| {

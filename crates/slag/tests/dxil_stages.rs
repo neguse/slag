@@ -1,18 +1,14 @@
 //! Tessellation, geometry and mesh shaders in DXIL do what they should.
 
-mod common;
-#[path = "../../slag-emit/tests/dxil_run/mod.rs"]
-mod dxil_run;
-
-use dxil_run::stages::{Exchange, Values, run_stage};
-use dxil_run::{Buffer, Buffers, CONSTANT, READ, UNORDERED};
+use crate::dxil_run::stages::{Exchange, Values, run_stage};
+use crate::dxil_run::{Buffer, Buffers, CONSTANT, READ, UNORDERED};
 use slag::base::Text;
 use slag::emit::dxil::{self, ir::Module};
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Code, CodeTarget, EntryRequest, Target};
 
 fn compile(source: &str, name: &str, stage: Stage, minor: u8) -> Module {
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.entries.push(EntryRequest {
         module: 0,
         name: Text::from(name),
@@ -24,9 +20,9 @@ fn compile(source: &str, name: &str, stage: Stage, minor: u8) -> Module {
         ..Platform::new(Lang::Dxil)
     };
     request.targets = [Target::Code(CodeTarget::new(platform))].into();
-    let answer = common::session(&[("main.slang", source)]).compile(&request);
+    let answer = crate::common::session(&[("main.slang", source)]).compile(&request);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
-        panic!("{}", common::pages(&answer));
+        panic!("{}", crate::common::pages(&answer));
     };
     dxil::read(dxil::container::bitcode(container).unwrap()).unwrap()
 }

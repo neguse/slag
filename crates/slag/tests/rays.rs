@@ -1,8 +1,6 @@
 //! Programs that trace rays.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{CodeTarget, EntryRequest, Status, Target};

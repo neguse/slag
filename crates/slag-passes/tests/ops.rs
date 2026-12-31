@@ -1,8 +1,6 @@
 //! Instructions that are written with others give the same results.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Meter, Names, float};
 use slag_interp::{Host, Options, Program, dispatch};
 use slag_ir::*;

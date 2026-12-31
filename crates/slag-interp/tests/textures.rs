@@ -1,7 +1,6 @@
 //! Reading and writing textures.
 
-mod common;
-use common::*;
+use crate::common::*;
 use slag_interp::*;
 use slag_ir::{Format, Mono, TexShape};
 

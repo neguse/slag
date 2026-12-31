@@ -1,8 +1,6 @@
 //! Textures that carry their own samplers, for targets that have no such type.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, Severity};
 use slag_ir::*;
 use slag_passes::*;

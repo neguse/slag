@@ -1,8 +1,6 @@
 //! A shader needs the same shader model as HLSL and as DXIL.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, CodeTarget, EntryRequest, Target};

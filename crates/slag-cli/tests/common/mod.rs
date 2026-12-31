@@ -10,6 +10,7 @@ pub struct Done {
 }
 
 /// A folder of its own for each test, because tests run at the same time.
+/// No two tests of this crate may ask for the same name, or one finds the files of the other.
 pub fn folder(test: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
     std::fs::create_dir_all(&dir).unwrap();

@@ -1,8 +1,6 @@
 //! What programs read from buffers and textures of the host, and write there.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::Meter;
 use slag::interp::{Host, Image, Options};
 use slag::ir::{EntryId, Format, Lang, Platform, TexShape};

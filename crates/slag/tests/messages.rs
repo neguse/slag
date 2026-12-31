@@ -2,8 +2,6 @@
 //!
 //! With `SLAG_BLESS=1` the expected pages are written anew. What changes has to be read then, because these texts are what a user sees.
 
-mod common;
-
 use slag::ir::{BindClass, Lang, Platform, Rules, Stage};
 use slag::{EntryRequest, Message, Packing, Request};
 use std::collections::BTreeSet;
@@ -17,16 +15,16 @@ fn folder() -> PathBuf {
 fn check(name: &str) {
     let files = ["slang", "glsl", "hlsl"].map(|e| format!("{name}.{e}"));
     let file = files.iter().find(|f| folder().join(f).exists()).unwrap();
-    let sources = common::sources(&folder().join(file));
+    let sources = crate::common::sources(&folder().join(file));
     // Some mistakes show only when the functions are put together for an entry point.
     let text = &sources[0].1;
     let first = text.lines().next().unwrap();
     let named = first.strip_prefix("// targets: ");
     let mut request = match named {
         None if text.contains("[shader(") && text.contains(" main(") => {
-            common::request_to_run(file)
+            crate::common::request_to_run(file)
         }
-        _ => common::request(file),
+        _ => crate::common::request(file),
     };
     // Without a function `main` all entry points are compiled, for a target that has every stage or for those that the first line names.
     if text.contains("[shader(") && request.entries.is_empty() {
@@ -54,7 +52,7 @@ fn check(name: &str) {
         ]
         .iter()
         .any(|w| text.contains(w));
-    let answer = common::session(&sources).compile(&request);
+    let answer = crate::common::session(&sources).compile(&request);
     compare(name, &shown(&answer.messages));
     for m in &answer.messages {
         assert!(
@@ -117,7 +115,7 @@ fn follow(sources: &[(String, String)], request: &Request, before: &[Message], w
         let part = at(f.place.line, f.place.column)..at(f.place.end_line, f.place.end_column);
         text.replace_range(part, &f.replacement);
     }
-    let after = common::session(&sources).compile(request);
+    let after = crate::common::session(&sources).compile(request);
     let mut known: Vec<_> = before.iter().map(|m| (&m.code, &m.text)).collect();
     known.remove(which);
     for new in &after.messages {
@@ -201,7 +199,7 @@ fn requests_can_be_wrong() {
     fn start(r: &mut Request, name: &str, stage: Option<Stage>) {
         r.entries.push(EntryRequest {
             module: 0,
-            name: common::text(name),
+            name: crate::common::text(name),
             stage,
             arguments: slag::base::List::new(),
         });
@@ -234,11 +232,11 @@ fn requests_can_be_wrong() {
         }),
         ("unknown_argument", |r| {
             start(r, "fill", None);
-            r.entries[0].arguments.push(common::text("Missing"));
+            r.entries[0].arguments.push(crate::common::text("Missing"));
         }),
         ("lossy_argument", |r| {
             start(r, "sky", Some(Stage::Miss));
-            r.entries[0].arguments.push(common::text("1.5"));
+            r.entries[0].arguments.push(crate::common::text("1.5"));
         }),
         ("other_stage", |r| start(r, "fill", Some(Stage::Fragment))),
         ("no_stage", |r| start(r, "fill", None)),
@@ -395,12 +393,12 @@ fn requests_can_be_wrong() {
         let files = ["slang", "glsl"].map(|ending| format!("{name}.{ending}"));
         let file = files.into_iter().find(|f| folder.join(f).exists()).unwrap();
         let source = std::fs::read_to_string(folder.join(&file)).unwrap();
-        let mut request = common::request(&file);
+        let mut request = crate::common::request(&file);
         request.complete = true;
         request.experimental = true;
         change(&mut request);
         let sources = [(file, source)];
-        let answer = common::session(&sources).compile(&request);
+        let answer = crate::common::session(&sources).compile(&request);
         compare(&format!("requests/{name}"), &shown(&answer.messages));
         follow_all(&sources, &request, &answer.messages);
     }
@@ -413,7 +411,8 @@ fn runs_can_be_wrong() {
         let file = format!("{name}.slang");
         let source = std::fs::read_to_string(folder().join("requests").join(&file)).unwrap();
         let sources = [(file.as_str(), source)];
-        let answer = common::session(&sources).compile(&common::request_to_run(&file));
+        let answer =
+            crate::common::session(&sources).compile(&crate::common::request_to_run(&file));
         let p = answer.outputs[0].program.as_ref().unwrap();
         let fault = slag::interp::dispatch(
             &slag::interp::Program::new(&p.module, &p.names).unwrap(),
@@ -448,7 +447,8 @@ fn the_example_in_the_document_is_real() {
         rest.split_once("\n```").unwrap().0.to_string() + "\n"
     };
     let source = block("\n```hlsl\n");
-    let answer = common::session(&[("main.slang", source)]).compile(&common::request("main.slang"));
+    let answer = crate::common::session(&[("main.slang", source)])
+        .compile(&crate::common::request("main.slang"));
     let page = block("宣言の書き方を示す。\n\n```text\n");
     assert_eq!(shown(&answer.messages).trim_end(), page.trim_end());
 }

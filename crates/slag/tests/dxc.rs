@@ -3,13 +3,9 @@
 //! `SLAG_DXC` names the compiler. Without it these tests do nothing, because nothing else in slag needs another program.
 //! Both sides run in the same evaluator and get the same numbers, so a difference means that one of them is wrong.
 
-mod common;
-#[path = "../../slag-emit/tests/dxil_run/mod.rs"]
-mod dxil_run;
-
-use common::text;
-use dxil_run::stages::{self, Exchange, Values, run_stage};
-use dxil_run::{Buffer, Buffers, CONSTANT, Caller, Passed, UNORDERED};
+use crate::common::text;
+use crate::dxil_run::stages::{self, Exchange, Values, run_stage};
+use crate::dxil_run::{self, Buffer, Buffers, CONSTANT, Caller, Passed, UNORDERED};
 use slag::base::Text;
 use slag::base::float::f16_of_f32_bits;
 use slag::emit::dxil::{self, ir::*};
@@ -36,7 +32,7 @@ fn compile(dxc: &Path, way: Way) -> [Module; 2] {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/targets");
     let source = folder.join(way.file).with_extension("slang");
     let source = std::fs::read_to_string(source).unwrap();
-    let mut request = common::request("main.slang");
+    let mut request = crate::common::request("main.slang");
     request.complete = true;
     request.experimental = true;
     request.major = way.major;
@@ -59,10 +55,10 @@ fn compile(dxc: &Path, way: Way) -> [Module; 2] {
         Target::Code(t)
     });
     request.targets = targets.into();
-    let answer = common::session(&[("main.slang", source)]).compile(&request);
+    let answer = crate::common::session(&[("main.slang", source)]).compile(&request);
     let code: Vec<&Code> = answer.outputs.iter().flat_map(|o| o.code.iter()).collect();
     let [Code::Dxil(own), Code::Text(hlsl)] = code[..] else {
-        panic!("{way:?}\n{}", common::pages(&answer));
+        panic!("{way:?}\n{}", crate::common::pages(&answer));
     };
 
     let name = way.entry.map_or("library", |e| e.0);

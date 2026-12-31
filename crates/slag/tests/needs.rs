@@ -1,8 +1,6 @@
 //! What functions need from a target, and which case of a switch a target takes.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, Code, CodeTarget, EntryRequest, Status, Target};

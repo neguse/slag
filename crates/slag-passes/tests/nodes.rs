@@ -1,8 +1,6 @@
 //! Work graphs: records and nodes are handles that Direct3D has to find by reading the code.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::{Wishes, legalize};

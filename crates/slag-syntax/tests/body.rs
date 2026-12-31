@@ -1,8 +1,6 @@
 //! Statements and expressions, in the form that `dump_stmt` gives them.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 
 #[track_caller]
 fn check(cases: &[(&str, &str)]) {

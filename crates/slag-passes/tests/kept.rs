@@ -1,8 +1,6 @@
 //! What functions keep for their reverse derivatives.
 
-mod common;
-
-use common::read;
+use crate::common::read;
 use slag_base::{Diags, Sources, text};
 use slag_passes::kept;
 

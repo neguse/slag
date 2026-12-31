@@ -1,8 +1,6 @@
 //! Every form of the instructions on textures, for all shapes of textures, in all languages.
 
-mod common;
-
-use common::{LANGS, accepts, compile};
+use crate::common::{LANGS, accepts, compile};
 use std::fmt::Write;
 
 struct Row {

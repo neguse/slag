@@ -1,8 +1,6 @@
 //! Programs that are written in GLSL, or that use its names.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, Code, CodeTarget, EntryRequest, Status, Target};

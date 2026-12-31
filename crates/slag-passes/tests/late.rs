@@ -1,8 +1,6 @@
 //! Arrays whose length the host decides, and the places where a target has them.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::late;

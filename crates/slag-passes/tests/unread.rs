@@ -1,8 +1,6 @@
 //! Memory that its declaration calls `writeonly`.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, List};
 use slag_ir::*;
 use slag_passes::*;

@@ -1,8 +1,6 @@
 //! Arrays whose length follows from specialization constants, which the host sets when the program is complete.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::Meter;
 use slag::ir::{Lang, Platform};
 use slag::{CodeTarget, Inputs, Status, Target, interp};

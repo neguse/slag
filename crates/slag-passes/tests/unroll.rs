@@ -1,8 +1,6 @@
 //! Writing out the rounds of loops.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::unroll::{unroll, unroll_known};

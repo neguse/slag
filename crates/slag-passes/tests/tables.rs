@@ -1,8 +1,6 @@
 //! Tables of constants, in which a program finds its way by an index.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_passes::*;

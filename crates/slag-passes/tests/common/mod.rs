@@ -1,5 +1,5 @@
 //! What the tests of this crate share.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "the tests of slag-emit use other parts")]
 
 pub mod caller;
 pub mod edges;

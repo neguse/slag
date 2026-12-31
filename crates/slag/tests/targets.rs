@@ -1,8 +1,6 @@
 //! What a host gets for one or several targets.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag::base::List;
 use slag::emit::dxil;
 use slag::emit::spirv::{HeapStride, HeapStrides};

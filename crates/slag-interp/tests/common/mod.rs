@@ -1,5 +1,4 @@
 //! Runs shaders written as IR text and compares what they leave in their buffers.
-#![allow(dead_code)]
 
 use slag_base::{List, Meter, Names};
 use slag_interp::*;

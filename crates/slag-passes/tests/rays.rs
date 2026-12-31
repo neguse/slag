@@ -1,8 +1,6 @@
 //! What ray tracing stages exchange, in the variables or parameters that a target has for it.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::{calls, compact, rays};

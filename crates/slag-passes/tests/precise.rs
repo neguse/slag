@@ -1,8 +1,6 @@
 //! Which arithmetic has a part in a value that the source wants exactly.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_passes::*;

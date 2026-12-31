@@ -1,8 +1,6 @@
 //! Resources that other code hands to exported functions.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_layout::assign;

@@ -1,8 +1,6 @@
 //! Shaders with random mistakes: nothing may panic or hang, and no mistake may pass in silence.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_syntax::{DeclKind, Expr, Options, Stmt, dump, dump_stmt, parse_body};
 
 const SHADERS: &[(&str, Options)] = &[

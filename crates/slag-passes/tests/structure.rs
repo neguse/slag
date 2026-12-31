@@ -1,8 +1,6 @@
 //! Jumps in the form of structured languages.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use slag_base::Names;
 use slag_ir::*;
 use slag_passes::*;

@@ -1,8 +1,6 @@
 //! What the server answers about a source, as the user of an editor sees it.
 
-mod common;
-
-use common::{Editor, about, apply, cursor, uri};
+use crate::common::{Editor, about, apply, cursor, uri};
 use slag_lsp::Json;
 
 const MAIN: &str = "/work/main.slang";
