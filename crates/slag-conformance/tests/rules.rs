@@ -102,6 +102,43 @@ fn locked(name: &str) -> Vec<String> {
     names.filter(|n| !n.is_empty()).map(String::from).collect()
 }
 
+/// What a source names of the crate with the passes: the first word of each path, or a star for everything.
+fn passes_in(text: &str) -> Vec<&str> {
+    let is_end = |c: char| !c.is_alphanumeric() && c != '_' && c != '*';
+    let uses = text.split("slag_passes::").skip(1);
+    let lists = uses.map(|u| match u.strip_prefix('{') {
+        Some(list) => list.split('}').next().unwrap_or(""),
+        None => u.split(is_end).next().unwrap_or(""),
+    });
+    let names = lists.flat_map(|l| l.split(','));
+    let names = names.filter_map(|n| n.trim().split(is_end).next());
+    names.filter(|n| !n.is_empty()).collect()
+}
+
+/// The compiler and the tests of the emitters go the same way from the expanded program to an emitter.
+/// A pass that one of them runs beside `prepare` would change the program where the other does not see it.
+#[test]
+fn whoever_calls_an_emitter_runs_no_pass_by_itself() {
+    // `split` only lends the parts of a module.
+    let entry = ["Calls", "Prepared", "Wishes", "prepare", "reflect", "split"];
+    let mut found = Vec::new();
+    files(&root().join("crates"), "rs", &mut found);
+    let mut callers = Vec::new();
+    for path in found.iter().filter(|p| !p.ends_with("tests/rules.rs")) {
+        let text = read(path);
+        if !text.contains("slag_emit") || !text.contains("emit(") {
+            continue;
+        }
+        for name in passes_in(&text) {
+            let is_entry = entry.contains(&name);
+            assert!(is_entry, "{} names slag_passes::{name}", path.display());
+        }
+        callers.push(path);
+    }
+    let compiler = callers.iter().any(|p| p.ends_with("slag/src/output.rs"));
+    assert!(compiler && callers.len() > 3, "{callers:?}");
+}
+
 /// All files of a folder and of those inside it whose name ends like this.
 fn files(folder: &Path, ending: &str, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
