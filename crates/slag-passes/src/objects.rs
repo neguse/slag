@@ -338,6 +338,7 @@ fn join(m: &Module<Mono>, b: &Body<Mono>) -> Option<Body<Mono>> {
         places: Places::new(b),
     };
     let p = &memory.places;
+    let uses = b.use_counts();
     for &store in b.order.as_slice() {
         let &[to, value] = b.args(store) else {
             continue;
@@ -345,7 +346,11 @@ fn join(m: &Module<Mono>, b: &Body<Mono>) -> Option<Body<Mono>> {
         if b.insts[store].op != Op::Store {
             continue;
         }
-        let is_moved = |v: Val| v.as_value().is_some_and(|v| holds_object(m, b.values[v]));
+        // The load goes away together with the store, so nothing else may need its value.
+        let is_moved = |v: Val| {
+            v.as_value()
+                .is_some_and(|v| uses[v] == 1 && holds_object(m, b.values[v]))
+        };
         let load = memory.def(value).filter(|&i| b.insts[i].op == Op::Load);
         let Some(load) = load.filter(|_| is_moved(value)) else {
             continue;
@@ -531,7 +536,17 @@ fn check(m: &Module<Mono>, f: &Func<Mono>, diags: &mut Diags) {
         // What chooses between two values says more than the place where the first of them is read.
         let is_read = i.op == Op::Load;
         if found.is_none() || !is_read {
-            found = Some((i.loc, problem));
+            // A value that goes to two places is read once, so the second place is where it gets copied.
+            let is_used = |j: &&InstId| {
+                b.args(**j)
+                    .iter()
+                    .any(|a| a.as_value() == i.results.first())
+            };
+            let second = b.order.as_slice().iter().filter(is_used).nth(1);
+            let loc = second
+                .filter(|_| is_read)
+                .map_or(i.loc, |&j| b.insts[j].loc);
+            found = Some((loc, problem));
         }
         if !is_read {
             break;

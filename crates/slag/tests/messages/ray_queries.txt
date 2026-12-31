@@ -14,3 +14,11 @@ error[S0001]: slag does not support copies of a ray query or a hit object yet
    |
 help: use one variable, and pass it to functions as 'inout'
 
+error[S0001]: slag does not support copies of a ray query or a hit object yet
+  --> ray_queries.slang:36:11
+   |
+36 |     first = second = begin(float3(id));
+   |           ^
+   |
+help: use one variable, and pass it to functions as 'inout'
+

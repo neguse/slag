@@ -97,6 +97,32 @@ entry fragment "main" main
     );
 }
 
+/// Both variables get what is read once, so neither of them can become the other one.
+#[test]
+fn a_query_that_goes_to_two_variables_is_a_copy() {
+    let (_, said) = settled(
+        r#"
+fn main() -> float {
+  %0/a = var "a" : ptr<local, rayquery<0>>
+  %1/b = var "b" : ptr<local, rayquery<0>>
+  %2/c = var "c" : ptr<local, rayquery<0>>
+  %3 = ray_query.proceed %0 : bool
+  %4 = load %0 : rayquery<0>
+  store %1, %4
+  store %2, %4
+  %5 = ray_query.proceed %1 : bool
+  %6 = ray_query_get.distance.committed %2 : float
+  return %6
+}
+entry fragment "main" main
+"#,
+    );
+    assert_eq!(
+        said,
+        "S0001 slag does not support copies of a ray query or a hit object yet\n"
+    );
+}
+
 /// The variable outside keeps what the last round has found, so the one inside becomes the same.
 #[test]
 fn a_loop_can_give_its_query_to_a_variable_outside() {
