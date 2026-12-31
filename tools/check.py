@@ -132,6 +132,7 @@ JUDGE = "--slagc {target}/release/slagc --work {target}/conformance --jobs " + s
 # The crates from `slag` down, whose tests need no threads and no other programs.
 CRATES = ["", *"-emit -interp -passes -layout -expand -library -lower -sema -image -ir -syntax -base".split()]
 PORTABLE = " ".join(f"-p slag{name}" for name in CRATES)
+FOR_WASI = "--config tools/wasi.toml --release --target wasm32-wasip1"
 STEPS = [
     Step("format", "the format of the code", ["cargo fmt --all --check"]),
     Step(
@@ -146,7 +147,7 @@ STEPS = [
     Step(
         "tests",
         "all tests, with the validators, with upstream's own answers and on the GPU",
-        ["cargo test --workspace --no-fail-fast"],
+        ["cargo test --workspace --no-run", "cargo test --workspace --no-fail-fast"],
         uses=(*VALIDATORS, "SLANG_BIN", "METAL_RUN", "VULKAN_RUN", *DRIVERS),
     ),
     Step(
@@ -160,8 +161,9 @@ STEPS = [
         [
             # It leaves a file, which the same test compares there.
             "cargo test -p slag --test known_modules",
+            f"cargo test {FOR_WASI} --no-run {PORTABLE}",
             # The first test that fails ends its program, and would take what it has said with it.
-            f"cargo test --config tools/wasi.toml --release --target wasm32-wasip1 --no-fail-fast {PORTABLE} -- --nocapture",
+            f"cargo test {FOR_WASI} --no-fail-fast {PORTABLE} -- --nocapture",
         ],
         needs=("wasm32-wasip1", "node"),
     ),
@@ -382,10 +384,19 @@ def told(lines):
 def attempt(name, log, commands, env):
     """Runs commands one after the other until one fails, and tells how it went. Gives whether all went well."""
     print(f"{name:15} ", end="", flush=True)
-    start = time.monotonic()
+    times = []
+
+    def is_run(words):
+        start = time.monotonic()
+        is_good = run(words, file, env)
+        times.append(round(time.monotonic() - start))
+        return is_good
+
     with log.open("w") as file:
-        is_good = all(run(words, file, env) for words in commands)
-    print(f"{'ok' if is_good else 'FAILED':6} {time.monotonic() - start:5.0f} s", flush=True)
+        is_good = all(map(is_run, commands))
+    # Mostly it is the build that takes the time, and nobody would look there.
+    parts = f" ({' + '.join(map(str, times))})" if len(times) > 1 else ""
+    print(f"{'ok' if is_good else 'FAILED':6} {sum(times):5} s{parts}", flush=True)
     lines = log.read_text(errors="replace").splitlines()
     print("".join(f"    {line}\n" for line in lines if line.startswith(ATTENTION)), end="", flush=True)
     if not is_good:
