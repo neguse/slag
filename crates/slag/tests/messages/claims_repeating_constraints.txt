@@ -1,0 +1,29 @@
+error[E38100]: 'IBase' asks for 'count', which 'T' does not have
+ --> claims_repeating_constraints.slang:7:18
+  |
+3 | interface IShape : IBase { }
+  |                    ----- whatever conforms here also has to conform to 'IBase'
+  ...
+7 | extension<T> T : IShape where T : IShape { bool2 first() { return true; } }
+  |                  ^^^^^^
+  |
+note: add 'static const int count'
+ --> claims_repeating_constraints.slang:2:50
+  |
+2 | interface IBase { uint first(); static const int count; }
+  |                                                  -----
+  |
+
+error[E38106]: 'first' returns 'bool2' instead of 'uint'
+ --> claims_repeating_constraints.slang:7:50
+  |
+7 | extension<T> T : IShape where T : IShape { bool2 first() { return true; } }
+  |                                                  ^^^^^
+  |
+note: 'IBase' asks for 'func first() -> uint'
+ --> claims_repeating_constraints.slang:2:24
+  |
+2 | interface IBase { uint first(); static const int count; }
+  |                        -----
+  |
+

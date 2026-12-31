@@ -371,6 +371,19 @@ impl World {
         };
         (steps, by)
     }
+    /// Whether a claim says about a type parameter just what a constraint says, with which the proof `known` begins.
+    ///
+    /// The members beside the claim count then, as if there were no constraint.
+    pub(crate) fn repeats(&mut self, cx: GenericsId, claim: TermId, known: TermId) -> Res<bool> {
+        let [claim, known] = [claim, known].map(|mut proof| {
+            while let Term::Proj { witness, .. } = self.terms.get(proof) {
+                proof = witness;
+            }
+            proof
+        });
+        let is_constraint = matches!(self.terms.get(known), Term::Param(_));
+        Ok(is_constraint && self.proven(cx, claim)? == self.proven(cx, known)?)
+    }
     /// How far away from a type the claim is that a proof begins with.
     fn distance(&self, proof: TermId) -> Distance {
         let (steps, by) = self.claimant(proof);

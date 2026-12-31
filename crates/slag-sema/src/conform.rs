@@ -442,6 +442,7 @@ impl World {
             && self
                 .rooted(first)?
                 .is_none_or(|(inside, ..)| inside != proof)
+            && !self.repeats(cx, proof, first)?
         {
             let g = self.generics(req)?;
             let g = &self.generics_table[g];
