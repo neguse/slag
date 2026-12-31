@@ -299,9 +299,15 @@ impl Lab {
         fs::write(&file, job::print(options, inputs)?)?;
         let mut args = kernel_args(test, options, target, &[]);
         args.extend(["-run".to_string(), file]);
-        // The bytes of a buffer and the code that a function chooses depend on it.
+        // What the target refuses, the bytes of a buffer and the code that a function chooses depend on it.
         if let Some(format) = format_of(target) {
             args.extend(["-target".to_string(), format.to_string()]);
+            // A target for which nothing is named has everything, but a capability alone would be all that it has.
+            if let Some(profile) = &options.profile
+                && options.compiler.iter().any(|arg| arg == "-capability")
+            {
+                args.extend(["-profile".to_string(), profile.clone()]);
+            }
         }
         let run = self.subject.slangc(args)?;
         let judgement = match run.output.exit {
@@ -419,7 +425,8 @@ fn format_of(target: &str) -> Option<&'static str> {
     Some(match target {
         "vk" => "spirv",
         "glsl" => "glsl",
-        "dx11" | "dx12" => "hlsl",
+        "dx11" => "hlsl",
+        "dx12" => "dxil",
         "metal" => "metal",
         "wgpu" => "wgsl",
         _ => return None,

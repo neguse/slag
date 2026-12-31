@@ -78,6 +78,8 @@ pub struct Options {
     pub dispatch: [u32; 3],
     /// Arguments for the compiler.
     pub compiler: Vec<String>,
+    /// The profile that the device is asked for. It says what code for the target can use.
+    pub profile: Option<String>,
     /// The language of the source, when the name of the file does not tell it.
     pub language: Option<String>,
     pub pipeline: Pipeline,
@@ -155,6 +157,7 @@ pub fn options(directive: &Directive, path: &str) -> Result<Options, String> {
         has_own_entries: false,
         dispatch: [1; 3],
         compiler: Vec::new(),
+        profile: None,
         language: None,
         pipeline: match directive.command.as_str() {
             _ if directive.has_arg("-compute") => Pipeline::Compute,
@@ -196,7 +199,8 @@ pub fn options(directive: &Directive, path: &str) -> Result<Options, String> {
                     .features
                     .extend(value()?.split(',').map(str::to_string));
             }
-            "-profile" | "-capability" | "-capabilities" | "-nvapi-slot" => drop(value()?),
+            "-profile" => options.profile = Some(value()?),
+            "-capability" | "-capabilities" | "-nvapi-slot" => drop(value()?),
             // Arguments for a downstream compiler such as DXC.
             _ if arg.starts_with("-X") && arg.ends_with("...") => {
                 args.by_ref()
@@ -414,6 +418,7 @@ mod tests {
         assert!(options.is_typed && options.pipeline == Pipeline::Compute);
         let expected = ["-DX", "-g", "-O1", "-matrix-layout-row-major"];
         assert_eq!(options.compiler, expected);
+        assert_eq!(options.profile.as_deref(), Some("cs_6_0"));
         assert_eq!(options.language.as_deref(), Some("glsl"));
         assert_eq!(options.dispatch, [4, 2, 1]);
         assert_eq!(
