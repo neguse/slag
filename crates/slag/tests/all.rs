@@ -28,6 +28,7 @@ mod needs;
 mod neural;
 mod pieces;
 mod programs;
+mod programs_apart;
 mod queries;
 mod rays;
 mod reflection;
