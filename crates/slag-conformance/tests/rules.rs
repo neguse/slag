@@ -86,6 +86,39 @@ fn crates_behind_the_front_do_not_need_it() {
     }
 }
 
+/// The checker decides what the words around a declaration mean, and answers in the types of the IR.
+/// Expansion could still get at the syntax tree through the checker without needing the crate, so its sources may not ask for it either.
+#[test]
+fn expansion_does_not_read_the_syntax_tree() {
+    let needed = locked("slag-expand");
+    assert!(!needed.contains(&"slag-syntax".to_string()), "{needed:?}");
+    let mut found = Vec::new();
+    files(&root().join("crates/slag-expand"), "rs", &mut found);
+    assert!(!found.is_empty());
+    for path in &found {
+        let text = read(path);
+        for name in ["slag_syntax", "ast_of", "ast", "units"] {
+            let is_there = uses_of(&text, name).next().is_some();
+            assert!(!is_there, "{} has {name}", path.display());
+        }
+        // The field with this name is only a number, and the checker wants it with its questions.
+        let is_asked = uses_of(&text, "decl")
+            .any(|(before, behind)| before.ends_with("::") || behind.starts_with('('));
+        assert!(!is_asked, "{} calls decl", path.display());
+    }
+}
+
+/// The text before and behind each place where a source has a name that is not a part of a longer one.
+/// The name alone counts, because a method can be called by its path, and a pattern takes a field without a dot.
+fn uses_of<'t>(text: &'t str, name: &'t str) -> impl Iterator<Item = (&'t str, &'t str)> {
+    let is_in_name = |c: char| c.is_alphanumeric() || c == '_';
+    let found = text.match_indices(name);
+    let around = found.map(move |(at, _)| (&text[..at], &text[at + name.len()..]));
+    around.filter(move |(before, behind)| {
+        !before.ends_with(is_in_name) && !behind.starts_with(is_in_name)
+    })
+}
+
 /// The packages that one is built or tested with, as the lock file names them.
 /// A manifest can name a package in several ways, and only the usual one is read above.
 fn locked(name: &str) -> Vec<String> {
