@@ -7,41 +7,49 @@ warning[E41016]: the resource that is used here comes from an array without elem
 help: give the array at least one element, or leave this out
 
 warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
-  --> arrays_without_elements.slang:26:34
+  --> arrays_without_elements.slang:26:43
    |
-26 |     colors[0] = images[id.x].Load(int3(0));
+26 |     float4 at(uint i) { return all[i].Load(int3(1)); }
+   |                                           ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:34:34
+   |
+34 |     colors[0] = images[id.x].Load(int3(0));
    |                                  ^
    |
 help: give the array at least one element, or leave this out
 
 warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
-  --> arrays_without_elements.slang:27:34
+  --> arrays_without_elements.slang:35:34
    |
-27 |     colors[1] = image.SampleLevel(samplers[id.x], float2(0), 0);
+35 |     colors[1] = image.SampleLevel(samplers[id.x], float2(0), 0);
    |                                  ^
    |
 help: give the array at least one element, or leave this out
 
 warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
-  --> arrays_without_elements.slang:28:22
+  --> arrays_without_elements.slang:36:22
    |
-28 |     outputs[id.x][0] = 1;
+36 |     outputs[id.x][0] = 1;
    |                      ^
    |
 help: give the array at least one element, or leave this out
 
 warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
-  --> arrays_without_elements.slang:29:23
+  --> arrays_without_elements.slang:37:23
    |
-29 |     colors[2] = blocks[id.x];
+37 |     colors[2] = blocks[id.x];
    |                       ^
    |
 help: give the array at least one element, or leave this out
 
 warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
-  --> arrays_without_elements.slang:30:44
+  --> arrays_without_elements.slang:38:44
    |
-30 |     colors[3] = material.details[id.x].Load(int3(0)) + material.color;
+38 |     colors[3] = material.details[id.x].Load(int3(0)) + material.color;
    |                                            ^
    |
 help: give the array at least one element, or leave this out

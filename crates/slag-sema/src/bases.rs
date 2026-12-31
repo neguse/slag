@@ -59,7 +59,7 @@ impl World {
                 let args = self.terms.identity(n);
                 let proof = self.terms.add(Term::Ref { sym: b, args });
                 let before = self.diags.errors();
-                self.check_promises(s, b, proof, i, t, &mut seen)?;
+                self.check_promises(s, b, proof, (i, t), true, &mut seen)?;
                 if let Some(mut d) = seen.lacks_derivative.take()
                     && self.diags.errors() == before
                 {
@@ -253,19 +253,23 @@ impl World {
         }
     }
     /// Checks the requirements of an interface and of those that it inherits from.
+    ///
+    /// Without `counts` another claim gives the members of the interface itself. This one can still give those of an interface behind it, because an extension with a constraint hands on what it was given.
     fn check_promises(
         &mut self,
         s: Sym,
         base: Sym,
         proof: TermId,
-        interface: Sym,
-        term: TermId,
+        (interface, term): (Sym, TermId),
+        counts: bool,
         seen: &mut Seen,
     ) -> Res<()> {
         if !seen.interfaces.insert(term) {
             return Ok(());
         }
-        self.check_shader(s, base, interface)?;
+        if counts {
+            self.check_shader(s, base, interface)?;
+        }
         let errors = self.diags.errors();
         let cx = self.generics(s)?;
         let duty = |requirement| Duty {
@@ -277,6 +281,7 @@ impl World {
         };
         for r in List::from(self.children_of(interface)) {
             match self.kind(r) {
+                kind if !counts && kind != Kind::Base => {}
                 Kind::Base => {
                     let inherited = self.terms.add(Term::Proj {
                         witness: proof,
@@ -285,9 +290,9 @@ impl World {
                     });
                     if let Some((ty, t)) = self.proven(cx, inherited)?
                         && let Some(i) = self.interface_of(t)
-                        && self.counts(cx, base, ty, t)?
+                        && let Some(counts) = self.counts(cx, base, ty, t)?
                     {
-                        self.check_promises(s, base, inherited, i, t, seen)?;
+                        self.check_promises(s, base, inherited, (i, t), counts, seen)?;
                     }
                 }
                 Kind::Constraint => self.check_claim(base, proof, interface, cx, r)?,
@@ -310,29 +315,34 @@ impl World {
         }
         // With a wrong member it is not known which derivative is meant.
         let is_right = self.diags.errors() == errors && seen.lacks_derivative.is_none();
-        if interface == self.known.differentiable && is_right {
+        if counts && interface == self.known.differentiable && is_right {
             self.check_differential(s, base, proof)?;
         }
         Ok(())
     }
-    /// Whether a type has its members for an interface from this claim.
+    /// Whether a type has its members for an interface from this claim. `None` behind the limit, which has been reported.
     ///
     /// Several declarations can claim one interface, directly or through others. All uses take the members of one claim, which is checked where it stands.
     /// A type parameter has everything already that its constraints promise, unless the claim only repeats one of them.
-    fn counts(&mut self, cx: GenericsId, base: Sym, ty: TermId, interface: TermId) -> Res<bool> {
+    fn counts(
+        &mut self,
+        cx: GenericsId,
+        base: Sym,
+        ty: TermId,
+        interface: TermId,
+    ) -> Res<Option<bool>> {
         let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
-            // What lies behind the limit has been reported, and nobody has looked at it.
-            return Ok(!self.has_too_many_bases);
+            return Ok((!self.has_too_many_bases).then_some(true));
         };
         loop {
             match self.terms.get(proof) {
                 Term::Proj { witness, .. } => proof = witness,
-                Term::Ref { sym, .. } => return Ok(sym == base),
+                Term::Ref { sym, .. } => return Ok(Some(sym == base)),
                 Term::Param(_) => {
                     let claim = self.self_ref(base)?;
-                    return self.repeats(cx, claim, proof);
+                    return self.repeats(cx, claim, proof).map(Some);
                 }
-                _ => return Ok(true),
+                _ => return Ok(Some(true)),
             }
         }
     }

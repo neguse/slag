@@ -1,0 +1,13 @@
+error[E38100]: 'INamed' asks for 'id', which 'Named' does not have
+ --> defaults_of_missing_members.slang:3:16
+  |
+3 | struct Named : INamed { }
+  |                ^^^^^^
+  |
+note: add 'func id(int) -> int'
+ --> defaults_of_missing_members.slang:2:24
+  |
+2 | interface INamed { int id(int offset = 5); }
+  |                        --
+  |
+

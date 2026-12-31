@@ -1035,6 +1035,8 @@ impl Analysis<'_, '_, '_> {
     fn result(&mut self, i: &Inst, args: &[Val], v: ValueId) -> Origin {
         let ty = self.b.values[v];
         match i.op {
+            // No global stands for an array without elements, and nobody could tell that later when the length is forgotten here.
+            Op::Cast if is_empty_array(self.t, self.b, args[0]) => Origin::Nothing,
             // An array of resources that forgets its length is still the same one.
             Op::Load | Op::Cast => self.of(args[0]),
             Op::Field | Op::FieldPtr => match self.of(args[0]) {
@@ -1659,6 +1661,10 @@ impl Rewrite<'_, '_, '_> {
         let mut from = List::new();
         let mut tys = List::new();
         let mut lacks_one = false;
+        let lacks = |p: &Part| match p {
+            Part::Parts(all) => all.contains(&Part::Nothing),
+            p => *p == Part::Nothing,
+        };
         for (&a, p) in src.args(id).iter().zip(params.iter()) {
             let ty = self.old[callee].body.values[p];
             let part = self.part(c, a);
@@ -1672,7 +1678,7 @@ impl Rewrite<'_, '_, '_> {
                 if part == Part::Nothing && self.needs_all() {
                     self.report_none(i.loc, a);
                 }
-                lacks_one |= part == Part::Nothing;
+                lacks_one |= lacks(&part);
                 from.push(asm::passed(origin.clone()));
             }
             given.push((part, origin));
@@ -1832,7 +1838,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 }
                 whole
             }
-            Op::Cast if result.is_some() => whole,
+            Op::Cast if result.is_some() => match is_empty_array(self.t, src, *first) {
+                true => Part::Nothing,
+                false => whole,
+            },
             Op::Field | Op::FieldPtr => self.field(&whole, i.data),
             Op::Elem | Op::ElemPtr if is_empty_array(self.t, src, *first) => Part::Nothing,
             Op::Elem | Op::ElemPtr => {

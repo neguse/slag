@@ -1,0 +1,13 @@
+error[E38106]: 'first' returns 'bool2' instead of 'uint'
+  --> claims_behind_claims.slang:10:34
+   |
+10 | extension Shape : ILarge { bool2 first() { return true; } }
+   |                                  ^^^^^
+   |
+note: 'IBase' asks for 'func first() -> uint'
+ --> claims_behind_claims.slang:2:24
+  |
+2 | interface IBase { uint first(); }
+  |                        -----
+  |
+

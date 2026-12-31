@@ -19,6 +19,14 @@ RWStructuredBuffer<float4> colors;
 
 float4 read(Texture2D<float4> t) { return t.Load(int3(0)); }
 
+struct Set
+{
+    Texture2D<float4> all[];
+    __init(Texture2D<float4> all[]) { this.all = all; }
+    float4 at(uint i) { return all[i].Load(int3(1)); }
+}
+float4 readFrom(Texture2D<float4> all[], uint i) { return Set(all).at(i); }
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void use_elements(uint3 id : SV_DispatchThreadID)
@@ -29,4 +37,6 @@ void use_elements(uint3 id : SV_DispatchThreadID)
     colors[2] = blocks[id.x];
     colors[3] = material.details[id.x].Load(int3(0)) + material.color;
     colors[4] = read(images[id.y]);
+    // The length is forgotten on the way.
+    colors[5] = readFrom(images, id.x);
 }

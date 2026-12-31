@@ -1071,6 +1071,10 @@ impl Lower<'_> {
         span: Span,
     ) -> Res<Val> {
         let callee = callee_of(self.w, func);
+        if callee.is_none() {
+            // The type lacks what its interface asks for, which has been reported.
+            return Ok(self.zero(ty));
+        }
         let s = self.w.default_function(callee, index)?;
         let sig = self.w.sig(s)?;
         let reads_this = self.w.sig_table[sig].this.is_some();
