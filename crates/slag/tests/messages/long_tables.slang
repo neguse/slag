@@ -1,4 +1,4 @@
-// targets: metal-3.2 spirv wgsl
+// targets: metal-3.2 spirv wgsl dxil
 // Apple's compiler only reads plain lists of small numbers rightly, and a list has to name every number.
 
 struct Row { half v[600000]; }

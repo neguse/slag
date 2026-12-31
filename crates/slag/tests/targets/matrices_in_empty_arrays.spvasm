@@ -1,0 +1,88 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 43
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %run "run" %gl_WorkGroupID %found
+               OpExecutionMode %run LocalSize 32 1 1
+               OpSource Slang 1
+               OpName %run "run"
+               OpName %group "group"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %found "found"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %found_0 "found"
+               OpName %small "small"
+               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+               OpDecorate %_runtimearr_half ArrayStride 2
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %found Binding 0
+               OpDecorate %found DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %found_0 Binding 0
+               OpDecorate %found_0 DescriptorSet 0
+               OpDecorate %found_0 Aliased
+               OpDecorate %found Aliased
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+     %uint_0 = OpConstant %uint 0
+       %half = OpTypeFloat 16
+%_runtimearr_half = OpTypeRuntimeArray %half
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %found = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+    %found_0 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_half = OpTypePointer StorageBuffer %half
+    %uint_16 = OpConstant %uint 16
+     %uint_3 = OpConstant %uint 3
+     %uint_8 = OpConstant %uint 8
+     %uint_2 = OpConstant %uint 2
+         %28 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_8 %uint_8 %uint_2
+%_ptr_Function_28 = OpTypePointer Function %28
+  %uint_1000 = OpConstant %uint 1000
+       %bool = OpTypeBool
+   %uint_256 = OpConstant %uint 256
+         %41 = OpUndef %28
+        %run = OpFunction %void None %3
+          %4 = OpLabel
+         %31 = OpVariable %_ptr_Function_28 Function
+      %group = OpLoad %v3uint %gl_WorkGroupID
+         %23 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_0
+         %29 = OpCooperativeMatrixLoadKHR %28 %23 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+               OpStore %31 %29
+      %small = OpLoad %28 %31
+         %33 = OpCompositeExtract %uint %group 0
+         %36 = OpUGreaterThan %bool %33 %uint_1000
+               OpSelectionMerge %37 None
+               OpBranchConditional %36 %38 %37
+         %38 = OpLabel
+         %40 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_256
+               OpCooperativeMatrixStoreKHR %40 %41 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+               OpBranch %37
+         %37 = OpLabel
+         %42 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_0
+               OpCooperativeMatrixStoreKHR %42 %small %int_0 %uint_16 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd

@@ -1,0 +1,24 @@
+error[E39028]: a hit object cannot be passed between stages
+  --> hits_that_rays_carry.slang:13:22
+   |
+13 |     HitObject::Invoke(hit, other);
+   |                      ^
+   |
+help: pass the numbers that the other shader needs from it
+
+error[E39028]: a hit object cannot be passed between stages
+  --> hits_that_rays_carry.slang:14:13
+   |
+14 |     TraceRay(scene, 0, 255, 0, 1, 0, ray, other);
+   |             ^
+   |
+help: pass the numbers that the other shader needs from it
+
+error[E39028]: a hit object cannot be passed between stages
+  --> hits_that_rays_carry.slang:16:13
+   |
+16 |     TraceRay(scene, 0, 255, 0, 1, 0, ray, seen);
+   |             ^
+   |
+help: pass the numbers that the other shader needs from it
+

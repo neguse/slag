@@ -10,6 +10,8 @@ use slag_ir::*;
 
 /// The number of upstream for a parameter of a type that no host can set.
 const NOT_FROM_HOST: u32 = 39031;
+/// The number of upstream for a parameter that no other stage gives.
+const NOT_BETWEEN_STAGES: u32 = 39028;
 
 fn is_object(t: Type) -> bool {
     matches!(t, Type::RayQuery { .. } | Type::HitObject)
@@ -35,6 +37,7 @@ pub fn settle(
     }
     refuse_params(m, names, diags)?;
     let order = calls::callees_first(m, names, diags)?;
+    refuse_payloads(m, &order, diags)?;
     give_by_address(m);
     calls::inline(m, &order, room, diags, |m, f| {
         let b = &m.funcs[f].body;
@@ -91,6 +94,31 @@ fn refuse_params(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<(
             ),
         };
         diags.push(Diag::error(NOT_FROM_HOST, g.span, what).help(help));
+    }
+    (diags.errors() == before).then_some(())
+}
+
+/// Reports such values in what a ray carries to other shaders.
+fn refuse_payloads(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) -> Option<()> {
+    let before = diags.errors();
+    for &f in order {
+        let b = &m.funcs[f].body;
+        for id in b.walk() {
+            let i = &b.insts[id];
+            let given_on =
+                slag_ir::rays::passed(i).and_then(|(_, at, _)| b.args(id).get(at)?.as_value());
+            let content = given_on.map(|v| match m.types.get(b.values[v]) {
+                Type::Ptr { to, .. } => to,
+                _ => b.values[v],
+            });
+            if let Some((kind, _)) = content.and_then(|t| given(m, t)) {
+                let what = text!("a {kind} cannot be passed between stages");
+                diags.push(
+                    Diag::error(NOT_BETWEEN_STAGES, Span::at(i.loc, 1), what)
+                        .help("pass the numbers that the other shader needs from it"),
+                );
+            }
+        }
     }
     (diags.errors() == before).then_some(())
 }

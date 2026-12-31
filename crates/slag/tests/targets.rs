@@ -888,6 +888,11 @@ fn cooperative_matrices_among_other_numbers() {
 }
 
 #[test]
+fn cooperative_matrices_in_empty_arrays() {
+    check("matrices_in_empty_arrays", &[("run", Stage::Compute)]);
+}
+
+#[test]
 fn cooperative_matrices() {
     let entry = [("run", Stage::Compute)];
     check("coop_matrices", &entry);

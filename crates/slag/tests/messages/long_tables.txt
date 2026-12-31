@@ -5,4 +5,14 @@ error[S0001]: slag does not support an index into a constant that holds more tha
   |                    ^^^^^
   |
 help: keep the numbers in a buffer, or give each of them 32 bits
+note: only for metal, spirv, wgsl
+
+error[S0001]: slag does not support variables with so many numbers in DXIL yet
+  --> long_tables.slang:13:29
+   |
+13 |     o[0] = table.rows[id.x].v[id.y] + table.last;
+   |                             ^
+   |
+help: leave it out for this target, for example with '__target_switch'
+note: only for dxil
 

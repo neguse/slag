@@ -666,6 +666,17 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     c.map(v, new);
                     return true;
                 }
+                Op::CoopStore | Op::CoopMatStore | Op::CoopSum | Op::CoopOuter
+                    if self.vanishes(src, args[0]) =>
+                {
+                    return true;
+                }
+                Op::CoopLoad | Op::CoopMatLoad if self.vanishes(src, args[0]) => {
+                    let v = result.expect("what is read is a result");
+                    let ty = self.ty(src.values[v]);
+                    c.map(v, Facts::<Mono>::undef(self.t, ty));
+                    return true;
+                }
                 Op::Break | Op::Continue | Op::Next => {
                     let args = self.kept_args(c, args);
                     let to = c.target(InstId(i.data));

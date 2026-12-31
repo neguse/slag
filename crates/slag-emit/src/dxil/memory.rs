@@ -287,12 +287,8 @@ impl Emitter<'_> {
             GlobalKind::Shared => self.shared(g),
             // Only an instruction can fill a matrix.
             GlobalKind::Const if !self.has_matrices(g.ty) => {
-                let mut leaves = List::new();
-                if let Some(c) = g.init {
-                    self.constant(c, MAX_NUMBERS, &mut leaves);
-                }
                 let name = self.name_of(g.name);
-                self.table(g.ty, &leaves, &name, true)
+                self.table(g.ty, g.init, &name, true)
             }
             // Its value lasts from one call of the function to the next.
             GlobalKind::Static if self.entry.is_none() => self.lasting(g),
@@ -329,11 +325,7 @@ impl Emitter<'_> {
             let d = Diag::unsupported(self.span(), what, help);
             self.report(d.here(text!("'{name}' holds more than numbers")));
         }
-        let mut leaves = List::new();
-        if let Some(c) = g.init {
-            self.constant(c, MAX_NUMBERS, &mut leaves);
-        }
-        self.table(g.ty, &leaves, &name, false)
+        self.table(g.ty, g.init, &name, false)
     }
     fn shared(&mut self, g: &Global) -> u32 {
         let mut parts = List::new();
@@ -386,8 +378,13 @@ impl Emitter<'_> {
         }))
     }
     /// Memory that holds these numbers when the program starts. Constants are there because a value can index them.
-    fn table(&mut self, t: TypeId, leaves: &[Value], name: &str, constant: bool) -> u32 {
+    fn table(&mut self, t: TypeId, init: Option<ConstId>, name: &str, constant: bool) -> u32 {
         let layout = self.layout(t);
+        let mut leaves = List::new();
+        // Without a layout there are too many numbers, which has been reported.
+        if let Some(c) = init.filter(|_| !layout.is_empty()) {
+            self.constant(c, MAX_NUMBERS, &mut leaves);
+        }
         let mut contents: List<List<Value>> = List::new();
         for &(cell, len) in &layout {
             let zero = self.nothing(cell);
@@ -395,7 +392,7 @@ impl Emitter<'_> {
         }
         let mut places = List::new();
         self.visit(t, 0, Index::START, &mut places);
-        for (&(part, at), &v) in places.iter().zip(leaves) {
+        for (&(part, at), &v) in places.iter().zip(&leaves) {
             let v = self.in_table(layout[part as usize].0, v);
             if let Some(slot) = contents[part as usize].get_mut(at.add as usize) {
                 *slot = v;
