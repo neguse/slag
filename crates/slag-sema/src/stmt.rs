@@ -204,19 +204,19 @@ impl World {
             let (ast, root) = self.parse_within(s, &comparisons, |around, cx| {
                 slag_syntax::parse_body(&tokens, range, options, around, cx)
             })?;
-            let outer = core::mem::take(&mut self.comparisons);
-            let reading = core::mem::replace(&mut self.reading, comparisons.len() as u32);
+            let known = comparisons.len();
+            let outer = core::mem::replace(&mut self.comparisons, comparisons);
+            let reading = core::mem::replace(&mut self.reading, known as u32);
             let checked = self.check_statements(s, ast, root);
-            let found = core::mem::replace(&mut self.comparisons, outer);
+            comparisons = core::mem::replace(&mut self.comparisons, outer);
             self.reading = reading;
-            if found.is_empty() {
+            if comparisons.len() == known {
                 let checked = checked?;
                 self.record_uses(s, &checked)?;
                 return Ok(Some(checked));
             }
             checked?;
             self.diags.truncate(messages);
-            comparisons.extend(found);
         }
     }
     fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {

@@ -1911,6 +1911,11 @@ impl<'w> Fx<'w> {
         self.t.unused.truncate(before);
         Ok(n)
     }
+    /// Whether the code belongs to the body of a function, also inside of a type that is declared there.
+    fn is_in_body(&self) -> bool {
+        let root = self.ast.root;
+        root.is_some_and(|r| self.ast.decls[r].kind == DeclKind::Scope)
+    }
     fn generic(
         &mut self,
         base: ExprId,
@@ -1929,8 +1934,14 @@ impl<'w> Fx<'w> {
             )
         {
             // `<` compares this value, which only shows now that its type is known.
-            self.w.comparisons.push(self.ast.expr_spans[base]);
-            return Ok(self.error_node(span));
+            let at = self.ast.expr_spans[base];
+            let known = &self.w.comparisons[..self.w.reading as usize];
+            // In `a.b<c> d` the parser sees a type whatever it knows, so reading that again would never come to an end.
+            // Nobody reads a declaration outside of bodies again.
+            if self.is_in_body() && !known.contains(&at) {
+                self.w.comparisons.push(at);
+                return Ok(self.error_node(span));
+            }
         }
         let mut given = List::new();
         let mut is_wrong = false;

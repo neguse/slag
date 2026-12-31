@@ -1,0 +1,39 @@
+error[E39999]: generic arguments need a generic declaration, but this is a value of type 'Ptr<int>'
+ --> members_with_angles.slang:5:1
+  |
+5 | part.deep<0> outside;
+  | ^^^^^^^^^
+  |
+note: 'deep' is declared here
+ --> members_with_angles.slang:1:31
+  |
+1 | struct Part { int count; int* deep; }
+  |                               ----
+  |
+
+error[E39999]: generic arguments need a generic declaration, but this is a value of type 'int'
+ --> members_with_angles.slang:9:5
+  |
+9 |     part.count<uint> inner = 0;
+  |     ^^^^^^^^^^
+  |
+note: 'count' is declared here
+ --> members_with_angles.slang:1:19
+  |
+1 | struct Part { int count; int* deep; }
+  |                   -----
+  |
+
+error[E39999]: generic arguments need a generic declaration, but this is a value of type 'int'
+  --> members_with_angles.slang:12:5
+   |
+12 |     local.own<4> last;
+   |     ^^^^^^^^^
+   |
+note: 'own' is declared here
+  --> members_with_angles.slang:10:24
+   |
+10 |     struct Local { int own; }
+   |                        ---
+   |
+

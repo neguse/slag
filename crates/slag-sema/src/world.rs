@@ -695,9 +695,9 @@ pub struct World {
     pub(crate) claims: Map<Sym, Fact<crate::equal::Claim>>,
     /// How many of them ask for equal types.
     pub(crate) equal_constraints: u32,
-    /// Expressions in the body that is being checked after which `<` turned out to compare.
+    /// Expressions in the body that is being checked after which `<` compares.
     pub(crate) comparisons: List<Span>,
-    /// How many comparisons were known when the body that is being checked was read.
+    /// How many of them were known when the body was read. The others have turned up since then.
     pub(crate) reading: u32,
     /// Where the declarations inside of bodies are, by the function and by [`World::reading`].
     pub(crate) inside: Map<(Sym, u32), Inside>,
