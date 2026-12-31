@@ -5,7 +5,7 @@
 
 use crate::common::*;
 use slag::base::{List, Meter};
-use slag::interp::Options;
+use slag::interp::{Event, Options};
 use slag::ir::{Lang, Platform};
 use slag::{Answer, CodeTarget, EntryRequest, Inputs, Lines, Profile, Status, Target};
 
@@ -57,17 +57,33 @@ fn both(source: &str, target: &CodeTarget) -> (String, Answer) {
     (codes(&code).join(" "), run)
 }
 
+/// What one group writes into `all`, or the number of the diagnostic that ends its run.
+fn written(answer: &Answer, set: impl Fn(&mut Inputs)) -> Result<List<f32>, String> {
+    written_by(answer, 0, set)
+}
+
+/// The same for one of several entry points.
+fn written_by(answer: &Answer, entry: u32, set: impl Fn(&mut Inputs)) -> Result<List<f32>, String> {
+    let mut inputs = Inputs::new(&answer.outputs[0], entry).unwrap();
+    let all = inputs.buffer("all", &[0; 256], 0, None).unwrap().handle;
+    set(&mut inputs);
+    if let Err(f) = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited()) {
+        let program = answer.outputs[0].program.as_ref().unwrap();
+        return Err(program.explain(&f)[0].code.to_string());
+    }
+    let bytes = &inputs.host.buffer(all).unwrap().bytes;
+    let number = |b: &[u8]| f32::from_le_bytes(b.try_into().unwrap());
+    Ok(bytes.chunks(4).map(number).collect())
+}
+
 /// The number of the diagnostic that ends the run of one group, after the host has decided `COUNT`.
 fn fault(answer: &Answer, count: Option<i32>) -> Option<String> {
-    let mut inputs = Inputs::new(&answer.outputs[0], 0).unwrap();
-    inputs.buffer("all", &[0; 256], 0, None).unwrap();
-    if let Some(count) = count {
-        inputs.set("COUNT", &count.to_le_bytes()).unwrap();
-    }
-    let ran = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited());
-    let program = answer.outputs[0].program.as_ref().unwrap();
-    let page = |f| program.explain(&f)[0].code.to_string();
-    ran.err().map(page)
+    let ran = written(answer, |inputs| {
+        if let Some(count) = count {
+            inputs.set("COUNT", &count.to_le_bytes()).unwrap();
+        }
+    });
+    ran.err()
 }
 
 /// Whoever tries a shader out in the interpreter must not find out later that the target does not take it.
@@ -211,11 +227,186 @@ fn a_run_ends_where_only_the_run_can_tell() {
         assert_eq!(fault(&run, Some(2)), None, "{lang:?}");
     }
     // The code has no instruction for a value that nobody needs, but the interpreter runs the program as it is written.
+    // So Vulkan has not divided the group into quads, and Direct3D has.
     let source = program("", "3, 2, 1", "float unused = ddx_fine(v); all[id.x] = v;");
-    for lang in [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Dxil] {
+    for (lang, wanted) in [
+        (Lang::Spirv, "E31211"),
+        (Lang::Glsl, "E31211"),
+        (Lang::Hlsl, "E31210"),
+        (Lang::Dxil, "E31210"),
+    ] {
         let (codes, run) = both(&source, &usual(lang));
         assert_eq!(codes, "", "{lang:?}");
-        assert_eq!(fault(&run, None).as_deref(), Some("E31210"), "{lang:?}");
+        assert_eq!(fault(&run, None).as_deref(), Some(wanted), "{lang:?}");
+    }
+}
+
+/// A program in which each thread writes the numbers of the threads beside, below and across from it in its quad.
+/// The fourth number is 1 when the lanes of these are the ones that a quad has, however the program asks for its lane.
+fn quads(size: [u32; 3], attribute: &str, beside: &str) -> String {
+    let [x, y, z] = size;
+    format!(
+        "RWStructuredBuffer<float4> all;
+{attribute} [numthreads({x}, {y}, {z})] void main(uint i : SV_GroupIndex, uint lane : SV_WaveLaneIndex) {{
+{beside}
+uint3 seen = uint3(QuadReadAcrossX(i), QuadReadAcrossY(i), QuadReadAcrossDiagonal(i));
+uint3 lanes = uint3(WaveReadLaneAt(i, lane ^ 1), WaveReadLaneAt(i, lane ^ 2), WaveReadLaneAt(i, lane ^ 3));
+all[i] = float4(seen, any(seen != lanes) || lane != WaveGetLaneIndex() ? 0 : 1);
+}}"
+    )
+}
+
+/// What the program writes in a group of 16 threads where the thread below is `below` further.
+fn seen_with(below: u32) -> List<f32> {
+    let of = |i: u32| [i ^ 1, i ^ below, i ^ below ^ 1, 1].map(|n| n as f32);
+    (0..16).flat_map(of).collect()
+}
+
+/// The code of the target decides who is in a quad, and only what is left in the code counts.
+///
+/// SwiftShader, MoltenVK and the GPUs of Apple compare these threads in a group of 4 by 4.
+#[test]
+fn a_thread_reads_from_the_quad_that_the_code_forms() {
+    let slope = "if (ddx_fine(float(i)) > 100) return;";
+    let idle = "float unused = ddx_fine(float(i));";
+    let (rows, squares) = ("[DerivativeGroupLinear]", "[DerivativeGroupQuad]");
+    let (fours, slopes) = (Err("E55204"), Err("E36107"));
+    // The thread below is two further where four threads in a row are a quad, and four further where two rows share it.
+    for (attribute, beside, [vulkan, direct3d, metal, wgsl]) in [
+        ("", "", [Ok(2), Ok(4), Ok(2), Ok(2)]),
+        ("", slope, [Ok(4), Ok(4), slopes, slopes]),
+        ("", idle, [Ok(2), Ok(4), slopes, slopes]),
+        (rows, "", [Ok(2), fours, Ok(2), fours]),
+        (rows, idle, [Ok(2), fours, slopes, slopes]),
+        (squares, "", [Ok(4), Ok(4), fours, fours]),
+    ] {
+        let source = quads([4, 4, 1], attribute, beside);
+        for lang in TARGETS {
+            let wanted = match lang {
+                Lang::Metal => metal,
+                Lang::Wgsl => wgsl,
+                _ if lang.is_d3d() => direct3d,
+                _ => vulkan,
+            };
+            let (codes, run) = both(&source, &usual(lang));
+            match wanted {
+                Ok(below) => {
+                    let seen = written(&run, |_| ());
+                    assert_eq!(seen, Ok(seen_with(below)), "{lang:?} {source}");
+                }
+                Err(code) => assert_eq!(codes, code, "{lang:?} {source}"),
+            }
+        }
+    }
+}
+
+/// Only the code of Vulkan and OpenGL has words for how a group is divided.
+/// Elsewhere the driver never learns what the source says, and nothing refuses it as long as nobody reads from a quad.
+#[test]
+fn words_that_the_code_does_not_have_change_no_lane() {
+    let lanes = |attribute: &str, lang: Lang| {
+        let main = "void main(uint i : SV_GroupIndex) { all[i] = WaveGetLaneIndex(); }";
+        let source =
+            format!("RWStructuredBuffer<float> all; {attribute} [numthreads(4, 4, 1)] {main}");
+        written(&both(&source, &usual(lang)).1, |_| ()).unwrap()
+    };
+    let (rows, squares) = ("[DerivativeGroupLinear]", "[DerivativeGroupQuad]");
+    for lang in TARGETS {
+        let has_words = matches!(lang, Lang::Spirv | Lang::Glsl);
+        let is_square = |attribute| lanes(attribute, lang)[2] == 4.0;
+        assert_eq!(is_square(""), lang.is_d3d(), "{lang:?}");
+        assert_eq!(is_square(rows), lang.is_d3d(), "{lang:?}");
+        assert_eq!(is_square(squares), lang.is_d3d() || has_words, "{lang:?}");
+    }
+}
+
+/// Only Direct3D looks at the shape of a group when the code does not divide it, and only where two rows of two fit.
+/// The interpreter in nobody's place does the same, so that a derivative in it has a direction to the right and one downwards.
+#[test]
+fn a_quad_that_the_code_does_not_form_has_four_threads_in_a_row() {
+    for (size, by_shape) in [
+        ([4, 4, 1], 4),
+        ([8, 2, 1], 8),
+        ([2, 8, 1], 2),
+        ([16, 1, 1], 2),
+        ([1, 16, 1], 2),
+        ([4, 1, 4], 2),
+        ([1, 4, 4], 2),
+    ] {
+        let source = quads(size, "", "");
+        for lang in Lang::ALL {
+            let has_shape = lang.is_d3d() || lang == Lang::Interp;
+            let below = if has_shape { by_shape } else { 2 };
+            let run = asked(&source, Target::Interpreter(usual(lang)));
+            let seen = written(&run, |_| ());
+            assert_eq!(seen, Ok(seen_with(below)), "{lang:?} {source}");
+        }
+    }
+}
+
+/// Nothing in such code needs a derivative, so every target takes it, and the threads that are left over make a smaller quad.
+/// Only what a thread asks of one that does not exist is up to the device.
+#[test]
+fn a_group_that_cannot_be_divided_still_has_quads() {
+    for (size, inside, wanted, events) in [
+        ("1, 1, 1", "QuadAny(v == 0) ? 1 : 2", &[1.0][..], 0),
+        ("3, 1, 1", "QuadAny(v == 0) ? 1 : 2", &[1.0; 3], 0),
+        ("3, 1, 1", "QuadAll(v == 0) ? 1 : 2", &[2.0; 3], 0),
+        ("1, 1, 1", "QuadReadLaneAt(v + 5, 0)", &[5.0], 0),
+        ("3, 1, 1", "QuadReadLaneAt(v + 5, 0)", &[5.0; 3], 0),
+        ("3, 1, 1", "QuadReadAcrossX(v)", &[1.0, 0.0, 2.0], 1),
+        // Two rows of three are one quad and two threads that have nobody below them.
+        (
+            "3, 2, 1",
+            "QuadReadAcrossY(v)",
+            &[2.0, 10.0, 0.0, 1.0, 11.0, 12.0],
+            2,
+        ),
+    ] {
+        let source = program("", size, &format!("all[id.y * 3 + id.x] = {inside};"));
+        for lang in Lang::ALL {
+            // WGSL has only the functions that read across.
+            if lang == Lang::Wgsl && !inside.contains("Across") {
+                continue;
+            }
+            let run = match lang {
+                Lang::Interp => asked(&source, Target::Interpreter(usual(lang))),
+                _ => both(&source, &usual(lang)).1,
+            };
+            let seen = written(&run, |_| ()).unwrap();
+            assert_eq!(seen[..wanted.len()], *wanted, "{lang:?} {source}");
+            let mut inputs = Inputs::new(&run.outputs[0], 0).unwrap();
+            inputs.buffer("all", &[0; 256], 0, None).unwrap();
+            let report = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited());
+            let times = report.unwrap().times(Event::Undefined);
+            assert_eq!(times, events, "{lang:?} {source}");
+        }
+    }
+}
+
+/// A request can have many entry points, and the code divides the group of each in its own way.
+#[test]
+fn each_entry_point_has_the_quads_of_its_code() {
+    let name = |k: usize| format!("main{k}");
+    let slope = "if (ddx_fine(float(i)) > 100) return;";
+    let sources = ["", "", slope].map(|beside| quads([4, 4, 1], "", beside));
+    let mut source = String::from("RWStructuredBuffer<float4> all;");
+    let mut request = request_to_run("main.slang");
+    let entry = request.entries.pop().unwrap();
+    for (k, one) in sources.iter().enumerate() {
+        source += &one.split_once(';').unwrap().1.replace("main", &name(k));
+        let name = text(&name(k));
+        request.entries.push(EntryRequest {
+            name,
+            ..entry.clone()
+        });
+    }
+    request.targets = List::from([Target::Interpreter(usual(Lang::Spirv))]);
+    let answer = session(&[("main.slang", &source)]).compile(&request);
+    let below = [2, 2, 4];
+    for (k, below) in below.into_iter().enumerate() {
+        let seen = written_by(&answer, k as u32, |_| ());
+        assert_eq!(seen, Ok(seen_with(below)), "{k}");
     }
 }
 

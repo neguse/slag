@@ -2,7 +2,7 @@
 //!
 //! A run in the place of a target promises two things.
 //! The target takes the program: its code is made first, and what refuses the code refuses the run, with the same words.
-//! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies by the rules of the target, and its groups are divided as the target divides them.
+//! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies by the rules of the target, and its groups are divided as the code of the target divides them.
 //! The functions of the library are those for the interpreter, so nothing promises that they compute the same bits.
 //!
 //! Nothing here may decide that a target refuses something.
@@ -49,13 +49,18 @@ pub(crate) fn ready(
         return Output::empty(Status::Failed);
     }
     slag_passes::flush(&mut module, &job.request.denormals);
+    let division = match &job.judged {
+        // Both programs have the entry points of the request in its order, so the same numbers mean the same ones.
+        Some(fours) => interp::Division::of_code(run.layout.platform.lang, fours.clone()),
+        None => interp::Division::own(&module),
+    };
     Output {
         reflection: Some(Reflected {
             reflection,
             names: job.names.clone(),
         }),
         program: Some(Runnable {
-            division: interp::Division::new(&module, run.layout.platform.lang),
+            division,
             module,
             names,
             memory: run.memory(),

@@ -415,7 +415,7 @@ entry compute "main" main threads 3 1 1"#;
 
 #[test]
 fn threads_of_a_group_can_form_quads() {
-    let ir = |setup: &str| {
+    let ir = |[down, across]: [&str; 2], setup: &str| {
         format!(
             "param @out: structured<float, rw, c> in handle
 fn main(%0/i: uint sys(SV_GroupIndex 0), %1/at: uint3 sys(SV_GroupThreadID 0)) -> void {{
@@ -424,24 +424,30 @@ fn main(%0/i: uint sys(SV_GroupIndex 0), %1/at: uint3 sys(SV_GroupThreadID 0)) -
   %4 = swizzle.y %2 : float
   %5 = mul %4, float(10.0) : float
   %6 = add %3, %5 : float
-  %7 = ddx %6 : float
-  %8 = ddy %6 : float
-  %9 = mul %8, float(100.0) : float
-  %10 = add %7, %9 : float
-  %11 = load @out : structured<float, rw, c>
-  %12 = buf_ptr %11, %0 : ptr<storage, float>
-  store %12, %10
+  %7 = {down} %6 : float
+  %8 = {across} %6 : float
+  %9 = sub %7, %8 : float
+  %10 = load @out : structured<float, rw, c>
+  %11 = buf_ptr %10, %0 : ptr<storage, float>
+  store %11, %9
   return
 }}
 entry compute \"main\" main threads 4 2 2 setup({setup})"
         )
     };
-    let found = |setup: &str| run(&ir(setup), [1; 3], &[("out", room(16))]).floats("out");
-    // The thread to the right is one further, and the one below ten.
-    assert_eq!(found("fours quads"), [1001.0; 16]);
+    let found = |ops, setup: &str| run(&ir(ops, setup), [1; 3], &[("out", room(16))]).floats("out");
+    let slopes = ["ddy", "ddx"];
+    let reads = ["wave.quad_read_y", "wave.quad_read_x"];
+    // In a quad, the thread below is ten further than the first one, and the thread to the right is one further.
     // Threads that follow each other are all in one row of the group.
-    assert_eq!(found("fours rows"), [201.0; 16]);
-    assert_eq!(found("lanes 8, fours quads"), [1001.0; 16]);
     // A group with a second direction has quads when nothing is written.
-    assert_eq!(found("lanes 8"), [1001.0; 16]);
+    for (setup, wanted) in [
+        ("fours quads", 9.0),
+        ("fours rows", 1.0),
+        ("lanes 8, fours quads", 9.0),
+        ("lanes 8", 9.0),
+    ] {
+        assert_eq!(found(slopes, setup), [wanted; 16], "{setup}");
+        assert_eq!(found(reads, setup)[0], wanted, "{setup}");
+    }
 }

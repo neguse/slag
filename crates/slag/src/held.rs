@@ -10,7 +10,7 @@ use crate::checks::Checks;
 use crate::editor;
 use crate::load::Store;
 use crate::{Code, Front, Job, Output, Runnable, Session};
-use slag_base::{Diags, Holder, Names, Sources};
+use slag_base::{Diags, Holder, Names, Sources, Table};
 use slag_ir::Module;
 
 impl Session {
@@ -125,7 +125,7 @@ impl Job {
             conformances,
             exports,
             outputs,
-            is_judged: _,
+            judged,
             open,
             found,
             programs,
@@ -144,6 +144,7 @@ impl Job {
             conformances.bytes(),
             exports.bytes(),
             outputs.bytes() + sum(outputs.iter().map(Output::bytes)),
+            judged.as_ref().map_or(0, Table::bytes),
             open.as_ref().map_or(0, |x| x.bytes()),
             found.bytes(),
             programs,
@@ -164,6 +165,7 @@ impl Output {
             is_blank: _,
             descriptions,
             reflection,
+            fours,
         } = self;
         let code = [code, descriptions];
         let code = code.map(|l| l.bytes() + sum(l.iter().map(Code::held)));
@@ -171,7 +173,7 @@ impl Output {
         let reflection = reflection
             .as_ref()
             .map_or(0, |r| r.reflection.bytes() + r.names.bytes(Names::bytes));
-        sum(code) + program + reflection
+        sum(code) + program + reflection + fours.bytes()
     }
 }
 

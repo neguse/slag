@@ -6,8 +6,8 @@ use crate::program::Program;
 use crate::regions::Regions;
 use crate::scalar;
 use crate::wave::MAX_WAVE;
-use crate::{Event, Fault, Host, Options, Report, UNBOUND, internal, limit};
-use slag_base::{Diag, List, Loc, Meter, Name, Set, Span, text};
+use crate::{Event, Fault, Host, Options, Report, UNBOUND, limit};
+use slag_base::{Diag, List, Loc, Meter, Name, Set, Span, Text, text};
 use slag_ir::*;
 
 /// The most threads that run together: a group, or the threads of one call of [`draw`].
@@ -393,15 +393,8 @@ pub fn dispatch<P: Expanded>(
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
-    let compares = program.reaches(entry, |i| program.division.compares(i));
-    // Other shaders keep the order of the numbers, which decides the lanes of the waves and who prints first.
-    w.fours = match compares || e.setup.fours.is_some() {
-        true => (program.division).fours(entry, e.setup.fours, threads, span),
-        false => {
-            let problem = internal(Span::NONE, "a derivative appears during the run");
-            Err(List::from([problem]))
-        }
-    };
+    let at = e.setup.fours.map_or(Span::NONE, |_| span);
+    w.fours = program.division.fours(entry, threads, at);
     w.lanes = e.setup.lanes.choice().unwrap_or(0);
     w.groups = groups;
     w.size = size as usize;
@@ -425,8 +418,8 @@ pub fn dispatch<P: Expanded>(
         }
     }
 
-    let is_quad = |i: &Inst| i.op == Op::Wave && Wave::from_bits(i.data).name().starts_with("quad");
-    let squares = compares || program.reaches(entry, is_quad);
+    let is_quad = |i: &Inst| i.op == Op::Wave && Wave::from_bits(i.data).is_of_quad();
+    let squares = program.reaches(entry, |i| program.division.compares(i) || is_quad(i));
     let wave = w.wave() as usize;
     let count = match options.order.by_wave {
         // Four threads that are compared with each other have to run together.
@@ -505,10 +498,19 @@ fn run_group<P: Expanded>(
             s.state = State::Running;
         }
     }
+    let mut texts: List<(Option<u64>, &Text)> = List::new();
     for s in strands.iter() {
-        for t in &s.printed {
-            w.report.text.push_str(t);
+        let printed = s.printed.iter().enumerate();
+        for (t, text) in printed.filter(|(_, text)| !text.is_empty()) {
+            let index = s.first as usize + t;
+            let number = w.system_value(index, System::GroupIndex, 0, Scalar::U32);
+            texts.push((number, text));
         }
+    }
+    // Quads decide in which order the threads run, but a reader expects the order of their numbers.
+    texts.sort_by_key(|x| x.0);
+    for (_, text) in texts {
+        w.report.text.push_str(text);
     }
     Ok(())
 }

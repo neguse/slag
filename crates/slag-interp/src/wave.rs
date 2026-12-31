@@ -92,15 +92,7 @@ impl Strand {
         let b = args.get(1).map_or(0, |&v| self.slot(c, v));
         let size = w.wave() as usize;
         let first = self.first as usize;
-        let quad = matches!(
-            op,
-            Wave::QuadReadX
-                | Wave::QuadReadY
-                | Wave::QuadReadDiagonal
-                | Wave::QuadReadLane
-                | Wave::QuadAny
-                | Wave::QuadAll
-        );
+        let quad = op.is_of_quad();
         let size = if quad { 4 } else { size };
         let all = self.in_order();
         // Pixels that exist only for derivatives take part in squares, but not in waves.

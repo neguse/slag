@@ -132,6 +132,22 @@ fn a_thread_is_compared_with_those_beside_it_and_below_it() {
     }
 }
 
+/// Quads decide who runs first, but nobody who reads the text should have to know that.
+#[test]
+fn threads_print_in_the_order_of_their_numbers() {
+    let wanted: String = (0..16)
+        .map(|i| format!("{}\n", i / 4 * 10 + i % 4))
+        .collect();
+    let slope = "if (ddx_fine(v) > 100) return;";
+    for beside in ["", slope] {
+        let source = program("", "4, 4, 1", &format!("{beside} printf(\"%g\\n\", v);"));
+        for lang in [Lang::Interp, Lang::Spirv, Lang::Glsl] {
+            let printed = run_for(lang, &source);
+            assert_eq!(printed.as_deref(), Ok(&*wanted), "{lang:?} {beside}");
+        }
+    }
+}
+
 /// Without a second direction, all four threads are in one row, so the third is compared with the first.
 #[test]
 fn threads_in_one_row_are_compared_four_by_four() {

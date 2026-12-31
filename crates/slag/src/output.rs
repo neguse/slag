@@ -2,9 +2,9 @@
 
 use crate::{Profile, Request};
 use crate::{Runnable, Status};
-use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
+use slag_base::{Diags, List, Name, Names, Shared, Sources, Table, Text};
 use slag_emit::{dxil, spirv, text};
-use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Room, Target as Fit};
+use slag_ir::{Cap, EntryId, Fours, Lang, Module, Mono, Platform, Room, Target as Fit};
 use slag_layout::reflect::Reflection;
 use slag_passes::{Calls, Prepared, Wishes};
 
@@ -189,6 +189,8 @@ pub struct Output {
     /// For each code the same one with what it tells about its source, if [`CodeTarget::separates_debug`] asks for it.
     pub descriptions: List<Code>,
     pub reflection: Option<Reflected>,
+    /// How the code divides the groups of its entry points, for a run in its place.
+    pub(crate) fours: Table<EntryId, Fours>,
 }
 
 impl Output {
@@ -200,6 +202,7 @@ impl Output {
             is_blank: false,
             descriptions: List::new(),
             reflection: None,
+            fours: Table::new(),
         }
     }
 }
@@ -221,6 +224,7 @@ pub(crate) struct Written {
     pub is_blank: bool,
     pub descriptions: List<Code>,
     pub reflection: Reflection,
+    pub fours: Table<EntryId, Fours>,
 }
 
 /// How a program is written.
@@ -261,6 +265,7 @@ pub(crate) fn write(
             is_blank: false,
             descriptions: List::new(),
             reflection,
+            fours: Table::new(),
         });
     }
     let wishes = Wishes {
@@ -306,6 +311,7 @@ pub(crate) fn write(
         is_blank: module.entries.is_empty() && !has_only_exports,
         descriptions,
         reflection,
+        fours: Fours::of_module(&module, target.layout.platform.lang),
     })
 }
 

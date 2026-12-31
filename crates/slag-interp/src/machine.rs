@@ -33,8 +33,8 @@ pub struct World<'a, P: Expanded> {
     pub groups: [u32; 3],
     /// Threads in a group in each direction. Stages without groups have one row of threads.
     pub threads: [u32; 3],
-    /// How the threads form the fours that a derivative compares, or what to say as soon as one is computed.
-    /// Without fours the threads run in the order of their numbers.
+    /// How the threads form fours, or what to say as soon as a derivative needs them.
+    /// The threads run in this order and have their lanes in it, and without fours in the order of their numbers.
     pub fours: Result<Fours, List<Diag>>,
     /// The lanes that the shader asks for in a wave, or zero.
     pub lanes: u32,

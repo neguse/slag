@@ -114,7 +114,7 @@ impl<'a, P: Expanded> Program<'a, P> {
         names: &'a Names,
         memory: Memory,
     ) -> Result<Self, Fault> {
-        let division = Division::new(module, Lang::Interp);
+        let division = Division::own(module);
         Program::for_waves(module, names, memory, division, Options::default().wave)
     }
     /// Prepares a module for runs in which a wave has at least so many threads. Only cooperative matrices need to know this.

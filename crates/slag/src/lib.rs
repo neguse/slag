@@ -71,10 +71,11 @@ use message::messages;
 use output::Writing;
 use slag_base::digest::Digest;
 use slag_base::{
-    Diag, Diags, List, Loc, Map, Meter, Name, Names, Severity, Shared, Sources, Span, Stop, Text,
+    Diag, Diags, List, Loc, Map, Meter, Name, Names, Severity, Shared, Sources, Span, Stop, Table,
+    Text,
 };
 use slag_expand::{Conformance, Entry, Expansion, Export, Program};
-use slag_ir::{Denormals, Lang, Major, Module, Mono, Room, Stage};
+use slag_ir::{Denormals, EntryId, Fours, Lang, Major, Module, Mono, Room, Stage};
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
@@ -473,8 +474,8 @@ struct Job {
     exports: List<Export>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
-    /// The next output is a run in the place of a target, and this target has taken the program.
-    is_judged: bool,
+    /// The next output is a run in the place of a target, and this target has taken the program. Its code divides the groups like this.
+    judged: Option<Table<EntryId, Fours>>,
     /// The program, as long as it is not complete.
     open: Option<Expansion>,
     /// What has come up for that program. A call that goes on with it must not take these for mistakes in modules, because then it would stop before it has found the others.
@@ -497,7 +498,7 @@ impl Job {
             conformances: List::new(),
             exports: List::new(),
             outputs: List::new(),
-            is_judged: false,
+            judged: None,
             open: None,
             found: Diags::new(),
             programs: List::new(),
@@ -793,11 +794,12 @@ impl Front {
         while job.goal != Some(Goal::Messages)
             && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
         {
-            let judge = t.judge().filter(|_| !job.is_judged);
+            let judge = t.judge().filter(|_| job.judged.is_none());
             let output = self.make(store, checks, job, judge.as_ref().unwrap_or(&t))?;
             // A target that takes the program has answered only the first half of the question.
-            job.is_judged = judge.is_some() && output.status == Status::Ok;
-            if !job.is_judged {
+            let is_taken = judge.is_some() && output.status == Status::Ok;
+            job.judged = is_taken.then(|| output.fours.clone());
+            if !is_taken {
                 job.outputs.push(output);
             }
             self.weigh(store, checks, job);
@@ -1264,6 +1266,7 @@ impl Front {
             out.code = written.code;
             out.is_blank = written.is_blank;
             out.descriptions = written.descriptions;
+            out.fours = written.fours;
             out.reflection = Some(Reflected {
                 reflection: written.reflection,
                 names: Shared::new(names),

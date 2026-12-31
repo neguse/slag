@@ -53,6 +53,7 @@ enum V {
 
 struct Thread {
     id: [u32; 3],
+    lane: u32,
     block: BlockId,
     before: BlockId,
     at: usize,
@@ -63,9 +64,10 @@ struct Thread {
 
 impl Thread {
     /// A thread in front of the first instruction of a function.
-    fn new(id: [u32; 3], f: &Function) -> Thread {
+    fn new(id: [u32; 3], lane: u32, f: &Function) -> Thread {
         Thread {
             id,
+            lane,
             block: BlockId(0),
             before: BlockId(0),
             at: 0,
@@ -173,7 +175,7 @@ impl<'a> Caller<'a> {
         let f = m.funcs.ids().find(|&f| m.funcs[f].name.as_str() == name);
         let f = f.ok_or(format!("there is no function {name}"))?;
         self.0.f = &m.funcs[f];
-        let mut thread = Thread::new([0; 3], self.0.f);
+        let mut thread = Thread::new([0; 3], 0, self.0.f);
         for a in args.iter() {
             thread.args.push(match a {
                 Passed::Value(v) if v.len() == 1 => V::Bits(v[0]),
@@ -469,8 +471,18 @@ impl<'a> Machine<'a> {
     fn run_group(&mut self) -> R<()> {
         self.reserve_variables()?;
         let [x, y, z] = self.size;
-        let id = |n: u32| [n % x, n / x % y, n / (x * y)];
-        let threads = (0..x * y * z).map(|n| Thread::new(id(n), self.f));
+        // Direct3D puts two rows of two into a quad where they fit, and the lanes of a quad follow each other.
+        let has_squares = x.is_multiple_of(2) && y.is_multiple_of(2);
+        let id = |n: u32| match has_squares {
+            true => {
+                let (quad, wide) = (n / 4, x / 2);
+                let row = quad / wide;
+                let [right, below] = [n % 2, n / 2 % 2];
+                [quad % wide * 2 + right, row * 2 % y + below, row * 2 / y]
+            }
+            false => [n % x, n / x % y, n / (x * y)],
+        };
+        let threads = (0..x * y * z).map(|n| Thread::new(id(n), n, self.f));
         let mut threads: Vec<Thread> = threads.collect();
         let mut stops = Vec::new();
         for t in &mut threads {
@@ -797,7 +809,7 @@ impl<'a> Machine<'a> {
     /// Runs a function that the compiler keeps apart from its callers.
     fn enter(&mut self, t: &Thread, i: InstId, f: FnId) -> R<Done> {
         let inner = &self.m.funcs[f];
-        let mut thread = Thread::new(t.id, inner);
+        let mut thread = Thread::new(t.id, t.lane, inner);
         for &a in self.f.args(i) {
             thread.args.push(self.value(t, a)?);
         }
@@ -854,7 +866,7 @@ impl<'a> Machine<'a> {
         if let Some(done) = self.exchange(t, op, a)? {
             return Ok(done);
         }
-        let lane = t.id[0] + self.size[0] * (t.id[1] + self.size[1] * t.id[2]);
+        let index = t.id[0] + self.size[0] * (t.id[1] + self.size[1] * t.id[2]);
         let out = match op {
             41 => {
                 let p = signed(32, self.num(t, a[0])?) * signed(32, self.num(t, a[1])?);
@@ -990,7 +1002,8 @@ impl<'a> Machine<'a> {
             }
             94 => V::Bits(self.group[self.num(t, a[0])? as usize] as u64),
             95 => V::Bits(t.id[self.num(t, a[0])? as usize] as u64),
-            96 | 111 => V::Bits(lane as u64),
+            96 => V::Bits(index as u64),
+            111 => V::Bits(t.lane as u64),
             112 => V::Bits(self.size.iter().product::<u32>() as u64),
             102 => {
                 let n = self.num(t, a[0])?;
