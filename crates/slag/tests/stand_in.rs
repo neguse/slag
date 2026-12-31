@@ -112,6 +112,12 @@ fn a_target_refuses_a_run_in_its_place_as_it_refuses_the_code() {
             "spirv E31210, glsl E31210, dxil E31210, wgsl E36107",
         ),
         (
+            IMAGE,
+            "1, 1, 1",
+            level,
+            "spirv E31211, glsl E31211, dxil E31211, wgsl E36107",
+        ),
+        (
             rows,
             "4, 4, 1",
             SLOPE,
