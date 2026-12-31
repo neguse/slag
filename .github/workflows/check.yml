@@ -102,7 +102,7 @@ jobs:
           - { os: ubuntu-24.04, steps: format clippy library modules bare windows places mono }
           - { os: ubuntu-24.04, steps: wasm }
           - { os: ubuntu-24.04, steps: packages }
-          - { os: ubuntu-24.04, steps: conformance gpu rules }
+          - { os: ubuntu-24.04, steps: conformance gpu rules passes }
           - { os: ubuntu-24.04, steps: validate stages values inference gradients }
           # Phones have this processor, and how much stack a call takes depends on it.
           - { os: ubuntu-24.04-arm, steps: stack }

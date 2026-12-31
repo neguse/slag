@@ -272,6 +272,16 @@ STEPS = [
         needs=("SLANG_SOURCE",),
     ),
     Step(
+        "passes",
+        "what the passes leave for each target, run without a GPU, against the expected values of the programs",
+        [
+            "cargo build --release -p slag-cli -p slag-conformance",
+            "cargo build --release -p slag-passes --example target-run",
+            judge("passes") + " --target-run {target}/release/examples/target-run",
+        ],
+        needs=("SLANG_SOURCE", "SLANG_SPEC"),
+    ),
+    Step(
         "validate",
         "the code for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
