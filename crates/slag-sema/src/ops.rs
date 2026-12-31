@@ -321,6 +321,11 @@ impl Fx<'_> {
         if let Some((l, r)) = self.pointer_and_number(op, l, r)? {
             return self.binary(op, l, r, span);
         }
+        if is_comparison(op)
+            && let Some((l, r)) = self.compared_with_list(l, r)?
+        {
+            return self.binary(op, l, r, span);
+        }
         if self.is_glsl_operator(op, a, b)? {
             return self.operator_call(op.text(), &[l, r], span, 0);
         }
@@ -411,6 +416,27 @@ impl Fx<'_> {
             return Ok(self.op(whole, &[result], TermId::BOOL, span));
         }
         Ok(result)
+    }
+    /// The operands of a comparison of a vector or a matrix with a list, which gets the type of the other side.
+    ///
+    /// The operators of the library that would take the list compare wholes and give one `bool`, while everybody else compares elements.
+    fn compared_with_list(&mut self, l: NodeId, r: NodeId) -> Res<Option<(NodeId, NodeId)>> {
+        let is_list = |n: NodeId| self.ty(n) == TermId::INIT_LIST;
+        let (list, other) = match (is_list(l), is_list(r)) {
+            (true, false) => (l, r),
+            (false, true) => (r, l),
+            _ => return Ok(None),
+        };
+        let to = self.ty(other);
+        let has_elements = !matches!(self.w.shape(to), None | Some((Shape::Scalar, _)));
+        if !has_elements || self.cost_of(list, to, Site::Argument)?.is_none() {
+            return Ok(None);
+        }
+        let made = self.convert(list, to, Site::Argument)?;
+        Ok(Some(match list == l {
+            true => (made, r),
+            false => (l, made),
+        }))
     }
     /// Warns where C would make a small number an `int` before it shifts it, and Slang does not.
     ///
