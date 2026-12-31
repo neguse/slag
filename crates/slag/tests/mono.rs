@@ -169,6 +169,33 @@ void main() { all[0] = never.Load(int3(0)); }",
     }
 }
 
+/// Only what a stage exchanges with others has to be of the type that its semantic asks for.
+#[test]
+fn data_of_a_program_can_have_any_semantic() {
+    for factor in ["Part edges[2]", "float2x3 edges", "float2x3 edges[2]"] {
+        let source = format!(
+            "struct Part {{ float x; }}
+struct Factors {{ {factor} : SV_TessFactor; float inside : SV_InsideTessFactor; }}
+RWStructuredBuffer<Factors> all;
+[noinline] float change(inout Factors f, {factor} : SV_TessFactor) {{ f.edges = edges; return f.inside; }}
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void run(uint3 id : SV_DispatchThreadID)
+{{
+    Factors f = all[id.y];
+    f.inside = change(f, all[id.z].edges);
+    all[id.x] = f;
+}}"
+        );
+        let mut session = common::session(&[("a.slang", &source)]);
+        let request = common::request("a.slang");
+        for lang in languages() {
+            let status = both_ways(&mut session, factor, &request, lang);
+            assert_eq!(status, Some(Status::Ok), "{factor} for {}", lang.name());
+        }
+    }
+}
+
 /// A function that several entry points call names the size of their groups where all of them have one.
 /// When the host sets it, that is so for the copies of a generic function, and not for functions that each ask for it.
 ///
