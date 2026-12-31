@@ -1093,6 +1093,10 @@ impl Emitter<'_> {
                 "the footprint of a texture in {}",
                 self.lang.title()
             ));
+            // Without any text for the results, each use of them would look like a defect of the compiler.
+            for v in inst.results.iter() {
+                self.frame.values.insert(v, Expr::atom("0"));
+            }
             return;
         }
         self.extension("GL_NV_shader_texture_footprint");

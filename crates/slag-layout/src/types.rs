@@ -26,6 +26,25 @@ pub struct Made {
     pub info: Info,
 }
 
+/// How many elements an array has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Length {
+    Known(u32),
+    /// The host sets it when it makes the pipeline, so the layout does not know it. The elements themselves are in this place.
+    Late,
+    /// Nothing in the program says it. For a CPU the address of the elements and their number are in this place.
+    Open,
+}
+
+impl Length {
+    fn count(self) -> Size {
+        match self {
+            Length::Known(n) => n.into(),
+            Length::Late | Length::Open => Size::UNBOUNDED,
+        }
+    }
+}
+
 pub fn add_use(uses: &mut List<Use>, class: Class, count: Size) {
     if count.is_zero() {
         return;
@@ -353,14 +372,15 @@ impl<P: Expanded> Builder<'_, P> {
     }
     fn pointer(&self, set: RuleSet) -> Info {
         match set.values {
-            Values::Bytes(r) if !Style::of(r).pointers => Info::NONE,
+            // Direct3D has no pointers, and upstream gives them no room there. Vulkan has them, whatever the rules are.
+            Values::Bytes(Rules::D3dConstant) if self.options.platform.lang.is_d3d() => Info::NONE,
             Values::Slots(c) if c != Class::Slot => Info::new(c, 1),
             Values::Components(c) => Info::new(c, 1),
             _ => Info::bytes(8u32, 8),
         }
     }
-    /// An array of data, and how far apart its elements are. `None` stands for a length that only the host knows.
-    fn array(&self, elem: Info, len: Option<u32>, set: RuleSet) -> (Info, u64) {
+    /// An array of data, and how far apart its elements are.
+    fn array(&self, elem: Info, len: Length, set: RuleSet) -> (Info, u64) {
         let style = Style::of(set.rules());
         let mut align = elem.align;
         if elem.class == Class::Bytes && matches!(set.values, Values::Bytes(_)) {
@@ -372,14 +392,14 @@ impl<P: Expanded> Builder<'_, P> {
             && matches!(set.values, Values::Bytes(_))
             && set.resources != Resources::MetalBytes;
         let size = match len {
-            Some(0) => Size::ZERO,
-            Some(n) => stride * Size::from(n - 1) + elem.size,
-            None if fat => {
+            Length::Known(0) => Size::ZERO,
+            Length::Known(n) => stride * Size::from(n - 1) + elem.size,
+            Length::Open if fat => {
                 align = 8;
                 Size::new(16)
             }
             // Any number of elements that hold nothing holds nothing.
-            None => stride * Size::UNBOUNDED,
+            Length::Late | Length::Open => stride * Size::UNBOUNDED,
         };
         let pad = style.pad_arrays && matches!(set.values, Values::Bytes(_));
         let info = Info {
@@ -441,7 +461,7 @@ impl<P: Expanded> Builder<'_, P> {
                     Major::Column => (cols, rows),
                 };
                 let line = self.vector(scalar, inner as u32, set);
-                let (info, stride) = self.array(line, Some(outer as u32), set);
+                let (info, stride) = self.array(line, Length::Known(outer as u32), set);
                 let made = self.leaf(ty, origin, set, info, None);
                 self.out.types[made.id].shape = Shape::Matrix {
                     stride,
@@ -449,9 +469,11 @@ impl<P: Expanded> Builder<'_, P> {
                 };
                 made
             }
-            Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),
+            Type::Array { elem, len, .. } => {
+                self.array_type(ty, elem, Length::Known(len), origin, set)
+            }
             Type::CoopVec { scalar, len } => match self.module.types.find(&Type::Scalar(scalar)) {
-                Some(elem) => self.array_type(ty, elem, Some(len), origin, set),
+                Some(elem) => self.array_type(ty, elem, Length::Known(len), origin, set),
                 None => self.unsupported(
                     "a cooperative vector without the type of its elements",
                     "use the type of the elements in the program as well",
@@ -461,10 +483,8 @@ impl<P: Expanded> Builder<'_, P> {
                 let help = "keep its numbers in an array or a buffer, and use its functions 'Load' and 'Store'";
                 self.unsupported("memory with a cooperative matrix or a tensor in it", help)
             }
-            // The host chooses the length after the layout is made.
-            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
-                self.array_type(ty, elem, None, origin, set)
-            }
+            Type::LateArray { elem, .. } => self.array_type(ty, elem, Length::Late, origin, set),
+            Type::RuntimeArray { elem, .. } => self.array_type(ty, elem, Length::Open, origin, set),
             Type::Struct(s) => self.structure(ty, s, set),
             Type::Ptr { to, space } => {
                 let info = self.pointer(set);
@@ -716,10 +736,12 @@ impl<P: Expanded> Builder<'_, P> {
         &mut self,
         ty: TypeId,
         elem: TypeId,
-        len: Option<u32>,
+        len: Length,
         origin: Origin,
         set: RuleSet,
     ) -> Made {
+        let count = len.count();
+        let is_endless = count == Size::UNBOUNDED;
         let e = self.make(elem, origin, set);
         // The rules of the C language give such an element no size at all.
         let is_open = e.info.class == Class::Bytes
@@ -734,7 +756,7 @@ impl<P: Expanded> Builder<'_, P> {
             );
         }
         // It would take every descriptor set there is, and nothing after it could be bound.
-        if len.is_none() && !count_of(&self.out.types[e.id].uses, Class::Set).is_zero() {
+        if is_endless && !count_of(&self.out.types[e.id].uses, Class::Set).is_zero() {
             return self.unsupported(
                 "an array without a length whose elements need descriptor sets of their own",
                 "give the array a length, or make its elements 'DescriptorHandle's",
@@ -748,7 +770,6 @@ impl<P: Expanded> Builder<'_, P> {
         };
         let mut uses = List::new();
         add_use(&mut uses, Class::Bytes, info.size);
-        let count = len.map_or(Size::UNBOUNDED, Size::from);
         let Some((shifted, sets)) = self.spread(e.id, count, &mut Map::new()) else {
             return self.unsupported(
                 "an array of constant buffers that contain resources",
@@ -765,7 +786,7 @@ impl<P: Expanded> Builder<'_, P> {
             // A descriptor is an array by itself, and an array without a length has moved to its own set.
             let n = if is_descriptor || u.class == Class::ObjectType {
                 u.count
-            } else if len.is_none() && shifted != e.id && is_register(u.class) {
+            } else if is_endless && shifted != e.id && is_register(u.class) {
                 Size::ZERO
             } else {
                 u.count * count

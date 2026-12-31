@@ -1,0 +1,8 @@
+error[E55204]: Metal has no 'coop_mat_length' of whole cooperative matrices
+ --> lengths_of_matrices.slang:7:33
+  |
+7 |     output[0] = Matrix.GetLength();
+  |                                 ^
+  |
+help: compute it for each number of the matrix
+

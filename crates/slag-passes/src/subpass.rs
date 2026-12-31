@@ -27,6 +27,11 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
     if platform.lang != Lang::Metal {
         return;
     }
+    // Only what is read arrives, so there is nothing to declare for the others.
+    for (_, g) in m.globals.iter_mut() {
+        let texture = m.types.texture(g.ty);
+        g.is_kept &= texture.is_none_or(|t| t.shape != TexShape::Subpass);
+    }
     // The variable for each input, and the loads of each function that it takes the place of.
     let mut vars: Map<GlobalId, GlobalId> = Map::new();
     let mut found: List<(FuncId, Map<InstId, GlobalId>)> = List::new();

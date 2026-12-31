@@ -1,0 +1,16 @@
+error[S0001]: slag does not support the footprint of a texture in WGSL yet
+ --> texels_everywhere.slang:8:58
+  |
+8 |     TextureFootprint2D print = image.queryFootprintCoarse(2, plain, uv);
+  |                                                          ^
+  |
+help: leave it out for this target, for example with '__target_switch'
+
+error[S0001]: slag does not support telling whether a texture is resident yet
+  --> texels_everywhere.slang:11:32
+   |
+11 |     output[1] = image.GatherRed(plain, uv, int2(1), status).x;
+   |                                ^
+   |
+help: leave it out for this target, for example with '__target_switch'
+

@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use slag::emit::text::Files;
-use slag::ir::{Denormal, Lang, Platform};
+use slag::ir::{Denormal, Lang, Platform, Rules};
 use slag::{Code, CodeTarget, Language, Lines, Request, Status, Target};
 
 /// Compiles a source for one language, with what `choose` changes about the target.
@@ -272,6 +272,55 @@ fn parameters_that_nothing_uses_can_stay() {
     );
     // Metal has no parameters outside of its functions.
     has(&code(SPARE, Lang::Metal, keep), "image_0 [[texture(0)]]");
+}
+
+/// No code can declare these without a use: on Metal an attachment arrives only where the shader reads it, and an untyped resource gets its type from its uses.
+#[test]
+fn parameters_that_only_a_use_can_declare_do_not_stay() {
+    let keep = |t: &mut CodeTarget| t.keeps_params = true;
+    let source = "[[vk::input_attachment_index(0)]] SubpassInput<float4> read;
+[[vk::input_attachment_index(1)]] SubpassInput<float4> spare;
+Texture2D<float4> image;
+[shader(\"fragment\")] float4 main() : SV_Target { return read.SubpassLoad(); }
+";
+    let metal = code(source, Lang::Metal, keep);
+    has(&metal, "float4 read_0 [[color(0)]]");
+    has(&metal, "image_0 [[texture(");
+    lacks(&metal, "spare");
+    has(
+        &code(source, Lang::Spirv, keep),
+        "OpDecorate %spare InputAttachmentIndex 1",
+    );
+    let source = "[[vk::binding(0, 1)]] __DynamicResource<__DynamicResourceKind.Sampler> spare[];
+Texture2D<float4> image;
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = 1; }
+";
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl] {
+        let code = code(source, lang, keep);
+        has(&code, "image");
+        lacks(&code, "spare");
+    }
+}
+
+/// Direct3D has no pointers, but its rules can hold for Vulkan, which has them.
+#[test]
+fn a_pointer_has_its_room_with_the_layout_of_direct3d() {
+    let source = "struct Row { float a; float b; };
+struct Params { float d; Row* rows; float3 c; Row* list[2]; float e; };
+ConstantBuffer<Params> p;
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = p.rows.b + p.c.x + p.list[1].b + p.d + p.e; }
+";
+    let spirv = code(source, Lang::Spirv, |t| {
+        t.layout.platform.constant_rules = Some(Rules::D3dConstant);
+    });
+    for (k, at) in [0, 8, 16, 32, 56].into_iter().enumerate() {
+        has(
+            &spirv,
+            &format!("OpMemberDecorate %Params {k} Offset {at}\n"),
+        );
+    }
 }
 
 /// An ordinary and a comparison sampler stand for that of a combined texture, but only one of them can have its place.

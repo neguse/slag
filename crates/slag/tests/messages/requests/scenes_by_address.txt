@@ -1,0 +1,8 @@
+error[E55204]: Direct3D has no way to find a resource by its address or by a number of the device
+ --> scenes_by_address.slang:9:57
+  |
+9 |     query.TraceRayInline(RaytracingAccelerationStructure(address), 0, 0xff, ray);
+  |                                                         ^
+  |
+help: bind it as a parameter of the shader
+

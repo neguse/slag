@@ -117,6 +117,11 @@ fn run(source: &str, count: i32) -> Result<Vec<f32>, interp::Fault> {
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let mut host = Inputs::new(&answer.outputs[0], 0).unwrap();
     host.set("COUNT", &count.to_le_bytes()).unwrap();
+    result(&mut host)
+}
+
+/// What a program writes when the host has set everything else.
+fn result(host: &mut Inputs) -> Result<Vec<f32>, interp::Fault> {
     let written = host.buffer("written", &[0; 16], 0, None).unwrap().handle;
     host.run([1; 3], &interp::Options::default(), &mut Meter::unlimited())?;
     let bytes = &host.host.buffer(written).unwrap().bytes;
@@ -149,6 +154,41 @@ a[id.x] = 1; b[id.x] = 2; c[id.x] = 4;
 written[0] = a[id.y] + b[id.y] + c[id.y];",
     );
     assert_eq!(run(&source, 3).unwrap()[0], 7.0);
+}
+
+/// The interpreter knows the length only when it runs, and the host asks for places before that.
+#[test]
+fn the_host_and_the_interpreter_see_such_an_array_in_the_same_place() {
+    let read = "written[0] = c.first; written[1] = c.a[0]; written[2] = c.a[COUNT - 1];";
+    let fields = "float first; float a[COUNT];";
+    for outside in [
+        format!("struct S {{ {fields} }}; ConstantBuffer<S> c;"),
+        format!("struct S {{ {fields} }}; ParameterBlock<S> c;"),
+        format!("struct S {{ {fields} }}; uniform S c;"),
+        format!("struct I {{ {fields} }}; struct S : I {{ }}; ConstantBuffer<S> c;"),
+    ] {
+        let source = program(&outside, read);
+        let answer = session(&[("main.slang", &source)]).compile(&request_to_run("main.slang"));
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        let mut host = Inputs::new(&answer.outputs[0], 0).unwrap();
+        host.set("COUNT", &3i32.to_le_bytes()).unwrap();
+        for (path, value) in [("first", 1f32), ("a[0]", 2.0), ("a[1]", 3.0), ("a[2]", 4.0)] {
+            host.set(&format!("c.{path}"), &value.to_le_bytes())
+                .unwrap();
+        }
+        assert_eq!(
+            result(&mut host).unwrap()[..3],
+            [1.0, 2.0, 4.0],
+            "{outside}"
+        );
+    }
+    let behind = program(
+        "struct S { float a[COUNT]; float b; };\nConstantBuffer<S> c;",
+        "written[0] = c.b;",
+    );
+    let answer = session(&[("main.slang", behind)]).compile(&request_to_run("main.slang"));
+    assert_eq!(answer.status, Status::Failed);
+    assert_eq!(codes(&answer), ["S0001"]);
 }
 
 #[test]

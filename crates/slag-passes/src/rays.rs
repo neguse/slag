@@ -21,8 +21,7 @@ pub fn legalize_stages(
     diags: &mut Diags,
 ) -> Option<()> {
     let is_stage = |m: &Module<Mono>| m.entries.iter().any(|(_, e)| e.stage.is_of_rays());
-    if !platform.lang.is_khronos() && !platform.lang.is_d3d() {
-        // There the entry points are reported, and nothing else can have these instructions.
+    if platform.lang == Lang::Interp {
         return Some(());
     }
     let has_access = platform.lang.is_d3d() && platform.allows((6, 7));
@@ -45,6 +44,11 @@ pub fn legalize_stages(
     };
     for &f in &users {
         places.move_values(m, names, f);
+    }
+    if !platform.lang.is_khronos() && !platform.lang.is_d3d() {
+        // The entry points are reported there, and the instructions when they are written.
+        // Until then they need the memory that a value without content does not have.
+        return Some(());
     }
     let before = diags.errors();
     let entries: List<EntryId> = m.entries.ids().collect();

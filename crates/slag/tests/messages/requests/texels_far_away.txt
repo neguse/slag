@@ -1,0 +1,8 @@
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is 9
+ --> texels_far_away.slang:9:32
+  |
+9 |     output[0] = image.GatherRed(plain, uv, int2(9), status).x;
+  |                                ^
+  |
+help: add the offset to the coordinate, divided by the size of the texture
+

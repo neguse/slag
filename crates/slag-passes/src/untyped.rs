@@ -31,13 +31,10 @@ pub fn settle(m: &mut Module<Mono>, lang: Lang, diags: &mut Diags) {
             Type::Untyped { sampler: true } => &wanted.samplers,
             _ => &wanted.others,
         };
-        // Nobody uses it, so it goes away like every other parameter without a use.
-        if types.is_empty() {
-            continue;
-        }
         let s = m.structs.push(StructDef {
             name: Name::NONE,
             // They are all called like the parameter.
+            // Without a use there is no type with which any language could declare it, so nothing is left even if the host wants to keep all parameters.
             fields: types.iter().map(|&t| Field::new(Name::NONE, t)).collect(),
             memory: None,
             outside: None,

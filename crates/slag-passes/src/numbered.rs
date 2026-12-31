@@ -77,8 +77,9 @@ pub fn read_from_memory(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diag
     }
 }
 
-/// Refuses to move resources between raw buffers and the shader. Only on Metal it can load the number that the host has written.
+/// Refuses resources that the shader would find by a number, where the target has nothing that does it.
 ///
+/// Raw buffers can hold such a number only on Metal, where the host has written it.
 /// Every other buffer that holds a resource has been refused with its layout, but what the bytes of a raw buffer mean is known only at the instruction.
 pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags) {
     let holds = |t: TypeId| has_resource(&m.types, &m.structs, t);
@@ -97,6 +98,15 @@ pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags)
         for &id in b.order.as_slice() {
             let i = b.insts[id];
             let what = match i.op {
+                Op::ResourceAt => {
+                    if lang.has_resource_at(m.types.get(b.values[i.results.at(0)])) {
+                        continue;
+                    }
+                    let what = "way to find a resource by its address or by a number of the device";
+                    let help = "bind it as a parameter of the shader";
+                    diags.push(Diag::absent(Span::at(i.loc, 1), lang.device(), what).help(help));
+                    continue;
+                }
                 Op::ByteLoad if lang != Lang::Metal => {
                     let v = i.results.at(0);
                     if !holds(b.values[v]) || !needs_resource(Val::value(v)) {

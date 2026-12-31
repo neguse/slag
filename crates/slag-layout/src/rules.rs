@@ -22,8 +22,6 @@ pub struct Style {
     pub pad_structs: bool,
     /// Whether a field that would cross a multiple of 16 bytes moves to that multiple.
     pub rows: bool,
-    /// Whether pointers can be stored at all.
-    pub pointers: bool,
     /// Whether an array without a length is a pointer and a count, not the elements themselves.
     pub fat_arrays: bool,
 }
@@ -48,7 +46,6 @@ impl Style {
             pad_arrays: false,
             pad_structs: false,
             rows: false,
-            pointers: true,
             fat_arrays: false,
         };
         const STD430: Style = Style {
@@ -82,7 +79,6 @@ impl Style {
                 array_align: 16,
                 struct_align: 16,
                 rows: true,
-                pointers: false,
                 ..SCALAR
             },
             Rules::C => C,

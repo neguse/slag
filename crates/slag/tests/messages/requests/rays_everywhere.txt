@@ -1,0 +1,16 @@
+error[E55204]: intrinsic operation 'trace_ray' is not supported for the current target
+  --> rays_everywhere.slang:10:13
+   |
+10 |     TraceRay(scene, 0, 0xff, 0, 0, 0, ray, payload);
+   |             ^
+   |
+help: give Metal other code with '__target_switch'
+
+error[E55204]: intrinsic operation 'call_shader' is not supported for the current target
+  --> rays_everywhere.slang:11:15
+   |
+11 |     CallShader(0, payload);
+   |               ^
+   |
+help: give Metal other code with '__target_switch'
+

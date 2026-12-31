@@ -209,7 +209,7 @@ fn requests_can_be_wrong() {
         change(&mut target);
         r.targets = slag::base::List::from([slag::Target::Code(target)]);
     }
-    let cases: [(&str, Change); 46] = [
+    let cases: [(&str, Change); 51] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -279,6 +279,31 @@ fn requests_can_be_wrong() {
             r.targets = slag::base::List::from([code(Platform::new(Lang::Wgsl))]);
         }),
         ("resources_appended", |r| {
+            start(r, "fill", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Metal))]);
+        }),
+        ("rays_everywhere", |r| {
+            start(r, "fill", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Metal))]);
+        }),
+        ("scenes_by_address", |r| {
+            start(r, "fill", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Hlsl))]);
+        }),
+        ("texels_everywhere", |r| {
+            start(r, "paint", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Wgsl))]);
+        }),
+        ("texels_far_away", |r| {
+            start(r, "paint", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Wgsl))]);
+        }),
+        ("lengths_of_matrices", |r| {
             start(r, "fill", None);
             r.ignore_capabilities = true;
             r.targets = slag::base::List::from([code(Platform::new(Lang::Metal))]);

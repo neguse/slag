@@ -20,6 +20,14 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
     if !platform.has_coop_mat() {
         return;
     }
+    // Matrices can also be constants, such as the one that stands for all in 'GetLength'.
+    let type_of = |b: &Body<Mono>, v: Val| match v.operand::<ConstId>() {
+        Operand::Value(v) => Some(b.values[v]),
+        Operand::Const(c) => match *m.consts.get(c) {
+            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => Some(t),
+            _ => None,
+        },
+    };
     let mut wrong: Set<TypeId> = Set::new();
     for (t, ty) in m.types.iter() {
         if let Some(place) = first_value(m, &|x| x == t)
@@ -34,8 +42,8 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
         let b = &m.funcs[f].body;
         for i in b.walk() {
             let (inst, args) = (&b.insts[i], b.args(i));
-            let given = args.iter().filter_map(|a| a.as_value());
-            let types = inst.results.iter().chain(given).map(|v| b.values[v]);
+            let given = args.iter().filter_map(|a| type_of(b, *a));
+            let types = inst.results.iter().map(|v| b.values[v]).chain(given);
             let mut matrices = types.filter(|&t| is_matrix(t)).peekable();
             // What the shader does with a matrix that does not exist is no mistake of its own.
             if matrices.peek().is_none() || matrices.any(|t| wrong.contains(&t)) {
@@ -64,8 +72,8 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
                 ));
                 continue;
             }
-            let first = args.first().and_then(|a| a.as_value());
-            let first = first.map(|v| m.types.get(b.values[v]));
+            let first = args.first().and_then(|a| type_of(b, *a));
+            let first = first.map(|t| m.types.get(t));
             // A choice between two matrices becomes a branch.
             if inst.op != Op::Select && !platform.takes_coop_mat(inst.op, first) {
                 let what = text!("'{}' of whole cooperative matrices", inst.op.name());

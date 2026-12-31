@@ -850,6 +850,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLのソースで `gl_NumWorkGroups` を読み、Metalに出力する | 何も返さない関数を書き、何も言わない | GLSLの仕様では、グループの数になる | グループの数を渡す |
 | `[earlydepthstencil]` を付けたフラグメントシェーダーを、WGSLに出力する | 属性を落とし、何も言わない | WebGPUは、深度とステンシルの検査をいつもシェーダーの後に行う | 同じように書く。バッファへの書き込みや `discard` で違いが見えるときは、警告を出す |
 | `-fvk-use-dx-layout` を付け、`float3` の配列のすぐ後ろに値を置く定数バッファを、GLSLに出力する | `std140` と書くだけで、違う位置から読む | 上流自身のリフレクションと、SPIR-Vの出力 | 未対応と診断する |
+| `-fvk-use-dx-layout` を付け、定数バッファにポインターを置く | リフレクションはポインターの場所を数えず、後ろのメンバーの位置を小さく答える | 上流自身のSPIR-Vの出力は、ポインターに8バイトを使う | リフレクションにも、コードと同じ位置を返す |
 | `RWTexture2DMS` の1つのサンプルに `InterlockedAdd` を使い、HLSLに出力する | サンプルの番号を落とす | Direct3Dに、サンプルを選ぶアトミック演算はない | 拒否し、バッファを使うことを勧める |
 | 書き込めるテクスチャの `Load` で、読んだ場所にメモリーがあったかを受け取り、GLSLに出力する | いつも0を渡す | GLSLには、それを返す `sparseImageLoadARB` がある | `sparseImageLoadARB` で読む |
 | `RWTexture2DMS` の `Load` に、位置をずらす量を渡す | HLSLにもSPIR-Vにも、ずらす量をそのまま書く | DXCとSPIR-Vの検証器が拒否する | ずらす量を位置に足す |

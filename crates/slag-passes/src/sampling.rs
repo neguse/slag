@@ -32,6 +32,8 @@ fn is_far_gather(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId, lang: Lang) -> 
     };
     i.op == Op::TexGather
         && matches!(lang, Lang::Metal | Lang::Wgsl)
+        // These targets cannot tell whether texels are resident, so the whole instruction is refused later.
+        && !Sample::from_bits(i.data).status
         && args[offsets(i, args)].iter().any(|&v| !is_near(v, t))
 }
 

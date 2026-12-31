@@ -155,6 +155,16 @@ impl Lang {
     pub fn has_heaps(self) -> bool {
         self.is_d3d() || self == Lang::Spirv
     }
+    /// Whether a shader can make a resource of this type from its address or from a number that the device knows.
+    pub fn has_resource_at(self, t: Type) -> bool {
+        match t {
+            // The memory of Metal holds a number for every resource.
+            _ if matches!(self, Lang::Metal | Lang::Interp) => true,
+            Type::AccelerationStructure => self.is_khronos(),
+            Type::Texture(_) | Type::Sampler { .. } => self == Lang::Spirv,
+            _ => false,
+        }
+    }
     /// What the code for this language writes into the components that the type of a texture lacks.
     ///
     /// Slang does not say what they get, but pictures depend on it.
