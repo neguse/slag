@@ -39,11 +39,16 @@ cargo fmt --all --check
 ```
 
 `master` に入れる前には、ブランチをGitHubに送って、Linux、macOS、Windowsの検査が全部通ることを見る。
-GitHubの機械では判定しきれない2つの段は、手元のMacで動かす。
-文書とテストだけの変更には、この2つは要らない。
+通ったら、すぐに入れる。
+
+GitHubの機械では判定しきれない段 `cost` と `gpu` は、入れたあとに、手元のMacで `master` の先頭を調べる。
+次の道具を動かしておくと、`master` が進むたびに調べ、結果を1行ずつファイルに書く。
 
 ```sh
-python3 tools/check.py cost gpu
+python3 tools/follow.py results.tsv
 ```
+
+どちらかが落ちたら、前に通ったコミットより後のどれかが原因である。
+すぐに直すか、原因のコミットを取り消すコミットを `master` に足す。
 
 それぞれの段の中身は、[すべてを確かめる](docs/conformance.md#すべてを確かめる)に書いた。

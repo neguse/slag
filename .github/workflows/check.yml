@@ -155,7 +155,7 @@ jobs:
         id: base
         run: |
           base=$(git merge-base origin/master HEAD)
-          git diff --quiet "$base" HEAD -- crates Cargo.toml ':!crates/*/tests' && base=
+          git diff --quiet "$base" HEAD -- crates Cargo.toml ':!crates/*/tests/*' && base=
           echo "commit=$base" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         if: steps.base.outputs.commit != ''

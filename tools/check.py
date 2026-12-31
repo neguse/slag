@@ -3,8 +3,8 @@
 
     python3 tools/check.py [--no-fetch | --fetch-only] [--without <part>,...] [<step> ...]
 
-Every step has to pass before a change goes to `master`.
-GitHub runs all of them but `cost` for every new commit, on the machines of `.github/workflows/check.yml`.
+GitHub runs all of them but `cost` for every new commit, on the machines of `.github/workflows/check.yml`, and a change goes to `master` when they have passed there.
+What those machines cannot judge runs for `master` itself, which `tools/follow.py` does.
 Without names it takes all steps:
 
 {steps}
