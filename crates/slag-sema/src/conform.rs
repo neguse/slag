@@ -7,12 +7,18 @@ use crate::infer::Infer;
 use crate::knowledge::Promise;
 use crate::nearest::{Line, Pairs, Part};
 use crate::world::*;
-use slag_base::{List, Name, Shared, Span, Stop};
-use slag_ir::{Calc, ListId, Pass, Sym, Term, TermId};
+use slag_base::{List, Name, Set, Shared, Span, Stop};
+use slag_ir::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
 use slag_syntax::Expr;
 
 /// How many extensions may justify each other before a type counts as wrong.
 const MAX_NESTED: usize = 64;
+
+/// How often a search may run into [`MAX_NESTED`] before this limit halves.
+///
+/// An extension can ask for something about a bigger type, for which the same extension asks again, and so on without an end.
+/// Every level asks at least twice, so that with a fixed limit there would be 2 to the power of 64 questions.
+const MAX_CUTS: u32 = 16;
 
 /// How many structs may inherit from each other, as many as types may lie in each other. Who follows them stops there, and the check of the declarations reports it.
 pub(crate) const MAX_BASES: u32 = 128;
@@ -1182,7 +1188,7 @@ impl World {
             self.partial_reads += 1;
             return Ok(Shared::new(open.facets.clone()));
         }
-        if self.open_facets.len() > MAX_NESTED {
+        if self.is_cut(ty) {
             self.partial_reads += 1;
             return Ok(Shared::new(List::new()));
         }
@@ -1226,6 +1232,22 @@ impl World {
             self.drafts.facets.insert(key, list.clone());
         }
         Ok(list)
+    }
+    /// Whether the search has come so far from the type with which it began that it stops at this one.
+    fn is_cut(&mut self, ty: TermId) -> bool {
+        let first = self.open_facets.first().map(|l| l.key.1);
+        if first.is_none() {
+            self.cuts = 0;
+        }
+        let most = MAX_NESTED >> (self.cuts / MAX_CUTS).min(MAX_NESTED.ilog2());
+        let height = |t: TermId| self.terms.height(t) as usize;
+        let start = first.map_or(0, height);
+        // The proof for a type contains the one for the next bigger type, so the proofs need several times as much room as the types.
+        let room = (Terms::MAX_HEIGHT as usize).saturating_sub(start) / 4;
+        let is_cut =
+            self.open_facets.len() > most || first.is_some() && height(ty) > start + most.min(room);
+        self.cuts += is_cut as u32;
+        is_cut
     }
     fn found(&self, at: usize) -> &List<Facet> {
         &self.open_facets[at].facets
@@ -1331,20 +1353,57 @@ impl World {
             order.extend(left.iter().map(|&e| (new.len(), self.turn_of(cx, e), e)));
             order.sort();
             left.clear();
-            let mut fitting = List::new();
+            let (mut fitting, mut circular) = (List::new(), List::new());
             for (.., e) in order {
                 match self.fit_extension(cx, at, e, ty)? {
+                    Some(args) if self.uses_claims_elsewhere(at, e, args)? => {
+                        circular.push((e, args));
+                    }
                     Some(args) => fitting.push((e, args)),
                     None => left.push(e),
                 }
             }
             if fitting.is_empty() {
+                fitting = core::mem::take(&mut circular);
+            }
+            if fitting.is_empty() {
                 return Ok(());
             }
+            left.extend(circular.iter().map(|c| c.0));
             for (e, args) in fitting {
                 self.add_extension(at, e, args, ty, 0, Part::Extension)?;
             }
         }
+    }
+    /// Whether a constraint of an extension about another type only holds because of what the type itself claims.
+    ///
+    /// Upstream does not know these claims yet while it asks about the other type.
+    /// So such an extension must not come before one that upstream finds, or another method would run.
+    fn uses_claims_elsewhere(&mut self, at: usize, e: Sym, args: ListId) -> Res<bool> {
+        let ty = self.open_facets[at].key.1;
+        let g = self.generics(e)?;
+        let mut elsewhere = List::new();
+        for (k, p) in self.generics_table[g].params.iter().enumerate() {
+            if matches!(p.kind, ParamKind::Conforms { .. })
+                && self.terms.subst(p.subject, args) != ty
+            {
+                elsewhere.extend(self.terms.list(args).get(k).copied());
+            }
+        }
+        if elsewhere.is_empty() {
+            return Ok(false);
+        }
+        let own: Set<TermId> = self.found(at).iter().filter_map(|f| f.proof).collect();
+        let mut seen = Set::new();
+        while let Some(t) = elsewhere.pop() {
+            if own.contains(&t) {
+                return Ok(true);
+            }
+            if seen.insert(t) {
+                elsewhere.extend(self.terms.parts(self.terms.get(t)));
+            }
+        }
+        Ok(false)
     }
     /// The interfaces that the lines behind the first `from` have and that no line has had before.
     ///

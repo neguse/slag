@@ -1,0 +1,14 @@
+error[E30015]: the name 'IMissing' is not declared
+ --> extensions_about_bigger_types.slang:7:15
+  |
+7 | extension<T : IMissing> T : IThird where Box<T> : ISecond { int third() { return 1; } }
+  |               ^^^^^^^^
+  |
+
+error[E30015]: the name 'IMissing' is not declared
+ --> extensions_about_bigger_types.slang:8:15
+  |
+8 | extension<T : IMissing> T : IFirst { int first() { return 3; } }
+  |               ^^^^^^^^
+  |
+

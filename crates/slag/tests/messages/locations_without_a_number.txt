@@ -1,0 +1,17 @@
+error[S0703]: there is no such location
+  --> locations_without_a_number.slang:10:30
+   |
+10 | void paint(float2 at : AT, [[vk::location(-1)]] out Lit far)
+   |                              ^^^^^^^^^^^^^^^^
+   |
+help: write the number of a location, the first of which is 0
+
+error[S0703]: there is no such location
+  --> locations_without_a_number.slang:16:14
+   |
+16 | void shade([[vk::location(4294967295)]] float2 at : AT, out float4 color : SV_Target)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write the number of a location, the first of which is 0
+note: only for spirv
+

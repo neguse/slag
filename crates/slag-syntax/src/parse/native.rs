@@ -101,7 +101,7 @@ impl Parser<'_, '_> {
             let text = self.string();
             let text = self.add_from(at, text);
             self.args.push(text);
-        } else if self.kind != Kind::RParen {
+        } else if !matches!(self.kind, Kind::RParen | Kind::End) {
             self.word_argument();
         }
     }

@@ -126,6 +126,14 @@ fn something_unfinished_at_the_end_of_a_line_is_reported_there() {
 }
 
 #[test]
+fn a_modifier_can_be_unfinished_at_the_end_of_the_file() {
+    module_problems("__spirv_version(", &["E20012 1:17 ``"]);
+    module_problems("__target_intrinsic(hlsl, integral(", &["E20001 1:35 ``"]);
+    // The first error stops the parser, and the condition would go on behind it.
+    module_problems("__target_intrinsic(hlsl, \"\"(", &["E20001 1:26 `\"\"`"]);
+}
+
+#[test]
 fn forms_of_other_languages_are_explained() {
     module_problems("main() { }", &["E20001 1:1 `main` -> `void `"]);
     module_problems(

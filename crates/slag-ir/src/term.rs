@@ -600,6 +600,10 @@ impl Terms {
         self.identities.insert(n, list);
         list
     }
+    /// How many terms lie in each other in this one, which is [`Terms::MAX_HEIGHT`] at most.
+    pub fn height(&self, t: TermId) -> u8 {
+        self.info(t).height
+    }
     pub fn has_params(&self, t: TermId) -> bool {
         self.info(t).params > 0
     }

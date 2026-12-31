@@ -611,6 +611,11 @@ impl<'a, 'b> Parser<'a, 'b> {
         self.tokens[start].span().to(self.previous())
     }
 
+    /// The token at `start`. Nothing is left to read once an error has stopped the parser, and what begins there is empty.
+    fn first_at(&self, start: usize) -> Span {
+        self.tokens.get(start).map_or(self.span(), Token::span)
+    }
+
     // Nodes.
 
     /// Adds an expression for which the token `token` stands.
@@ -650,7 +655,7 @@ impl<'a, 'b> Parser<'a, 'b> {
 
     /// Adds an expression that began at the token `start`.
     fn add_from(&mut self, start: usize, e: Expr) -> ExprId {
-        let first = self.tokens[start].span();
+        let first = self.first_at(start);
         self.add_with(start, first, e)
     }
 

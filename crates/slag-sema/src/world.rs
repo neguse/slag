@@ -648,6 +648,8 @@ pub struct World {
     pub(crate) drafts: Drafts,
     /// How often something was read before it was finished.
     pub(crate) partial_reads: u32,
+    /// How often the search for the members of a type has gone as deep as it may, since the outermost one began.
+    pub(crate) cuts: u32,
     /// How many constraints of interfaces are being read.
     pub(crate) open_claims: u32,
     /// How many requirements of interfaces are being answered.
@@ -965,6 +967,7 @@ impl World {
             open_facets: List::new(),
             drafts: Drafts::default(),
             partial_reads: 0,
+            cuts: 0,
             open_claims: 0,
             open_answers: 0,
             unread_claims: List::new(),

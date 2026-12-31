@@ -137,6 +137,7 @@ impl World {
             is_left_open: _,
             has_too_many_bases: _,
             partial_reads: _,
+            cuts: _,
             open_claims: _,
             open_answers: _,
             news: _,

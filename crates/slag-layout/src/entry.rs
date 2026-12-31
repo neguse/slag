@@ -21,6 +21,9 @@ const MAX_VALUES: u32 = 1 << 16;
 /// `[[vk::index]]` says what no hardware has. Upstream writes it out, and Vulkan refuses the shader.
 const BAD_INDEX: Code = Code::own(701);
 
+/// A location behind the last one that there can be.
+const BAD_LOCATION: Code = Code::own(703);
+
 /// What is known on the way from a parameter to the values in it.
 #[derive(Clone, Copy)]
 struct State {
@@ -540,8 +543,24 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             self.b.types.diags.push(d.help(help));
         }
         match (location, index.filter(|_| is_color || location.is_none())) {
-            (Some((at, _)), index) => {
+            (Some((at, span)), index) => {
                 let mut at = Size::from(at);
+                let uses = self.b.types.out.types[v.layout].uses.iter();
+                let used = uses.filter(|u| matches!(u.class, Class::Input | Class::Output));
+                // Two values behind the last number would get the same one. A negative number lies there, too.
+                if used.into_iter().any(|u| (at + u.count).small().is_none()) {
+                    let d = Diag::new(
+                        Severity::Error,
+                        BAD_LOCATION,
+                        span,
+                        "there is no such location",
+                    );
+                    self.b
+                        .types
+                        .diags
+                        .push(d.help("write the number of a location, the first of which is 0"));
+                    return;
+                }
                 let mut second = index.map_or(0, |i| i.0);
                 let lang = self.b.types.options.platform.lang;
                 // Outside of Vulkan a semantic comes before the location.
