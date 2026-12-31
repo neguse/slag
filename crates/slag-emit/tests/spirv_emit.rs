@@ -3,9 +3,10 @@
 //! `SLAG_SPIRV_VAL` names the program `spirv-val`, which then checks every module.
 //! `SLAG_UPDATE` writes the expected texts anew.
 
+use crate::common::assert_promised;
 use slag_base::{Diags, Loc, Name, Names, Sources, Span, Text};
 use slag_emit::spirv::{Debug, Options, TextOptions, assemble, disassemble, emit};
-use slag_ir::{EntryId, Lang, Module, Op, Platform, Room, Target, parse, verify};
+use slag_ir::{EntryId, Lang, Module, Op, Platform, Room, Target, parse};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::PathBuf;
@@ -74,8 +75,6 @@ fn first_version(source: &str) -> (u8, u8) {
 fn read(source: &str) -> (Module<Target>, Names) {
     let mut names = Names::new();
     let m: Module<Target> = parse(source, &mut names).unwrap();
-    let problems = verify(&m, &names);
-    assert!(problems.is_empty(), "{problems:#?}");
     (m, names)
 }
 
@@ -93,6 +92,7 @@ fn write(
 ) -> Result<Vec<u32>, String> {
     let mut platform = Platform::new(Lang::Spirv);
     platform.version = version;
+    assert_promised(m, names, &platform);
     let entries: Vec<EntryId> = m.entries.ids().collect();
     let mut diags = Diags::new();
     match emit(

@@ -1,6 +1,6 @@
 //! What a module test cannot show: options, warnings, and names.
 
-use crate::common::{accepts, print};
+use crate::common::{accepts, assert_promised, print};
 use slag_base::{Diags, Names, Sources, Text};
 use slag_emit::text::{Options, emit};
 use slag_ir::*;
@@ -38,6 +38,7 @@ fn print_with_lines(lang: Lang) -> String {
     };
     let mut diags = Diags::new();
     let platform = Platform::new(lang);
+    assert_promised(&m, &names, &platform);
     let text = emit(
         &m,
         &platform,
@@ -90,6 +91,7 @@ fn an_entry_point_with_a_reserved_name_gets_another() {
         let entries: Vec<EntryId> = m.entries.ids().collect();
         let mut diags = Diags::new();
         let platform = Platform::new(lang);
+        assert_promised(&m, &names, &platform);
         let text = emit(
             &m,
             &platform,

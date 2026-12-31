@@ -42,13 +42,27 @@ fn messages(diags: &Diags) -> String {
     diags.iter().map(line).collect()
 }
 
+/// Checks that a module keeps what the passes promise to the emitter of a platform.
+///
+/// The compiler gives an emitter nothing else.
+/// Without this, a test of a module that is written by hand could hold on to a form that never arrives there.
+pub fn assert_promised(m: &Module<Target>, names: &Names, platform: &Platform) {
+    let problems = verify_target(m, platform, names);
+    let lang = platform.lang.name();
+    assert!(
+        problems.is_empty(),
+        "no pass gives this to the emitter for {lang}: {problems:#?}\n{}",
+        slag_ir::print(m, names)
+    );
+}
+
 /// The file for all entry points of a module that is written as it stands, or the messages.
 pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);
-    let problems = verify(&m, &names);
-    assert!(problems.is_empty(), "{problems:#?}\n{source}");
-    emit(&m, &names, &newest(lang))
+    let platform = newest(lang);
+    assert_promised(&m, &names, &platform);
+    emit(&m, &names, &platform)
 }
 
 /// The file for a program as the compiler makes it when the host has no wishes, or the messages.
