@@ -30,13 +30,14 @@ WORDS = ["float", "int", "uint", "bool"]
 SHORT = ["half", "int16_t", "uint16_t"]
 LONG = ["int64_t", "uint64_t"]
 BYTES = ["int8_t", "uint8_t"]
+POINTER = "Far*"
 SCALAR, DIRECT3D = "-fvk-use-scalar-layout", "-fvk-use-dx-layout"
 # For each target the ending of its files, the programs that tell the places, the types that it has, and the rules that it can follow.
 TARGETS = {
-    "spirv": ("spv", ["spirv-dis"], WORDS + SHORT + LONG + BYTES + ["double"], [None, SCALAR, DIRECT3D]),
-    "glsl": ("comp", ["glslangValidator", "spirv-dis"], WORDS + SHORT + LONG + BYTES + ["double"], [None, SCALAR]),
+    "spirv": ("spv", ["spirv-dis"], WORDS + SHORT + LONG + BYTES + ["double", POINTER], [None, SCALAR, DIRECT3D]),
+    "glsl": ("comp", ["glslangValidator", "spirv-dis"], WORDS + SHORT + LONG + BYTES + ["double", POINTER], [None, SCALAR]),
     "wgsl": ("wgsl", ["naga", "spirv-dis"], WORDS + ["half"], [None]),
-    "metal": ("metal", ["metal-run"], WORDS + SHORT + LONG + BYTES, [None]),
+    "metal": ("metal", ["metal-run"], WORDS + SHORT + LONG + BYTES + [POINTER], [None]),
     "hlsl": ("hlsl", ["dxc"], WORDS + SHORT + LONG + ["double"], [None]),
 }
 # These can place a member at any register, and the others only where their own rules put it.
@@ -57,7 +58,7 @@ def program(number, target):
 
     def simple():
         s, form = r.choice(kinds), r.random()
-        if form < 0.35:
+        if form < 0.35 or s == POINTER:
             return s
         if form < 0.8 or s not in ("float", "half", "double"):
             return f"{s}{r.randint(2, 4)}"
@@ -70,10 +71,13 @@ def program(number, target):
         # The GPU of a virtual Mac cannot take a program that copies many hundreds of values.
         if structs.get(ty, 1) * math.prod(sizes) > MOST_VALUES:
             sizes = []
+        # Metal does not tell how far the pointers of an array lie apart.
+        if ty == POINTER and target == "metal":
+            sizes = []
         return f"    {ty} f{i}{''.join(f'[{n}]' for n in sizes)};", structs.get(ty, 1) * math.prod(sizes)
 
     # How many numbers, vectors and matrices each struct holds.
-    structs, lines = {}, []
+    structs, lines = {}, ["struct Far { float x; };"]
     for _ in range(r.randint(1, 4)):
         whole = f"T{len(structs)}"
         fields = [field(i) for i in range(r.randint(1, 5))]
@@ -117,7 +121,8 @@ def told(reflection):
     def walk(t, at, path, places):
         if t["kind"] == "struct":
             for f in t["fields"]:
-                walk(f["type"], at + f["binding"]["offset"], f"{path}.{f['name']}", places)
+                # What the reflection gives no room has no binding.
+                walk(f["type"], at + f.get("binding", {"offset": 0})["offset"], f"{path}.{f['name']}", places)
         elif t["kind"] == "array":
             for i in range(min(2, t["elementCount"])):
                 walk(t["elementType"], at + i * t["uniformStride"], f"{path}[{i}]", places)
@@ -293,7 +298,8 @@ def judge(options, folder, target, rules, number):
         run(options.slagc, *words, "-reflection-json", reflection, "-o", code)
         ours = json.loads(reflection.read_text())
         wrong, same = compare(told(ours), read(target, code), target != "hlsl")
-        if options.slangc:
+        # Direct3D has no pointers, so upstream's reflection gives them no room by its rules, although its code does.
+        if options.slangc and not (rules == DIRECT3D and POINTER in source.read_text()):
             other = source.with_suffix(".upstream.json")
             run(options.slangc, *words, "-no-codegen", "-reflection-json", other)
             found = differences(ours["parameters"], json.loads(other.read_text())["parameters"])
