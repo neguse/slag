@@ -8,7 +8,7 @@ use crate::knowledge::Promise;
 use crate::nearest::{Line, Pairs, Part};
 use crate::world::*;
 use slag_base::{List, Name, Shared, Span, Stop};
-use slag_ir::{ListId, Pass, Sym, Term, TermId};
+use slag_ir::{Calc, ListId, Pass, Sym, Term, TermId};
 use slag_syntax::Expr;
 
 /// How many extensions may justify each other before a type counts as wrong.
@@ -599,10 +599,17 @@ impl World {
                 if let Some(v) = self.value_of(s)? {
                     return self.fill(v, f.args);
                 }
-                return Ok(self.terms.add(Term::Ref {
+                let var = self.terms.add(Term::Ref {
                     sym: s,
                     args: f.args,
-                }));
+                });
+                // Generic code names a number here, and not the variable that the program puts it into when it starts.
+                return Ok(
+                    match self.is_countable(wanted) && !self.terms.is_decided_later(s) {
+                        true => self.terms.calc(Calc::Read, wanted, &[var]),
+                        false => var,
+                    },
+                );
             }
         }
         Ok(TermId::ERROR)

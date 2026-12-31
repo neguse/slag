@@ -564,6 +564,10 @@ impl Edit<Generic, Mono> for Replace<'_> {
         }
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         self.check_choice(c, id);
+        self.chosen.clear();
+        if self.w.terms.has_reads() {
+            self.read_constants(c, id);
+        }
         if i.op == Op::Asm {
             let code = Block::read(self.w.names.get(Name(i.data))).unwrap_or_default();
             self.copy_code(c, id, i.data, |n| match code.location(n) {
@@ -798,7 +802,6 @@ impl Replace<'_> {
                 }
                 self.emit(c, id, &args, to);
             }
-            // The constant of an interface may be a variable for one type and a number for another.
             Op::StringHash => {
                 // The host looks the text up in the reflection data.
                 let args = c.vals(src.args(id), self);
@@ -809,6 +812,7 @@ impl Replace<'_> {
                 }
                 return false;
             }
+            // The constant of an interface may be a variable for one type and a number for another.
             Op::Load if src.args(id)[0].as_value().is_none() => {
                 let args = c.vals(src.args(id), self);
                 if let Type::Ptr { .. } = self.type_at(c, args[0]) {

@@ -1,0 +1,16 @@
+error[S0001]: slag does not support the length 'count', which is not known here, yet
+  --> constants_computed.slang:12:10
+   |
+12 |     rows.all[i] = 1;
+   |          ^^^
+   |
+help: write the length as a number, or as a 'static const' that is calculated from numbers
+
+error[E39999]: the value of 'count' has to be known when the program is compiled, but the shader calculates it
+  --> constants_computed.slang:13:35
+   |
+13 |     vector<float, R.count> line = 1;
+   |                                   ^
+   |
+help: use a number here, or a 'static const' that is calculated from numbers
+

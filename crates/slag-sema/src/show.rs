@@ -575,10 +575,10 @@ impl<const FULL: bool> Show<'_, FULL> {
             Calc::Target => "target",
             Calc::Stage => "stage",
             Calc::Demand => "demand",
-            Calc::Specialized => "",
+            Calc::Specialized | Calc::Read => "",
         };
         match (op, self.w.terms.list(args)) {
-            (Calc::Specialized, &[a]) => self.term(a, out),
+            (Calc::Specialized | Calc::Read, &[a]) => self.term(a, out),
             (Calc::Neg | Calc::BitNot | Calc::Not | Calc::Cast, &[a]) => {
                 out.push_str(sign);
                 self.operand(a, out);
@@ -608,7 +608,8 @@ impl<const FULL: bool> Show<'_, FULL> {
         }
     }
     fn operand(&mut self, t: TermId, out: &mut Text) {
-        if matches!(self.w.terms.get(t), Term::Calc { op, .. } if op != Calc::Specialized) {
+        if matches!(self.w.terms.get(t), Term::Calc { op, .. } if !matches!(op, Calc::Specialized | Calc::Read))
+        {
             out.push('(');
             self.term(t, out);
             out.push(')');

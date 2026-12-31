@@ -842,7 +842,6 @@ impl Replace<'_> {
     }
     /// Computes the constants of an instruction that are only constant for each type.
     pub(crate) fn choose_constants(&mut self, c: &mut Copying<'_>, id: InstId) {
-        self.chosen.clear();
         for a in List::from(c.src.args(id)) {
             let Operand::Const(t) = a.operand::<TermId>() else {
                 continue;

@@ -157,6 +157,8 @@ pub enum Calc {
     Demand,
     /// The value of the variable that is the argument. The host sets it when it makes a pipeline, so not even the finished program knows it.
     Specialized,
+    /// The same for a variable that the program computes when it starts.
+    Read,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -337,7 +339,7 @@ struct Info {
     opened: bool,
     /// There is a declaration that means something else in the finished program.
     late: bool,
-    /// There is a [`Calc::Specialized`].
+    /// There is a [`Calc::Specialized`] or a [`Calc::Read`].
     specialized: bool,
     /// There is a [`Term::Shape`].
     shape: bool,
@@ -360,6 +362,7 @@ pub struct Terms {
     /// Declarations that only the finished program gives a meaning, such as `extern` constants.
     late: Set<Sym>,
     was_too_long: bool,
+    has_reads: bool,
 }
 
 impl Default for Terms {
@@ -388,6 +391,7 @@ impl Terms {
             was_too_high: false,
             late: Set::new(),
             was_too_long: false,
+            has_reads: false,
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -437,6 +441,7 @@ impl Terms {
             was_too_high: _,
             late,
             was_too_long: _,
+            has_reads: _,
         } = self;
         terms.bytes()
             + lists.items.bytes()
@@ -458,7 +463,7 @@ impl Terms {
             specialized: matches!(
                 t,
                 Term::Calc {
-                    op: Calc::Specialized,
+                    op: Calc::Specialized | Calc::Read,
                     ..
                 }
             ),
@@ -621,9 +626,13 @@ impl Terms {
     pub fn is_late(&self, t: TermId) -> bool {
         self.info(t).late
     }
-    /// Whether the term needs a number that only the host knows.
+    /// Whether the term needs a number that only the host or the running program knows.
     pub fn is_specialized(&self, t: TermId) -> bool {
         self.info(t).specialized
+    }
+    /// Whether there is any [`Calc::Read`].
+    pub fn has_reads(&self) -> bool {
+        self.has_reads
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error
@@ -710,6 +719,7 @@ impl Terms {
             (Calc::Add | Calc::Sub | Calc::Mul | Calc::Neg, _) => return self.sum(op, ty, args),
             _ => {}
         }
+        self.has_reads |= op == Calc::Read;
         let args = self.add_list(args);
         self.add(Term::Calc { op, ty, args })
     }
@@ -855,7 +865,8 @@ fn calculate(op: Calc, of: TermId, n: &[i64]) -> Option<i64> {
         | Calc::Target
         | Calc::Stage
         | Calc::Demand
-        | Calc::Specialized => return None,
+        | Calc::Specialized
+        | Calc::Read => return None,
     })
 }
 

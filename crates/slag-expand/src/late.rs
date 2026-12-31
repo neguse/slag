@@ -1,9 +1,14 @@
 //! Numbers that follow from specialization constants. The host sets these when it makes a pipeline, so the program only has the calculation.
+//!
+//! A type can also have a variable where its interface asks for a constant. What follows from it is computed where it is used.
 
 use crate::Expansion;
-use slag_base::{Diag, List, text};
+use crate::func::{Copying, Replace};
+use slag_base::{Diag, List, Set, text};
 use slag_ir::fold::{self, split};
-use slag_ir::{Calc, Const, ConstId, Op, Scalar, Term, TermId};
+use slag_ir::{
+    Calc, Const, ConstId, Edit, Generic, InstId, Mono, Op, Operand, Scalar, Term, TermId, Val,
+};
 use slag_sema::{Res, World};
 
 /// The instruction for a calculation, or `None` for one that asks about types or about the target.
@@ -30,12 +35,13 @@ fn instruction(op: Calc) -> Option<Op> {
         Calc::Not => Op::Not,
         Calc::Select => Op::Select,
         Calc::Cast => Op::Cast,
+        Calc::Read => Op::Load,
         _ => return None,
     })
 }
 
 impl Expansion {
-    /// The constant for a calculation with specialization constants. `None` when it is too long or needs something else.
+    /// The constant for a calculation with specialization constants. `None` when it is too long or needs something else, such as a variable.
     pub(crate) fn late_constant(&mut self, w: &mut World, t: TermId) -> Res<Option<ConstId>> {
         if !w.terms.is_specialized(t) {
             return self.constant(w, t);
@@ -63,7 +69,7 @@ impl Expansion {
                 args: List::from([from]),
             })));
         }
-        let Some(mut op) = instruction(op) else {
+        let Some(mut op) = instruction(op).filter(|&op| op != Op::Load) else {
             return Ok(None);
         };
         let mut parts = List::new();
@@ -95,22 +101,89 @@ impl Expansion {
         if let Some(c) = self.late_constant(w, t)? {
             return Ok(c);
         }
-        let what = text!("the length '{}', which the host decides,", w.show(t));
-        self.unsupported(w, what, "write the length as a number or a 'static const'");
+        let what = text!("the length '{}', which is not known here,", w.show(t));
+        self.unsupported(
+            w,
+            what,
+            "write the length as a number, or as a 'static const' that is calculated from numbers",
+        );
         Ok(self.module.consts.add(Const::Scalar(Scalar::I32, 1)))
     }
-    /// Reports a number that decides about code or a type, although only the host knows it.
+    /// Reports a number that decides about code or a type, although only the host or the shader knows it.
     pub(crate) fn report_late(&mut self, w: &mut World, t: TermId) {
         let what = w.show(t);
-        let d = Diag::error(
-            39999,
-            self.at,
-            text!(
-                "the value of '{what}' has to be known when the program is compiled, but the host sets it later"
+        let (who, help) = match is_computed(w, t) {
+            true => (
+                "the shader calculates it",
+                "use a number here, or a 'static const' that is calculated from numbers",
             ),
-        );
-        w.diags.push(d.help(
-            "only the length of an array can follow from a specialization constant: use a 'static const' here",
-        ));
+            false => (
+                "the host sets it later",
+                "only the length of an array can follow from a specialization constant: use a 'static const' here",
+            ),
+        };
+        let what =
+            text!("the value of '{what}' has to be known when the program is compiled, but {who}");
+        w.diags.push(Diag::error(39999, self.at, what).help(help));
+    }
+}
+
+/// Whether a number follows from a variable that the program computes when it starts.
+fn is_computed(w: &World, t: TermId) -> bool {
+    // The same number can be in a term very often.
+    let mut seen = Set::new();
+    let mut open = List::from([t]);
+    while let Some(t) = open.pop() {
+        if let Term::Calc { op, args, .. } = w.terms.get(t)
+            && w.terms.is_specialized(t)
+            && seen.insert(t)
+        {
+            if op == Calc::Read {
+                return true;
+            }
+            open.extend(w.terms.list(args).iter().copied());
+        }
+    }
+    false
+}
+
+impl Replace<'_> {
+    /// Computes the constants of an instruction that follow from variables.
+    pub(crate) fn read_constants(&mut self, c: &mut Copying<'_>, id: InstId) {
+        for a in List::from(c.src.args(id)) {
+            if let Operand::Const(t) = a.operand::<TermId>() {
+                let t = self.fill(t);
+                self.read(c, t);
+            }
+        }
+    }
+    /// The value of a constant. One that has to be computed is in [`Replace::chosen`] afterwards.
+    fn read(&mut self, c: &mut Copying<'_>, t: TermId) -> Val {
+        if !self.w.terms.is_specialized(t) || self.chosen.contains_key(&t) {
+            return self.constant(t);
+        }
+        let late = self.x.late_constant(self.w, t);
+        if let Some(Some(k)) = self.caught(late) {
+            return Val::constant(k);
+        }
+        let (op, ty, parts) = match self.w.terms.get(t) {
+            Term::Calc { op, ty, args } => (instruction(op), ty, args),
+            Term::Composite { ty, items } => (Some(Op::Make), ty, items),
+            _ => return self.constant(t),
+        };
+        let Some(op) = op else {
+            return self.constant(t);
+        };
+        let mut args = List::new();
+        for part in List::from(self.w.terms.list(parts)) {
+            args.push(self.read(c, part));
+        }
+        let ty = Edit::<Generic, Mono>::ty(self, ty);
+        let v = match op == Op::Cast && self.val_type(c, args[0]) == ty {
+            true => args[0],
+            false => c.out.val(op, 0, &args, ty),
+        };
+        self.chosen.insert(t, v);
+        v
     }
 }
