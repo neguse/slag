@@ -342,10 +342,9 @@ pub(crate) fn legalize(
         precise::mark_outputs(&mut m, platform.lang);
     }
 
-    let skips = !platform.is_old_hlsl();
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
-        structure::structure(&mut f.body, &mut t, skips);
+        structure::structure(&mut f.body, &mut t, platform.jumps());
         tidy::tidy(&mut f.body, &mut t, true);
     }
     lists::wrap(&mut m, platform, names);

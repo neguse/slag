@@ -204,6 +204,15 @@ pub struct Platform {
     pub storage_rules: Option<Rules>,
 }
 
+/// What a structured language allows besides the jumps that all of them have.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Jumps {
+    /// A `continue` may leave a `switch`.
+    pub skips_switch: bool,
+    /// The code that repeats a loop may end the shader. In SPIR-V every way through it has to lead to the next round.
+    pub step_can_end: bool,
+}
+
 impl Platform {
     pub fn new(lang: Lang) -> Platform {
         Platform {
@@ -220,6 +229,12 @@ impl Platform {
     /// Whether the text is for the compiler of the shader models before 6.0, which knows fewer functions and takes fewer forms.
     pub fn is_old_hlsl(&self) -> bool {
         self.lang == Lang::Hlsl && !self.allows((6, 0))
+    }
+    pub fn jumps(&self) -> Jumps {
+        Jumps {
+            skips_switch: !self.is_old_hlsl(),
+            step_can_end: self.lang != Lang::Spirv,
+        }
     }
     /// What has the versions, in words.
     pub fn family(&self) -> &'static str {

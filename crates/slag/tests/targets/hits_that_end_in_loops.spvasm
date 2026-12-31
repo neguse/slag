@@ -1,0 +1,97 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 53
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint AnyHitKHR %main "main" %gl_PrimitiveID %opacity %seen
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %i "i"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %opacity "opacity"
+               OpName %Seen "Seen"
+               OpMemberName %Seen 0 "count"
+               OpName %seen "seen"
+               OpName %i_0 "i"
+               OpDecorate %gl_PrimitiveID BuiltIn PrimitiveId
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %opacity Binding 0
+               OpDecorate %opacity DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_PrimitiveID = OpVariable %_ptr_Input_uint Input
+   %uint_100 = OpConstant %uint 100
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %opacity = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_7 = OpConstant %uint 7
+       %Seen = OpTypeStruct %uint
+%_ptr_IncomingRayPayloadKHR_Seen = OpTypePointer IncomingRayPayloadKHR %Seen
+       %seen = OpVariable %_ptr_IncomingRayPayloadKHR_Seen IncomingRayPayloadKHR
+%_ptr_IncomingRayPayloadKHR_uint = OpTypePointer IncomingRayPayloadKHR %uint
+     %uint_1 = OpConstant %uint 1
+   %uint_200 = OpConstant %uint 200
+     %uint_0 = OpConstant %uint 0
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %i = OpLoad %uint %gl_PrimitiveID
+               OpBranch %9
+          %9 = OpLabel
+         %12 = OpPhi %uint %i %4 %i_0 %11
+               OpLoopMerge %10 %11 None
+               OpBranch %13
+         %13 = OpLabel
+         %16 = OpULessThan %bool %12 %uint_100
+               OpSelectionMerge %17 None
+               OpBranchConditional %16 %17 %10
+         %17 = OpLabel
+         %25 = OpAccessChain %_ptr_StorageBuffer_uint %opacity %int_0 %12
+         %26 = OpLoad %uint %25
+         %28 = OpIEqual %bool %26 %uint_7
+               OpSelectionMerge %29 None
+               OpBranchConditional %28 %29 %30
+         %30 = OpLabel
+         %35 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %seen %int_0
+         %36 = OpLoad %uint %35
+         %38 = OpIAdd %uint %36 %uint_1
+         %39 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %seen %int_0
+               OpStore %39 %38
+               OpBranch %29
+         %29 = OpLabel
+         %40 = OpAccessChain %_ptr_StorageBuffer_uint %opacity %int_0 %12
+         %41 = OpLoad %uint %40
+         %43 = OpUGreaterThan %bool %41 %uint_200
+               OpSelectionMerge %44 None
+               OpBranchConditional %43 %45 %44
+         %45 = OpLabel
+               OpTerminateRayKHR
+         %44 = OpLabel
+         %46 = OpAccessChain %_ptr_StorageBuffer_uint %opacity %int_0 %12
+         %47 = OpLoad %uint %46
+         %49 = OpIEqual %bool %47 %uint_0
+               OpSelectionMerge %50 None
+               OpBranchConditional %49 %51 %50
+         %51 = OpLabel
+               OpIgnoreIntersectionKHR
+         %50 = OpLabel
+        %i_0 = OpIAdd %uint %12 %uint_1
+               OpBranch %11
+         %11 = OpLabel
+               OpBranch %9
+         %10 = OpLabel
+               OpReturn
+               OpFunctionEnd

@@ -9,7 +9,7 @@
 use crate::op::{Level, Op, Sample};
 use core::fmt::Debug;
 use core::hash::Hash;
-use slag_base::{Id, List, Loc, Map, Name, Range, Table, id};
+use slag_base::{Id, List, Loc, Map, Name, Range, Set, Table, id};
 
 id!(ValueId, InstId, RegionId, OrderId, ArgId, CaseId);
 
@@ -213,6 +213,17 @@ impl<P: Phase> Body<P> {
             }
         }
         d
+    }
+    /// The loops that something repeats. The second region of any other one never runs.
+    pub fn repeated(&self) -> Set<InstId> {
+        let mut found = Set::new();
+        for &i in self.order.as_slice() {
+            let inst = &self.insts[i];
+            if inst.op == Op::Continue {
+                found.insert(InstId(inst.data));
+            }
+        }
+        found
     }
     /// All instructions in the order in which they are written, those of nested regions after the one that contains them.
     ///

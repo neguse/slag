@@ -51,7 +51,7 @@ pub use print::print;
 pub use rays::{HitEnd, HitStep, PayloadAccess, RayStep, RayValue};
 pub use room::Room;
 pub use setup::*;
-pub use target::{Filler, Lang, Platform};
+pub use target::{Filler, Jumps, Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};
 pub use types::*;
 pub use verify::{assert_valid, check, check_operands, verify};

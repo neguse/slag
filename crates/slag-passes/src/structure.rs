@@ -4,7 +4,7 @@
 //! - `break` to a `block` or an `if` ends a region of that very instruction,
 //! - `break` to a `loop` or `switch` leaves the innermost of these, and `continue` repeats the innermost `loop`,
 //!   from inside a `switch` too if the language allows it,
-//! - the second region of a loop only leads to the next round.
+//! - the second region of a loop only leads to the next round. In SPIR-V it does not even end the shader.
 //!
 //! A jump that goes further is handled in one of these ways, and the first that fits is taken:
 //! 1. Nothing follows the construct that the jump leaves. Then leaving the outer one and the inner one is the same.
@@ -21,9 +21,8 @@ use slag_ir::*;
 /// Each makes the nesting one deeper, and a loop that runs once does not.
 const MOVES: usize = 8;
 
-/// `skips` says whether a `continue` may leave a `switch`.
-pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, skips: bool) {
-    if unstructured_jump(body, skips).is_none() {
+pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, jumps: Jumps) {
+    if unstructured_jump(body, jumps).is_none() {
         return;
     }
     let mut d = Draft::new(body);
@@ -40,13 +39,13 @@ pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, skips
         .filter(|i| body.insts[*i].op == Op::Loop)
         .collect();
     for &l in &loops {
-        plain_step(&mut d, &mut breaks, l);
+        plain_step(&mut d, &mut breaks, l, jumps);
     }
     let mut s = Structure {
         d,
         breaks,
         moved: false,
-        skips,
+        jumps,
         facts,
     };
     s.merge_tails();
@@ -54,11 +53,16 @@ pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, skips
     *body = s.d.finish(facts);
 }
 
-/// Moves the second region of a loop to the end of the first, if it does more than lead to the next round.
-fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId>>, l: InstId) {
+/// Moves the second region of a loop to the end of the first, if it does something else than lead to the next round.
+fn plain_step<P: Phase>(
+    d: &mut Draft<P>,
+    breaks: &mut Table<InstId, List<InstId>>,
+    l: InstId,
+    jumps: Jumps,
+) {
     let (body, step) = (d.insts[l].regions[0], d.insts[l].regions[1]);
-    // Jumps out of the step, and whether it returns.
-    let mut leaves = false;
+    // Jumps out of the step, and whether it returns or ends the shader.
+    let (mut leaves, mut ends) = (false, false);
     let mut continues: List<InstId> = List::new();
     let mut open: List<(RegionId, bool)> = List::from([(step, true), (body, false)]);
     let mut inside: Set<InstId> = Set::new();
@@ -70,6 +74,7 @@ fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId
             match inst.op {
                 Op::Continue if to == l => continues.push(i),
                 Op::Return if in_step => leaves = true,
+                op if op.is_end() => ends |= in_step,
                 Op::Break | Op::Continue if in_step => targets.push(to),
                 _ => {}
             }
@@ -80,6 +85,7 @@ fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId
         }
     }
     leaves |= targets.iter().any(|t| !inside.contains(t));
+    leaves |= ends && !jumps.step_can_end && !continues.is_empty();
     if !leaves {
         return;
     }
@@ -137,8 +143,7 @@ struct Structure<'a, P: Phase, F> {
     breaks: Table<InstId, List<InstId>>,
     /// A construct inside the one that is being settled has become a loop, so jumps out of it have changed.
     moved: bool,
-    /// A `continue` may leave a `switch`.
-    skips: bool,
+    jumps: Jumps,
     facts: &'a mut F,
 }
 
@@ -340,7 +345,7 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
     fn leave(&mut self, t: InstId, jumps: &[InstId]) -> List<InstId> {
         let (further, rest): (List<InstId>, List<InstId>) = match self.op(t) {
             Op::Loop => (List::from(jumps), List::new()),
-            Op::Switch if !self.skips => (List::from(jumps), List::new()),
+            Op::Switch if !self.jumps.skips_switch => (List::from(jumps), List::new()),
             Op::Switch => {
                 let (mut a, mut b) = (List::new(), List::new());
                 for &j in jumps {

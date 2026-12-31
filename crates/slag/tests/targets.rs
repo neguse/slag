@@ -753,6 +753,11 @@ fn rays_that_a_shader_follows_itself() {
 }
 
 #[test]
+fn hits_that_end_in_loops() {
+    check("hits_that_end_in_loops", &[("main", Stage::AnyHit)]);
+}
+
+#[test]
 fn rays_of_glsl() {
     check("glsl_queries", &[("main", Stage::Compute)]);
     check("glsl_passed_queries", &[("main", Stage::Compute)]);

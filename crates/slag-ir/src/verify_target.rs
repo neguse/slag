@@ -3,7 +3,7 @@
 use crate::body::*;
 use crate::module::*;
 use crate::op::{Op, Sample};
-use crate::target::{Lang, Platform};
+use crate::target::{Jumps, Lang, Platform};
 use crate::types::*;
 use slag_base::{List, Name, Names, Set, Table, Text, text};
 
@@ -53,8 +53,8 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
 
 /// A jump whose form a structured language cannot express.
 ///
-/// `skips` says whether a `continue` may leave a `switch`, which most of them allow.
-pub fn unstructured_jump<P: Phase>(b: &Body<P>, skips: bool) -> Option<InstId> {
+/// What ends the shader is a jump, too.
+pub fn unstructured_jump<P: Phase>(b: &Body<P>, jumps: Jumps) -> Option<InstId> {
     /// What is around a region.
     #[derive(Clone, Copy, Default)]
     struct Around {
@@ -66,7 +66,10 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>, skips: bool) -> Option<InstId> {
         step: bool,
         /// It is in the second region of some loop.
         within_step: bool,
+        /// Nothing leads there, so no emitter writes it.
+        is_left_out: bool,
     }
+    let repeated = b.repeated();
     let mut open = List::from([(b.root, Around::default())]);
     while let Some((r, around)) = open.pop() {
         for &id in b.insts_of(r) {
@@ -81,8 +84,11 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>, skips: bool) -> Option<InstId> {
                     to == around.breakable && !(step && around.breakable == around.repeated)
                 }
                 Op::Continue => {
-                    let is_near = skips || around.breakable == around.repeated;
+                    let is_near = jumps.skips_switch || around.breakable == around.repeated;
                     to == around.repeated && is_near && !step
+                }
+                op if op.is_end() => {
+                    jumps.step_can_end || !around.within_step || around.is_left_out
                 }
                 Op::Return => !around.within_step,
                 Op::Fallthrough => false,
@@ -101,6 +107,7 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>, skips: bool) -> Option<InstId> {
                     inner.repeated = Some(id);
                     inner.step = k == 1;
                     inner.within_step |= k == 1;
+                    inner.is_left_out |= k == 1 && !repeated.contains(&id);
                 }
                 open.push((r, inner));
             }
@@ -467,7 +474,7 @@ impl Checker<'_> {
         });
     }
     fn body(&mut self, b: &Body<Target>) {
-        if let Some(i) = unstructured_jump(b, !self.platform.is_old_hlsl()) {
+        if let Some(i) = unstructured_jump(b, self.platform.jumps()) {
             self.check(false, || text!("the form of jump ^{} is not allowed", i.0));
         }
         let defs = b.definitions();

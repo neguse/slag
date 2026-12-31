@@ -1049,6 +1049,13 @@ pub fn string_hash(text: &str) -> u32 {
 }
 
 impl Op {
+    /// Whether nothing of the shader ever runs after it.
+    pub fn is_end(self) -> bool {
+        matches!(
+            self,
+            Op::Unreachable | Op::EndHit | Op::DispatchMesh | Op::Abort
+        )
+    }
     /// Whether the instruction ends a region. A region has exactly one such instruction, and it is the last one.
     pub fn is_terminator(self) -> bool {
         matches!(
