@@ -1987,18 +1987,13 @@ impl Lower<'_> {
         match &p.root {
             Root::Address(a) => {
                 let (a, ty, n) = self.walk(*a, p);
-                match p.parts[n..] {
-                    [] => _ = self.b.emit(Op::Store, 0, &[a, v], &[]),
-                    [(Part::Swizzle(m), _)] => {
-                        _ = self.b.emit(Op::StoreSwizzle, m.0, &[a, v], &[]);
-                    }
-                    ref rest => {
-                        let first = self.b.body().insts.len();
-                        let old = self.b.val(Op::Load, 0, &[a], ty);
-                        self.told.keep(self.b.body(), first);
-                        let new = self.replace(old, ty, rest, v);
-                        self.b.emit(Op::Store, 0, &[a, new], &[]);
-                    }
+                let (parts, v) = self.under_own_type(ty, &p.parts[n..], v);
+                if !self.store_only(a, ty, parts, v) {
+                    let first = self.b.body().insts.len();
+                    let old = self.b.val(Op::Load, 0, &[a], ty);
+                    self.told.keep(self.b.body(), first);
+                    let new = self.replace(old, ty, parts, v);
+                    self.b.emit(Op::Store, 0, &[a, new], &[]);
                 }
             }
             Root::Access { member, args } => {
@@ -2016,6 +2011,64 @@ impl Lower<'_> {
             Root::Value(_) => {}
         }
         self.copy_back(&p.back)
+    }
+    /// The steps to a place without those at the end that only give its number another type, and the value that belongs there.
+    fn under_own_type<'p>(
+        &mut self,
+        ty: TermId,
+        mut parts: &'p [(Part, TermId)],
+        mut v: Val,
+    ) -> (&'p [(Part, TermId)], Val) {
+        while let [rest @ .., (Part::Retype, _)] = parts {
+            v = self
+                .b
+                .val(Op::Cast, 0, &[v], rest.last().map_or(ty, |l| l.1));
+            parts = rest;
+        }
+        (parts, v)
+    }
+    /// Writes the parts of a value in memory that these steps name, and nothing beside them. Gives `false` if they have no addresses.
+    ///
+    /// Another thread can write the rest at the same time, and what a mesh shader gives cannot be read.
+    fn store_only(&mut self, a: Val, ty: TermId, parts: &[(Part, TermId)], v: Val) -> bool {
+        let elements: List<(u32, u32)> = match parts {
+            [] => {
+                self.b.emit(Op::Store, 0, &[a, v], &[]);
+                return true;
+            }
+            [(Part::Swizzle(m), _)] => {
+                self.b.emit(Op::StoreSwizzle, m.0, &[a, v], &[]);
+                return true;
+            }
+            [(Part::Fields(l), t)] => {
+                for (k, (i, t)) in self.picked(*l, *t).into_iter().enumerate() {
+                    let x = self.b.val(Op::Field, k as u32, &[v], t);
+                    let to = self.address_type(t);
+                    let to = self.b.val(Op::FieldPtr, i, &[a], to);
+                    self.b.emit(Op::Store, 0, &[to, x], &[]);
+                }
+                return true;
+            }
+            [(Part::Picks(p), _)] => (0..p.len()).map(|k| p.get(k)).collect(),
+            [(Part::Picks(p), _), (Part::Swizzle(m), _)] => {
+                m.iter().map(|k| p.get(k as usize)).collect()
+            }
+            _ => return false,
+        };
+        let (row, elem) = (self.row_type(ty), self.w.element(ty));
+        let (row, to) = (self.address_type(row), self.address_type(elem));
+        for (k, &(r, c)) in elements.iter().enumerate() {
+            let mut number = |n: usize| Val::constant(self.w.terms.int(n as i64));
+            let (k, r, c) = (number(k), number(r as usize), number(c as usize));
+            let x = match elements.len() {
+                1 => v,
+                _ => self.b.val(Op::Elem, 0, &[v, k], elem),
+            };
+            let row = self.b.val(Op::ElemPtr, 0, &[a, r], row);
+            let to = self.b.val(Op::ElemPtr, 0, &[row, c], to);
+            self.b.emit(Op::Store, 0, &[to, x], &[]);
+        }
+        true
     }
     /// The value `old` with one part of it replaced.
     fn replace(&mut self, old: Val, ty: TermId, parts: &[(Part, TermId)], v: Val) -> Val {

@@ -1737,6 +1737,13 @@ void give(out float r, float a) { r = a * a; }
 fn matrices_in_both_orders() {
     check("matrices_in_both_orders", &[("calculate", Stage::Compute)]);
 }
+
+/// Another thread can write the rest of a value at the same time, so nothing may write back what it has read of it.
+#[test]
+fn parts_of_shared_matrices() {
+    check("parts_of_shared_matrices", &[("main", Stage::Compute)]);
+}
+
 #[test]
 fn inputs_of_one_type() {
     check("inputs_of_one_type", &[("mixes", Stage::Vertex)]);
