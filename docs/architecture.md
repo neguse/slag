@@ -77,6 +77,17 @@ flowchart LR
 単相化は、適合の証明と型を検査器に尋ねる。
 目的IRへの変換はIRだけを見るので、テキストのIRだけで試せる。
 
+`slag` から下のクレートのうち、ソースから単相IRを作るものを前半、単相IRから出力や実行の結果を作るものを後半と呼ぶ。
+
+- 前半は `slag-syntax`、`slag-image`、`slag-sema`、`slag-lower`、`slag-expand`、`slag-library` である。
+- 後半は `slag-layout`、`slag-passes`、`slag-emit`、`slag-interp` である。
+
+後半は前半を使わない。
+通常の依存だけでなく、ビルド用とテスト用の依存でも使わない。
+後半が `slag` を使うことと、`slag-base` と `slag-ir` が前半を使うことも、前半を後半に持ち込むので禁じる。
+そうすれば、前半がなくても後半を試せる。
+テストがこの決まりを確かめる。
+
 `slag` から下のクレートは `#![no_std]` と `#![forbid(unsafe_code)]` を宣言する。
 確かめるときは、標準ライブラリのない機種(`thumbv7em-none-eabi`)向けにもビルドする。
 すると、ファイル、スレッド、時刻、環境変数、`unsafe`、機種ごとに値が違う `sin`、反復の順が実行ごとに変わる `HashMap` は、使った時点でコンパイルエラーになる。

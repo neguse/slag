@@ -56,6 +56,35 @@ fn crates_only_need_those_further_down_in_the_document() {
     }
 }
 
+/// The crates from the sources to the monomorphic IR.
+const FRONT: [&str; 6] = [
+    "slag-syntax",
+    "slag-image",
+    "slag-sema",
+    "slag-lower",
+    "slag-expand",
+    "slag-library",
+];
+
+/// The table alone would allow it, because the front is further down.
+/// A test that needs the front could no longer show that the back works on IR from anywhere.
+#[test]
+fn crates_behind_the_front_do_not_need_it() {
+    let mut apart = embedded();
+    for name in FRONT {
+        assert!(apart.remove(name), "{name} is not a part of slag");
+    }
+    // It joins the two, so whoever needs it gets the front as well.
+    assert!(apart.remove("slag"));
+    for name in &apart {
+        for part in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            for other in needed(name, part) {
+                assert!(apart.contains(&other), "{name} needs {other} in [{part}]");
+            }
+        }
+    }
+}
+
 /// All files of a folder and of those inside it whose name ends like this.
 fn files(folder: &Path, ending: &str, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
