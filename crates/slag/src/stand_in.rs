@@ -1,15 +1,69 @@
-//! How the interpreter runs a program for another target.
+//! From an expanded program to what the interpreter runs, as itself or in the place of another target.
 //!
-//! A program runs in the place of a target only if the target takes it, so its code is made first.
-//! Nothing but the passes and the emitter of a target knows what it refuses, and a second list of that would soon say something else.
+//! A run in the place of a target promises two things.
+//! The target takes the program: its code is made first, and what refuses the code refuses the run, with the same words.
+//! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies by the rules of the target, and its groups are divided as the target divides them.
+//! The functions of the library are those for the interpreter, so nothing promises that they compute the same bits.
 //!
-//! A program can ask which target it is for, and the bytes of its buffers lie by the rules of that target.
-//! So the interpreter gives the results of the target only if it does both the same way.
+//! Nothing here may decide that a target refuses something.
+//! Only the passes and the emitter of the target know that, and a second list would soon say something else.
 
-use crate::{CodeTarget, Lines, Target};
-use slag_interp::Memory;
-use slag_ir::{Lang, Need, Platform, Rules, Space};
+use crate::output::{self, Output, Reflected};
+use crate::{CodeTarget, Job, Lines, Runnable, Status, Target};
+use slag_base::{Diags, Names, Shared};
+use slag_interp::{self as interp, Memory};
+use slag_ir::{Lang, Module, Mono, Need, Platform, Room, Rules, Space};
 use slag_layout::rules::Family;
+
+/// Makes the program that the interpreter runs, and says where the host finds its parameters.
+///
+/// For a run in the place of a target, [`Target::judge`] has to have taken the program already.
+/// What is refused here is what the interpreter itself cannot run.
+pub(crate) fn ready(
+    module: &Module<Mono>,
+    run: &CodeTarget,
+    job: &Job,
+    room: &mut Room,
+    found: &mut Diags,
+) -> Output {
+    if !room.takes(module) {
+        return Output::empty(Status::Failed);
+    }
+    let mut module = module.clone();
+    let platform = run.platform_to_run();
+    let reflection = output::describe(&mut module, &platform, &job.names, found);
+    // A program that runs here has to run elsewhere too.
+    slag_passes::outside::check(&module, &job.names, room, found);
+    slag_passes::atomics::check(&module, module.funcs.ids(), &platform, found);
+    let all = module.funcs.ids();
+    slag_passes::printed::check(&module, all, Lang::Interp, &job.names, found);
+    let mut names = job.names.clone();
+    if interp::has_blocks(&module) && !found.has_errors() {
+        // The code of a target may be impossible here, but not when nobody needs its result.
+        let needed = slag_passes::drop_unused(&mut module, &names);
+        let mut own = Names::clone(&names);
+        interp::translate(&mut module, &needed, &mut own, found);
+        names = Shared::new(own);
+    }
+    if found.has_errors() {
+        return Output::empty(Status::Failed);
+    }
+    slag_passes::flush(&mut module, &job.request.denormals);
+    Output {
+        reflection: Some(Reflected {
+            reflection,
+            names: job.names.clone(),
+        }),
+        program: Some(Runnable {
+            division: interp::Division::new(&module, run.layout.platform.lang),
+            module,
+            names,
+            memory: run.memory(),
+            sources: job.sources.clone(),
+        }),
+        ..Output::empty(Status::Ok)
+    }
+}
 
 impl Target {
     /// The target that has to take the program before the interpreter runs it in the place of that target.

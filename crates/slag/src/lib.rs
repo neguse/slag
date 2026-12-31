@@ -1193,52 +1193,13 @@ impl Front {
             Target::None | Target::Preprocessed => return Output::empty(Status::Ok),
             Target::Interpreter(run) => {
                 let mut room = Room::new(self.world.meter.left());
-                if !room.takes(module) {
-                    self.world.meter.overflow();
-                    return Output::empty(Status::Failed);
-                }
-                let mut module = module.clone();
                 let mut found = Diags::new();
-                let platform = run.platform_to_run();
-                let reflection = output::describe(&mut module, &platform, &job.names, &mut found);
-                // A program that runs here has to run elsewhere too.
-                slag_passes::outside::check(&module, &job.names, &room, &mut found);
-                slag_passes::atomics::check(&module, module.funcs.ids(), &platform, &mut found);
-                slag_passes::printed::check(
-                    &module,
-                    module.funcs.ids(),
-                    Lang::Interp,
-                    &job.names,
-                    &mut found,
-                );
-                let mut names = job.names.clone();
-                if interp::has_blocks(&module) && !found.has_errors() {
-                    // The code of a target may be impossible here, but not when nobody needs its result.
-                    let needed = slag_passes::drop_unused(&mut module, &names);
-                    let mut own = Names::clone(&names);
-                    interp::translate(&mut module, &needed, &mut own, &mut found);
-                    names = Shared::new(own);
+                let out = stand_in::ready(module, run, job, &mut room, &mut found);
+                if room.is_over() {
+                    self.world.meter.overflow();
                 }
-                let is_wrong = found.has_errors();
                 job.add_for_next(found);
-                if is_wrong {
-                    return Output::empty(Status::Failed);
-                }
-                slag_passes::flush(&mut module, &job.request.denormals);
-                return Output {
-                    reflection: Some(Reflected {
-                        reflection,
-                        names: job.names.clone(),
-                    }),
-                    program: Some(Runnable {
-                        division: interp::Division::new(&module, run.layout.platform.lang),
-                        module,
-                        names,
-                        memory: run.memory(),
-                        sources: job.sources.clone(),
-                    }),
-                    ..Output::empty(Status::Ok)
-                };
+                return out;
             }
         };
         let size = module.insts();
