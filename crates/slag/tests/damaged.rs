@@ -9,7 +9,7 @@ use slag::base::{List, Severity};
 use slag::emit::dxil;
 use slag::emit::spirv::{self, TextOptions};
 use slag::ir::{Lang, Op, Platform};
-use slag::{Code, CodeTarget, Request, Status, Target, compile_mono};
+use slag::{Code, CodeTarget, Limits, Request, Status, Target, compile_mono};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -48,6 +48,11 @@ fn request(lang: Lang) -> Request {
         complete: true,
         experimental: true,
         targets: List::from([Target::Code(target)]),
+        // One changed number can ask for an array that fills the memory of the machine.
+        limits: Limits {
+            bytes_per_session: Some(64 << 20),
+            ..Limits::default()
+        },
         ..Request::default()
     }
 }

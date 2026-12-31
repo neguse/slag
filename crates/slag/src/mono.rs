@@ -8,8 +8,8 @@ use crate::message::messages;
 use crate::output::{self, Writing};
 use crate::{Answer, CodeTarget, EntryRequest, Output, Reflected, Request, Status, Target};
 use slag_base::{
-    Code, Diag, Diags, List, Loc, Meter, Name, Names, Set, Severity, Shared, SourceId, Sources,
-    Span, Text, text,
+    Code, Diag, Diags, Holder, List, Loc, Meter, Name, Names, Set, Severity, Shared, SourceId,
+    Sources, Span, Text, text,
 };
 use slag_ir::spirv::{self, Block};
 use slag_ir::{
@@ -137,10 +137,16 @@ pub fn compile_mono(path: &str, text: &str, request: &Request) -> Answer {
     let file = sources.add_file(path, Text::from(text));
     let mut meter = Meter::unlimited();
     meter.begin_request(request.limits.work_per_request);
+    meter.allow(request.limits.bytes_per_session);
     let (mut outputs, mut all) = (List::new(), Diags::new());
     let count = request.targets.iter().filter(|t| **t != Target::None);
     let count = count.count();
     if let Some((module, names, made_for)) = read(&sources, file, request, &mut all) {
+        // No session holds anything besides, because nothing of the front half is there.
+        meter.hold(&[
+            (Holder::Sources, sources.bytes() + names.bytes()),
+            (Holder::Program, module.bytes()),
+        ]);
         for target in &request.targets {
             let mut found = Diags::new();
             let output = match target {

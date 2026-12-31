@@ -322,3 +322,25 @@ void main() {{
     assert_eq!(said(&answer), said(&compile("GLSL.std.451")));
     assert_eq!(common::codes(&answer), ["S0202"]);
 }
+
+/// The limits of a request hold for a text as well.
+/// A host that takes texts from others would otherwise have none.
+#[test]
+fn a_text_cannot_take_more_memory_than_the_host_allows() {
+    let source = "RWStructuredBuffer<uint> all;
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main(uint3 id: SV_DispatchThreadID) { all[id.x] = id.y; }";
+    let mut request = Request {
+        targets: List::from([Target::Code(telling(Lang::Hlsl))]),
+        ..common::request("a.slang")
+    };
+    let first = common::session(&[("a.slang", source)]).compile(&request);
+    let text = first.outputs[0].mono.as_ref().expect("a text");
+    for (bytes, status) in [(1 << 26, Status::Ok), (1 << 8, Status::Limit)] {
+        request.limits.bytes_per_session = Some(bytes);
+        let answer = compile_mono("a.mono-ir", text, &request);
+        assert_eq!(answer.status, status, "{bytes}");
+        assert_eq!(answer.outputs[0].code.is_empty(), status != Status::Ok);
+    }
+}
