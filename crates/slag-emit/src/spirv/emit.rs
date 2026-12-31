@@ -44,6 +44,8 @@ pub struct Options<'a> {
     pub has_sources: bool,
     /// The module is going to be [separated](super::separate) from what it tells about its source.
     pub is_separate: bool,
+    /// What the code calls its entry points, if not as the source does. Diagnostics say the name in the source.
+    pub entry_name: Option<Name>,
 }
 
 /// How a global appears in the module.
@@ -532,7 +534,10 @@ impl<'a> Emitter<'a> {
         let e = &self.m.entries[id];
         let func = self.funcs[e.func].id;
         let mut words = List::from([model, func]);
-        super::asm::push_string(&mut words, self.names.get(e.name));
+        super::asm::push_string(
+            &mut words,
+            self.names.get(self.options.entry_name.unwrap_or(e.name)),
+        );
         // Up to version 1.3 the interface holds only what stages exchange, later it holds every variable.
         let all = self.w.version() >= (1, 4);
         let mut variables: List<u32> = List::new();

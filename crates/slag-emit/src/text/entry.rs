@@ -436,7 +436,9 @@ impl Emitter<'_> {
             .map(|p| self.patch_function(p, &entry.setup));
         self.begin(f);
         self.frame.setup = entry.setup;
-        let own = self.names.get(entry.name);
+        let own = self
+            .names
+            .get(self.options.entry_name.unwrap_or(entry.name));
         let name = if self.lang == Lang::Glsl {
             "main".into()
         } else if !names::is_reserved(self.lang, own) {

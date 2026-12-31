@@ -38,6 +38,8 @@ pub struct Options<'a> {
     pub lines: Option<&'a Sources>,
     /// What happens to denormal numbers of 32 bits. Numbers of other sizes are always kept.
     pub denormals: Denormal,
+    /// What the code calls its entry points, if not as the source does. Diagnostics say the name in the source.
+    pub entry_name: Option<Name>,
 }
 
 /// A finished shader.
@@ -201,7 +203,7 @@ pub fn emit(
     }
     let mut namer = Namer::default();
     for &e in entries {
-        namer.reserve(names.get(m.entries[e].name));
+        namer.reserve(names.get(options.entry_name.unwrap_or(m.entries[e].name)));
     }
     let exported = Exported::new(m, Lang::Dxil, names, &mut namer, |_| "");
     let mut roots: List<Root> = List::new();
@@ -210,7 +212,7 @@ pub fn emit(
         roots.push(Root {
             entry: Some(entry),
             func: entry.func,
-            name: names.get(entry.name),
+            name: names.get(options.entry_name.unwrap_or(entry.name)),
         });
     }
     roots.extend(exported.functions.iter().map(|(&func, name)| Root {
@@ -437,7 +439,7 @@ impl<'a> Emitter<'a> {
         let root = Root {
             entry: Some(entry),
             func: entry.func,
-            name: names.get(entry.name),
+            name: names.get(options.entry_name.unwrap_or(entry.name)),
         };
         let bounds = Bounds {
             minor: 0,

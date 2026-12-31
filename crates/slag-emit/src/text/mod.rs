@@ -62,7 +62,7 @@ pub(crate) use names::{Namer, is_usable, is_usable_for_function};
 pub(crate) use own::{Kind, Renamed};
 use references::Reference;
 use slag_base::{
-    Code, Diag, Diags, List, Map, Names, Set, Severity, Sources, Span, Table, Text, text,
+    Code, Diag, Diags, List, Map, Name, Names, Set, Severity, Sources, Span, Table, Text, text,
 };
 use slag_ir::*;
 use types::Extent;
@@ -92,6 +92,8 @@ pub struct Options<'a> {
     pub spreads_buffers: bool,
     /// The host has promised `GL_NV_shader_invocation_reorder`, which GLSL then uses for hit objects instead of the extension for all devices.
     pub has_nv_hits: bool,
+    /// What the code calls its entry points, if not as the source does. Diagnostics say the name in the source.
+    pub entry_name: Option<Name>,
 }
 
 /// Writes the entry points, with everything they need, as one source file.
@@ -372,7 +374,10 @@ impl<'a> Emitter<'a> {
         };
         for &e in entries {
             let entry = &self.m.entries[e];
-            self.namer.reserve(self.names.get(entry.name));
+            self.namer.reserve(
+                self.names
+                    .get(self.options.entry_name.unwrap_or(entry.name)),
+            );
             for f in [Some(entry.func), entry.setup.patch].into_iter().flatten() {
                 *self.stages.get_or_insert_with(f, || 0) |= 1 << entry.stage as u32;
             }

@@ -108,10 +108,17 @@ impl CodeTarget {
             capabilities: List::new(),
         }
     }
+    /// What the code tells about its source, which is nothing when the names of the source are hidden.
+    fn told(&self) -> Lines {
+        match self.hides_names {
+            true => Lines::None,
+            false => self.lines,
+        }
+    }
     /// Whether the code describes the variables of the program for a debugger.
     pub(crate) fn shows_variables(&self) -> bool {
         let lang = self.layout.platform.lang;
-        self.lines == Lines::Full && !self.hides_names && matches!(lang, Lang::Spirv | Lang::Dxil)
+        self.told() == Lines::Full && matches!(lang, Lang::Spirv | Lang::Dxil)
     }
 }
 
@@ -247,10 +254,6 @@ pub(crate) fn write(
     } = how;
     let mut module = module.clone();
     let before = diags.errors();
-    let told = match target.hides_names {
-        true => Lines::None,
-        false => target.lines,
-    };
     let platform = &target.layout.platform;
     slag_passes::blocks::replace(&mut module, platform.lang, diags);
     let wrapped = slag_passes::wrapped::wrap(&mut module, platform.lang);
@@ -275,7 +278,7 @@ pub(crate) fn write(
         slag_passes::precise::mark_all(&mut module, platform, diags);
     }
     let wishes = Wishes {
-        calls: match told {
+        calls: match target.told() {
             Lines::Full => Calls::All,
             Lines::None | Lines::Lines => Calls::Needed,
         },
@@ -292,16 +295,53 @@ pub(crate) fn write(
             reflection.record_uses(id, &module, f);
         }
     }
-    if target.hides_names {
-        slag_passes::obfuscate::hide_names(&mut module, names);
-    }
-    if let Some(name) = &target.entry_name {
-        let name = names.add(name);
-        rename(&mut module, name);
-    }
-    let all: List<EntryId> = module.entries.ids().collect();
+    let hides = target.hides_names;
+    let hidden = hides.then(|| slag_passes::obfuscate::hide_names(&mut module, names));
+    let entry_name = target.entry_name.as_ref().map(|name| names.add(name));
     // Functions for others are a program without any entry point.
-    let has_only_exports = all.is_empty() && !module.roots().is_empty();
+    let has_only_exports = module.entries.is_empty() && !module.roots().is_empty();
+    let said = diags.len();
+    let codes = codes(
+        &module,
+        how,
+        has_only_exports,
+        entry_name,
+        room,
+        names,
+        diags,
+    );
+    if let Some(hidden) = hidden {
+        let mut found = diags.split_off(said);
+        found.change(|d| hidden.show(names, d));
+        diags.append(&mut found);
+    }
+    let (code, descriptions) = codes?;
+    (diags.errors() == before).then_some(Written {
+        code,
+        is_blank: module.entries.is_empty() && !has_only_exports,
+        descriptions,
+        reflection,
+    })
+}
+
+/// The code of a program in as many parts as the host asks for, and the descriptions that were taken out of them.
+fn codes(
+    module: &Module<Fit>,
+    how: Writing,
+    has_only_exports: bool,
+    entry_name: Option<Name>,
+    room: &mut Room,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<(List<Code>, List<Code>)> {
+    let Writing {
+        request,
+        target,
+        sources,
+        shows_variables: _,
+    } = how;
+    let (told, platform) = (target.told(), &target.layout.platform);
+    let all: List<EntryId> = module.entries.ids().collect();
     let groups: List<&[EntryId]> = match target.separate && !has_only_exports {
         true => all.chunks(1).collect(),
         false => List::from([&all[..]]),
@@ -331,9 +371,10 @@ pub(crate) fn write(
                     denormals: request.denormals,
                     has_sources: target.has_sources,
                     is_separate: target.separates_debug,
+                    entry_name,
                 };
                 let mut words =
-                    spirv::emit(&module, platform, entries, &options, room, names, diags)?;
+                    spirv::emit(module, platform, entries, &options, room, names, diags)?;
                 if target.separates_debug {
                     let program = spirv::separate(&mut words);
                     descriptions.push(Code::Spirv(words));
@@ -349,8 +390,9 @@ pub(crate) fn write(
                     library,
                     lines,
                     denormals: request.denormals.f32,
+                    entry_name,
                 };
-                let p = dxil::emit(&module, platform, entries, &options, room, names, diags)?;
+                let p = dxil::emit(module, platform, entries, &options, room, names, diags)?;
                 Code::Dxil(p.container)
             }
             _ => {
@@ -361,23 +403,13 @@ pub(crate) fn write(
                     keeps_names: target.keeps_names,
                     spreads_buffers: target.spreads_buffers,
                     has_nv_hits: has("_GL_NV_shader_invocation_reorder"),
+                    entry_name,
                 };
                 Code::Text(text::emit(
-                    &module, platform, entries, &options, room, names, diags,
+                    module, platform, entries, &options, room, names, diags,
                 )?)
             }
         });
     }
-    (diags.errors() == before).then_some(Written {
-        code: out,
-        is_blank: all.is_empty() && !has_only_exports,
-        descriptions,
-        reflection,
-    })
-}
-
-fn rename(module: &mut Module<Fit>, name: Name) {
-    for id in module.entries.ids().collect::<List<_>>() {
-        module.entries[id].name = name;
-    }
+    Some((out, descriptions))
 }

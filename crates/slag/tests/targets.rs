@@ -1354,6 +1354,26 @@ fn a_block_of_push_constants_counts_only_where_it_is_read() {
     }
 }
 
+/// The host can ask for other names in the code, but a diagnostic is for whoever writes the source.
+#[test]
+fn diagnostics_say_the_names_of_the_source() {
+    let source = "[[vk::push_constant]] ConstantBuffer<float4> tint;
+[[vk::push_constant]] ConstantBuffer<float4> light;
+[shader(\"fragment\")] float4 shade() : SV_Target { return tint * light; }";
+    for lang in [Lang::Spirv, Lang::Glsl] {
+        let mut request = request_for("m.slang", &[("shade", Stage::Fragment)], &[lang]);
+        for t in &mut request.targets {
+            let Target::Code(t) = t else { unreachable!() };
+            t.entry_name = Some(text("main"));
+            t.hides_names = true;
+        }
+        let said = pages(&session(&[("m.slang", source)]).compile(&request));
+        for part in ["'shade' uses 2", "'tint' is one", "'light' is one"] {
+            assert!(said.contains(part), "{lang:?}: {said}");
+        }
+    }
+}
+
 #[test]
 fn images_have_the_format_that_their_declaration_names() {
     let source =
