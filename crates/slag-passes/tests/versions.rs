@@ -310,6 +310,8 @@ store @x, %2"
         ((6, 9), D3D, "a ray query with opacity micromaps", query(1024)),
         ((6, 5), D3D, "a ray query", query(0)),
         ((2, 4), "metal", "a ray query", query(0)),
+        ((3, 0), "metal", "a matrix in 'groupshared' memory", compute("shared @m: float2x3 in shared\nstatic @x: float2x3 in private", "%0 = load @m : float2x3\nstore @x, %0", "")),
+        ((3, 0), "metal", "a matrix in 'groupshared' memory", compute("struct Held { n: uint, m: float2x2[4] }\nshared @m: $Held in shared\nstatic @x: uint in private", "%0 = field_ptr.0 @m : ptr<shared, uint>\n%1 = load %0 : uint\nstore @x, %1", "")),
         ((6, 5), D3D, "the index of a geometry in a shader that a ray runs", "static @x: uint in private\nfn main() -> void {\n%0 = ray_get.geometry_index : uint\nstore @x, %0\nreturn\n}\nentry intersection \"main\" main\n".into()),
         ((4, 60), "glsl", "ray tracing", query(0)),
         ((6, 9), D3D, "putting threads into another order", "fn main() -> void {\nreorder_thread uint(1), uint(2)\nreturn\n}\nentry raygeneration \"main\" main\n".into()),

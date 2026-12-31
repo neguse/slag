@@ -236,6 +236,15 @@ pub fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut
             report(since, what, place_of(m, &|t| t == id));
         }
     }
+    if platform.lang == Lang::Metal {
+        // Before that, the type of a matrix has no constructor for this memory, so nothing with one can be declared there.
+        let is_matrix = |t: Type| matches!(t, Type::Matrix { .. });
+        for (_, g) in m.globals.iter().filter(|(_, g)| g.space == Space::Shared) {
+            if contains(&m.types, &m.structs, g.ty, is_matrix) {
+                report((3, 0), "a matrix in 'groupshared' memory", g.span);
+            }
+        }
+    }
     if !platform.lang.is_d3d() {
         return;
     }
