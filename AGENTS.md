@@ -38,9 +38,12 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 ```
 
-`master` に入れる前には、[すべてを確かめる](docs/conformance.md#すべてを確かめる)。
-手元で次のコマンドを動かし、ブランチをGitHubに送って、Linux、macOS、Windowsでも通ることを見る。
+`master` に入れる前には、ブランチをGitHubに送って、Linux、macOS、Windowsの検査が全部通ることを見る。
+GitHubの機械では判定しきれない2つの段は、手元のMacで動かす。
+文書とテストだけの変更には、この2つは要らない。
 
 ```sh
-python3 tools/check.py
+python3 tools/check.py cost gpu
 ```
+
+それぞれの段の中身は、[すべてを確かめる](docs/conformance.md#すべてを確かめる)に書いた。
