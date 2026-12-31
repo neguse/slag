@@ -8,7 +8,7 @@ use slag_base::{List, Name, Span, bytes_in, id};
 
 id!(NoteId);
 
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Note {
     /// The name that the host sees, where it is not the name of the item.
     /// It is empty for a member without a name, and `$base` for the part that a struct inherits.
@@ -74,7 +74,7 @@ pub struct Choice {
 }
 
 /// Where the source puts a parameter or a member.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Place {
     pub at: At,
     pub span: Span,

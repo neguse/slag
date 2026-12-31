@@ -1,5 +1,8 @@
 //! Rules about the sources of this repository that no compiler checks.
 
+#[path = "rules/places.rs"]
+mod places;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,16 +69,22 @@ const FRONT: [&str; 6] = [
     "slag-library",
 ];
 
-/// The table alone would allow it, because the front is further down.
-/// A test that needs the front could no longer show that the back works on IR from anywhere.
-#[test]
-fn crates_behind_the_front_do_not_need_it() {
+/// The crates that work on IR from anywhere, also on that of a text.
+fn apart() -> BTreeSet<String> {
     let mut apart = embedded();
     for name in FRONT {
         assert!(apart.remove(name), "{name} is not a part of slag");
     }
     // It joins the two, so whoever needs it gets the front as well.
     assert!(apart.remove("slag"));
+    apart
+}
+
+/// The table alone would allow it, because the front is further down.
+/// A test that needs the front could no longer show that the back works on IR from anywhere.
+#[test]
+fn crates_behind_the_front_do_not_need_it() {
+    let apart = apart();
     for name in &apart {
         for other in locked(name) {
             assert!(
@@ -117,6 +126,84 @@ fn uses_of<'t>(text: &'t str, name: &'t str) -> impl Iterator<Item = (&'t str, &
     around.filter(move |(before, behind)| {
         !before.ends_with(is_in_name) && !behind.starts_with(is_in_name)
     })
+}
+
+/// A text says nothing about places in the source, so what is decided by them would become something else on the way through a text.
+/// A thing whose kind is told by its place needs a name for that in the IR.
+/// Whether two messages belong to the same place is only asked in `place.rs` of `slag-base`, where what has no place is never the same as anything else.
+#[test]
+fn crates_behind_the_front_do_not_ask_for_places() {
+    let mut apart = apart();
+    assert!(apart.remove("slag-base"));
+    let (mut found, mut asked) = (Vec::new(), Vec::new());
+    for name in &apart {
+        let folder = root().join("crates").join(name).join("src");
+        files(&folder, "rs", &mut found);
+    }
+    for path in found {
+        let text = read(&path);
+        let lines: Vec<&str> = text.lines().collect();
+        for n in places::asked(&text) {
+            let line = lines[n - 1].trim();
+            asked.push(format!("{}:{n}: {line}", path.display()));
+        }
+    }
+    assert!(asked.is_empty(), "{}", asked.join("\n"));
+}
+
+/// Each of these lines decides something by a place.
+#[test]
+fn questions_about_places_are_found() {
+    let asking = [
+        "fn f(i: &Inst) { if i.loc == there {} }",
+        "fn f(i: &Inst) { let same = there != i.loc; }",
+        "fn f(f: &Func, g: &Global) { g.filter(|&f| funcs[f].span == t.globals[g].span) }",
+        "fn f(a: Loc, b: usize) { while b > 0 && a != last {} }",
+        "fn f(o: &Out) -> bool { (o.name, o.span) == (s.name, s.span) }",
+        "fn f() { let at = Span::at(i.loc, 1); if at == other {} }",
+        "struct Told { place: Span }\nfn f(t: &Told) { t.place != last }",
+        "type Known = (u32, Loc);\nfn f(a: Known, b: Known) { a == b }",
+        "fn f(at: Loc) { if at.is_unknown() {} }",
+        "fn f() { places.filter(Loc::is_unknown) }",
+        "fn f(at: Loc) { match at { Loc::NONE => 1, _ => 2 } }",
+        "fn f(at: Loc) { if let Loc::NONE = at {} }",
+        "fn f(at: Loc) { matches!(at, Loc::NONE) }",
+        "fn f(at: Loc) { at.0 > 4 }",
+        "fn f(at: Loc, b: Loc) { if at < b {} }",
+        "fn f(at: Loc, b: Loc) { at.min(b) }",
+        "fn f() { all.sort_by_key(|i| i.loc) }",
+        "fn f() { let mut seen: Set<Loc> = Set::new(); }",
+        "struct S { seen: Map<(Span, u32), u8> }",
+        "fn f() { seen.insert((i.loc, code)) }",
+        "fn f() { seen.contains(&f.span) }",
+        "fn f() { seen.entry(i.loc).or_insert(1) }",
+        "fn f() { seen.get_or_insert_with(i.loc, || 1) }",
+        "fn f() { all.dedup_by_key(|i| i.loc) }",
+        "fn f() { all.sort_unstable_by_key(|i| i.loc) }",
+        "fn f() { let Loc(n) = i.loc; }",
+        "fn f() { matches!(i.loc, Loc(0)) }",
+        "fn f() { match i.loc { Loc(0) => 1, _ => 2 } }",
+        "#[derive(Clone, PartialEq)]\nstruct Told { at: Span, what: u32 }",
+        "fn f() { let mut told: Set<Diag> = Set::new(); }",
+    ];
+    for text in asking {
+        assert_eq!(places::asked(text).len(), 1, "{text}");
+    }
+    let others = [
+        "fn f(i: &Inst) { diags.push(Diag::error(1, Span::at(i.loc, 1), \"a == b\")) }",
+        "fn f(at: usize, end: usize) { if at == end { list.insert(at, 0) } }",
+        "fn f(i: &Inst) { b.push(Inst { loc: Loc::NONE, ..i }) } // i.loc == at",
+        "fn f(a: Loc, b: Loc) { if Span::from(a).is_same(b.into()) {} }",
+        "fn f(at: Loc) { once.is_first(at, code) && code == 3 }",
+        "fn f(at: Loc, n: u32) { g(at, n == 3, 'a', '\\'') }",
+        "#[derive(Clone, Debug)]\nstruct Told { at: Span, what: u32 }",
+        "fn f(is_unknown: bool) { if is_unknown {} }",
+        "fn f(i: &Inst) { matches!(i.op, Op::Load) && names.entry(i.name).is_new() }",
+        "fn f() { all.sort_unstable_by_key(|i| i.op) }",
+    ];
+    for text in others {
+        assert_eq!(places::asked(text), [0; 0], "{text}");
+    }
 }
 
 /// The packages that one is built or tested with, as the lock file names them.

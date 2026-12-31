@@ -112,7 +112,7 @@ pub mod flags {
     pub const ZEROED: u16 = 2;
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Inst {
     pub op: Op,
     pub flags: u16,

@@ -207,7 +207,7 @@ impl GlobalKind {
     pub const UNNUMBERED: u32 = u32::MAX;
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct Global {
     pub name: Name,
     /// The type of what is stored. The constant that refers to the global is a pointer to it.
@@ -256,7 +256,7 @@ pub enum Mode {
     Ref,
 }
 
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Param {
     pub name: Name,
     /// Where the source declares it.
@@ -308,7 +308,7 @@ impl Inline {
 }
 
 /// How many threads a group has in one direction.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Count {
     Known(u32),
     /// The value of a specialization constant, so the host decides when it makes the pipeline. The place is where the source says so.
@@ -330,7 +330,7 @@ impl Count {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct EntryPoint {
     pub func: FuncId,
     pub stage: Stage,

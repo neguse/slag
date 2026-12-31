@@ -976,7 +976,7 @@ impl System {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct Field {
     pub name: Name,
     pub ty: TypeId,
@@ -1070,7 +1070,7 @@ impl Field {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct StructDef {
     pub name: Name,
     pub fields: List<Field>,

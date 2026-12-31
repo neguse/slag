@@ -417,7 +417,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             let func = self.func_names[e.func.index()].clone();
             let name = self.names.get(e.name);
             self.put(format_args!("entry {} {name:?} {func}", e.stage.name()));
-            if e.threads != [Count::default(); 3] {
+            if e.threads.iter().any(|t| t.known() != Some(0)) {
                 self.put(" threads");
                 for t in e.threads {
                     match t {

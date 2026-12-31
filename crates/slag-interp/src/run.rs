@@ -50,7 +50,7 @@ pub struct Batch<'a> {
 }
 
 /// The results of [`draw`].
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Shaded {
     /// For each of [`Program::outputs`] the numbers of all threads, in the form of the inputs.
     pub outputs: List<List<u64>>,

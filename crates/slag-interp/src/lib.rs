@@ -125,7 +125,7 @@ pub enum Event {
 }
 
 /// How often an event happened, and where first.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Count {
     pub event: Event,
     pub times: u64,
@@ -133,7 +133,7 @@ pub struct Count {
 }
 
 /// What happened during a run besides the changes to memory.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Report {
     /// The output of `printf`: group after group, and in a group thread after thread.
     pub text: Text,
@@ -161,7 +161,7 @@ impl Report {
 }
 
 /// Why a run ended early.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum Fault {
     /// The one diagnostic that says what cannot run.
     Diag(List<Diag>),

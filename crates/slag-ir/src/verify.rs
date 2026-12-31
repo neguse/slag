@@ -84,20 +84,19 @@ impl Problem {
 
 /// The place of a problem in the source of the program. What is wrong in a function of the library is wrong at its call.
 fn place_of<P: Expanded>(m: &Module<P>, p: &Problem) -> Span {
-    let mut span = p.span;
+    if let Some(known) = Span::first([p.span]) {
+        return known;
+    }
     let mut open: List<FuncId> = p.func.into_iter().collect();
     let mut seen = Set::from_iter(open.iter().copied());
-    while span.is_unknown()
-        && let Some(wanted) = open.pop()
-    {
+    while let Some(wanted) = open.pop() {
         for (id, f) in m.funcs.iter() {
             let b = &f.body;
             let mut calls = b.order.as_slice().iter().map(|&i| b.insts[i]);
             let found = calls.find(|i| i.op == Op::Call && i.data == wanted.0);
             if let Some(call) = found {
-                span = Span::at(call.loc, 1);
-                if !span.is_unknown() {
-                    break;
+                if let Some(known) = Span::first([call.loc]) {
+                    return known;
                 }
                 if seen.insert(id) {
                     open.push(id);
@@ -105,7 +104,7 @@ fn place_of<P: Expanded>(m: &Module<P>, p: &Problem) -> Span {
             }
         }
     }
-    span
+    Span::NONE
 }
 
 fn problems<P: Expanded>(m: &Module<P>, names: &Names) -> List<Problem> {

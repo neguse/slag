@@ -536,7 +536,7 @@ fn endless_loops_and_deep_calls_end_with_an_error() {
 }
 entry compute \"main\" main threads 1 1 1";
     let stopped = run_as::<Mono>(endless, [1; 3], &[], &Options::default());
-    assert_eq!(stopped.err(), Some(Fault::Stop(slag_base::Stop::Limit)));
+    assert!(matches!(stopped, Err(Fault::Stop(slag_base::Stop::Limit))));
     let deep = "fn main() -> void {
   call main()
   return

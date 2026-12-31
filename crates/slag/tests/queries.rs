@@ -64,7 +64,7 @@ fn check(source: &str, scene: Scene, expected: &str) {
         &Options::default(),
     );
     assert_eq!(report.text.as_str(), expected);
-    assert_eq!(report.events, List::new());
+    assert!(report.events.is_empty(), "{:?}", report.events);
 }
 
 #[test]
@@ -418,7 +418,7 @@ void main(uint3 id : SV_DispatchThreadID)
         };
         let report = trace(&source, Some(grid.clone()), &options);
         assert_eq!(report.text.as_str(), "1 27 36 4 54 63 7 81 ");
-        assert_eq!(report.events, List::new());
+        assert!(report.events.is_empty(), "{:?}", report.events);
     }
 }
 
