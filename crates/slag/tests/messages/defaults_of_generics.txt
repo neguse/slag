@@ -39,6 +39,13 @@ error[E38029]: the default of the generic parameter 'T' does not fulfil its cons
 10 | struct Wrong<T : IShape = Name> { }
    |                           ^^^^ 'Name' does not conform to 'IShape'
    |
+note: 'Wrong' has no arguments here, so it needs the default
+  --> defaults_of_generics.slang:17:5
+   |
+17 |     Wrong wrong;
+   |     -----
+   |
+help: write one that does, or name the argument where it is used
 
 error[E20104]: the generic parameter 'T' of an extension cannot have a default
   --> defaults_of_generics.slang:12:15
@@ -48,10 +55,25 @@ error[E20104]: the generic parameter 'T' of an extension cannot have a default
    |
 help: remove it, because what is extended always says what the generic parameters are
 
-error[E38029]: the default of the generic parameter 'T' does not fulfil its constraint
+warning[E38029]: the default of the generic parameter 'T' does not fulfil its constraint
   --> defaults_of_generics.slang:13:24
    |
 13 | void draw<T : IShape = Name>() { }
    |                        ^^^^ 'Name' does not conform to 'IShape'
    |
+help: write one that does, or remove it so that everybody names the argument
 
+error[E38029]: 'Name' does not conform to 'IShape', which the generic parameter asks for
+  --> defaults_of_generics.slang:20:5
+   |
+20 |     draw();
+   |     ^^^^
+   |
+note: candidate: func draw<T>() -> void
+  --> defaults_of_generics.slang:13:6
+   |
+13 | void draw<T : IShape = Name>() { }
+   |      ----
+   |
+
+numbers of notes: E40011

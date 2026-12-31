@@ -3,7 +3,7 @@
 use crate::check::Fx;
 use crate::infer::Infer;
 use crate::world::*;
-use slag_base::{Diag, List, Name, text};
+use slag_base::{Code, Diag, List, Name, Severity, text};
 use slag_ir::{Pass, Sym};
 use slag_syntax::{Ast, Decl, DeclId, DeclKind, Expr, ExprId, Special};
 
@@ -124,20 +124,32 @@ impl World {
             }
         }
     }
-    /// Reports defaults that break a constraint. Without that a mistake would only come up where somebody relies on them.
+    /// Warns about defaults that break a constraint. Without that a mistake would only come up where somebody relies on them.
+    ///
+    /// It is no error, because like upstream everybody who names the argument can use the declaration.
+    /// Whoever does not gets an error with the same number and place, which takes the place of the warning.
     pub(crate) fn check_defaults(&mut self, s: Sym) -> Res<()> {
+        if let Some(d) = self.unfit_default(s, Severity::Warning)? {
+            self.diags.push(
+                d.help("write one that does, or remove it so that everybody names the argument"),
+            );
+        }
+        Ok(())
+    }
+    /// What is wrong with the first default of a declaration that breaks a constraint.
+    pub(crate) fn unfit_default(&mut self, s: Sym, severity: Severity) -> Res<Option<Diag>> {
         let ast = self.ast_of(s);
         let params = ast.members(ast.decls[self.syms[s].decl].generics);
         // A declaration without parameters of its own sees those around it, which are checked where they stand.
         if params.iter().all(|&p| ast.decls[p].init.is_none()) {
-            return Ok(());
+            return Ok(None);
         }
         let Some((i, e)) = self.wrong_default(s)? else {
-            return Ok(());
+            return Ok(None);
         };
         let p = params[i];
         let Some(init) = ast.decls[p].init else {
-            return Ok(());
+            return Ok(None);
         };
         let g = self.generics(s)?;
         let name = text!("{}", self.name(ast.decls[p].name));
@@ -146,11 +158,12 @@ impl World {
         let span = fx.token_of(ast.expr_spans[init]);
         let message =
             text!("the default of the generic parameter '{name}' does not fulfil its constraint");
-        self.diags.push(Diag::error(38029, span, message).here(why));
-        Ok(())
+        Ok(Some(
+            Diag::new(severity, Code::upstream(38029), span, message).here(why),
+        ))
     }
     /// The first generic parameter whose default breaks a constraint whatever the others are, and what is wrong with it.
-    pub(crate) fn wrong_default(&mut self, s: Sym) -> Res<Option<(usize, crate::infer::Unsolved)>> {
+    fn wrong_default(&mut self, s: Sym) -> Res<Option<(usize, crate::infer::Unsolved)>> {
         let g = self.generics(s)?;
         let start = self.generics_table[g].outer as usize;
         let own = self.generics_table[g].own as usize;

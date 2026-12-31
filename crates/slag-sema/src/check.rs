@@ -9,7 +9,7 @@ use crate::modifiers::written_number;
 use crate::near::distance;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
+use slag_base::{Diag, List, Loc, Map, Name, Range, Severity, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclKind, Expr, ExprId, FloatSuffix, ModId, ModKind, Special, Via,
@@ -1312,10 +1312,6 @@ impl<'w> Fx<'w> {
             None => Ok(TermId::ERROR),
             Some(Ok(args)) => self.type_ref(c, args),
             Some(Err(e)) => {
-                // Where the declaration is, there is a message about a default that never fits.
-                if given.len() < own && self.w.wrong_default(c.sym)?.is_some() {
-                    return Ok(TermId::ERROR);
-                }
                 let missing = matches!(e, crate::infer::Unsolved::Missing { .. });
                 // What the few arguments are does not matter when there are not enough of them.
                 let params = &self.w.generics_table[g].params;
@@ -1326,6 +1322,16 @@ impl<'w> Fx<'w> {
                     return Ok(TermId::ERROR);
                 }
                 let name = text!("{}", self.w.sym_name(c.sym));
+                if written.is_none()
+                    && let Some(d) = self.w.unfit_default(c.sym, Severity::Error)?
+                {
+                    let used = text!("'{name}' has no arguments here, so it needs the default");
+                    self.report(
+                        d.note(span, used)
+                            .help("write one that does, or name the argument where it is used"),
+                    );
+                    return Ok(TermId::ERROR);
+                }
                 let d = if missing && written.is_none() {
                     Diag::error(
                         30408,

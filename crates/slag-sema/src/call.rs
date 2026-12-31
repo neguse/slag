@@ -1453,8 +1453,6 @@ impl Fx<'_> {
                 self.give_args(&mut Infer::new(self.w, g), g, &given)?;
                 return Ok(());
             }
-            // Where the declaration is, there is a message about a default that never fits.
-            Problem::Unsolved(_) if self.w.wrong_default(s)?.is_some() => return Ok(()),
             Problem::Unsolved(Unsolved::Proof(t, i)) if self.is_box_of(t, i)? => {
                 self.not_static(s, t, span);
                 return Ok(());
