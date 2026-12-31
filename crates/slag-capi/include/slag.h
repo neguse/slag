@@ -534,7 +534,7 @@ struct slag_target_desc {
 	uint32_t sampler_heap_stride;
 	/* The descriptors of images and buffers are as far apart as the larger ones of both are large. Then 'resource_heap_stride' has to be 0. */
 	slag_bool has_unified_heap_stride;
-	/* With 'SLAG_INTERPRETER', the format in whose place the program runs. A program that the format refuses is refused with the same messages. 'slag_run' takes the cases of '__target_switch' for it, compares the threads of a group in the fours that its code forms, and lays out buffers by its rules. Push constants, 'uniform' parameters of entry points, and buffers whose type names rules that the format ignores can still lie elsewhere than in its code. The functions of the library can give other values than the code of the format. Without it the cases and the rules are those of a CPU. */
+	/* With 'SLAG_INTERPRETER', the format in whose place the program runs. A program that the format refuses is refused with the same messages. 'slag_run' takes the cases of '__target_switch' for it, compares the threads of a group in the fours that its code forms, and lays out buffers by its rules. Push constants, 'uniform' parameters of entry points, and buffers whose type names rules that the format ignores can still lie elsewhere than in its code. A program for Direct3D whose code needs shader model 6.6 or later, and which only reads across a quad without saying how to divide the group, can still compare other threads than its code. The functions of the library can give other values than the code of the format. Without it the cases and the rules are those of a CPU. */
 	slag_format stands_for;
 };
 

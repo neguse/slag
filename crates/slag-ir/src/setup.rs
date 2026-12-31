@@ -218,6 +218,8 @@ pub struct Setup {
     pub lanes: Lanes,
     /// What the source says about the group. After the passes, this is what the target does with it.
     /// `None` stands for four threads in a row then, with lanes in the order of the threads.
+    /// Direct3D divides by the shape of the group from shader model 6.6 on, whatever this says.
+    /// So a program that only reads across a quad, in code of such a shader model, leaves `None` here and a run in place of Direct3D compares other threads than a device.
     pub fours: Option<Fours>,
     /// The samples that a fragment shader sees as covered are those that passed the early tests.
     pub post_depth: bool,
