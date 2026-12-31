@@ -180,9 +180,13 @@ impl Runnable {
             module,
             names,
             memory: _,
+            division,
             sources,
         } = self;
-        module.bytes() + names.bytes(Names::bytes) + sources.bytes(Sources::bytes)
+        module.bytes()
+            + names.bytes(Names::bytes)
+            + division.bytes()
+            + sources.bytes(Sources::bytes)
     }
 }
 

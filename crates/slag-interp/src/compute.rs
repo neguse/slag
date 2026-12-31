@@ -45,6 +45,10 @@ impl Strand {
         id: InstId,
     ) -> Result<(), Fault> {
         let i = &c.body.insts[id];
+        // All instructions that compare threads pass here, so none can do it in a group that has no fours.
+        if w.compares(i) {
+            w.need_fours(i)?;
+        }
         let args = c.body.args(id);
         let out = i.results.first().map_or(0, |v| self.value_slot(c, v));
         let slots = i

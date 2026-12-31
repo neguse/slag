@@ -19,6 +19,7 @@ mod access;
 mod blocks;
 mod compute;
 mod coop;
+mod division;
 mod exposed;
 mod host;
 mod layout;
@@ -41,6 +42,7 @@ mod texture;
 mod wave;
 
 pub use blocks::{has_blocks, translate};
+pub use division::Division;
 pub use host::{Buffer, Handle, Host};
 pub use layout::Memory;
 pub use program::Program;

@@ -1,5 +1,6 @@
 //! What is known about a module before it runs: sizes of types, places of values, and constants.
 
+use crate::division::Division;
 use crate::exposed::Exposed;
 use crate::layout::{Kind, Layout, Leaf, Memory, Together, elements_of};
 use crate::memory::{Pointer, Tag};
@@ -40,6 +41,7 @@ pub struct Program<'a, P: Expanded> {
     /// How types lie in the memory of the program itself.
     pub(crate) own: Layout,
     pub(crate) memory: Memory,
+    pub(crate) division: Division,
     /// How they lie where other rules hold. Pointers count these from 1, and 0 stands for the memory of the program itself.
     others: List<Layout>,
     /// The number for what is behind an address.
@@ -112,13 +114,15 @@ impl<'a, P: Expanded> Program<'a, P> {
         names: &'a Names,
         memory: Memory,
     ) -> Result<Self, Fault> {
-        Program::for_waves(module, names, memory, Options::default().wave)
+        let division = Division::new(module, Lang::Interp);
+        Program::for_waves(module, names, memory, division, Options::default().wave)
     }
     /// Prepares a module for runs in which a wave has at least so many threads. Only cooperative matrices need to know this.
     pub fn for_waves(
         module: &'a Module<P>,
         names: &'a Names,
         memory: Memory,
+        division: Division,
         wave: u32,
     ) -> Result<Self, Fault> {
         if let Some(problem) = verify(module, names).first() {
@@ -130,6 +134,7 @@ impl<'a, P: Expanded> Program<'a, P> {
             names,
             own: Layout::new(module, Rules::C, together)?,
             memory,
+            division,
             others: List::new(),
             behind: 0,
             funcs: Table::new(),

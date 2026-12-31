@@ -10,7 +10,7 @@ use crate::memory::{Pointer, Slots, Tag, slot_index};
 use crate::program::{FuncInfo, Program, undefined};
 use crate::regions::{Bytes, Regions, is_on_stack, on_stack};
 use crate::{Event, Fault, Options, Report, internal, limit};
-use slag_base::{List, Loc, Meter, Text};
+use slag_base::{Diag, List, Loc, Meter, Span, Text};
 use slag_ir::*;
 
 /// Calls inside calls. The language has no recursion, so real programs stay far below.
@@ -33,8 +33,9 @@ pub struct World<'a, P: Expanded> {
     pub groups: [u32; 3],
     /// Threads in a group in each direction. Stages without groups have one row of threads.
     pub threads: [u32; 3],
-    /// How the threads of a group form quads.
-    pub fours: Option<Fours>,
+    /// How the threads form the fours that a derivative compares, or what to say as soon as one is computed.
+    /// Without fours the threads run in the order of their numbers.
+    pub fours: Result<Fours, List<Diag>>,
     /// The lanes that the shader asks for in a wave, or zero.
     pub lanes: u32,
     /// How many threads the group has.
@@ -52,6 +53,24 @@ pub struct World<'a, P: Expanded> {
 impl<P: Expanded> World<'_, P> {
     pub fn event(&mut self, event: Event, loc: Loc) {
         self.report.add(event, loc);
+    }
+    /// Whether an instruction compares threads.
+    pub fn compares(&self, i: &Inst) -> bool {
+        let has_groups = self.systems.is_empty();
+        match has_groups {
+            true => self.program.division.compares(i),
+            false => i.has_slopes(),
+        }
+    }
+    /// Ends the run at an instruction that compares threads when there are no fours.
+    pub fn need_fours(&self, i: &Inst) -> Result<(), Fault> {
+        let Err(found) = &self.fours else {
+            return Ok(());
+        };
+        // Nobody wrote that the group is divided, so this shows what needs it.
+        let here = Span::at(i.loc, 1);
+        let place = |s: Span| if s.is_none() { here } else { s };
+        Err(Fault::Diag(found.iter().map(|d| d.moved(place)).collect()))
     }
     /// Counts memory before it is taken, because running out of it would end the host.
     pub fn reserve(&mut self, bytes: u64) -> Result<(), Fault> {

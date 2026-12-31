@@ -402,4 +402,6 @@ entry compute \"main\" main threads 4 2 2 setup({setup})"
     // Threads that follow each other are all in one row of the group.
     assert_eq!(found("fours rows"), [201.0; 16]);
     assert_eq!(found("lanes 8, fours quads"), [1001.0; 16]);
+    // A group with a second direction has quads when nothing is written.
+    assert_eq!(found("lanes 8"), [1001.0; 16]);
 }

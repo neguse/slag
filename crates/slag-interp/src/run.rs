@@ -6,7 +6,7 @@ use crate::program::Program;
 use crate::regions::Regions;
 use crate::scalar;
 use crate::wave::MAX_WAVE;
-use crate::{Event, Fault, Host, Options, Report, UNBOUND, limit};
+use crate::{Event, Fault, Host, Options, Report, UNBOUND, internal, limit};
 use slag_base::{Diag, List, Loc, Meter, Name, Set, Span, text};
 use slag_ir::*;
 
@@ -174,19 +174,11 @@ impl<P: Expanded> Program<'_, P> {
         self.interface(entry).map(|i| i.outputs)
     }
 
-    /// Whether some instruction compares neighbouring threads.
-    fn needs_squares(&self, entry: EntryId) -> bool {
+    /// Whether the entry point can come to such an instruction.
+    fn reaches(&self, entry: EntryId, is_wanted: impl Fn(&Inst) -> bool) -> bool {
         self.reachable(entry).iter().any(|&f| {
             let mut insts = self.module.funcs[f].body.insts.iter();
-            insts.any(|(_, i)| match i.op {
-                Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => true,
-                Op::TexSample => matches!(
-                    Sample::from_bits(i.data).level,
-                    Level::Implicit | Level::Bias
-                ),
-                Op::Wave => Wave::from_bits(i.data).name().starts_with("quad"),
-                _ => false,
-            })
+            insts.any(|(_, i)| is_wanted(i))
         })
     }
 
@@ -271,7 +263,8 @@ impl<'a, P: Expanded> World<'a, P> {
             group: [0; 3],
             groups: [1; 3],
             threads: [1; 3],
-            fours: None,
+            // The hosts of stages without groups give the threads in squares, one after the other.
+            fours: Ok(Fours::Rows),
             lanes: 0,
             size: 0,
             used: 0,
@@ -297,7 +290,7 @@ impl<'a, P: Expanded> World<'a, P> {
         let [x, y, _] = self.threads;
         let own = match self.fours {
             // The threads run in the order of the quads, so that those which are compared run together.
-            Some(Fours::Quads) => {
+            Ok(Fours::Quads) => {
                 let quad = index / 4;
                 let (across, down) = (x / 2, y / 2);
                 let place = [quad % across, quad / across % down];
@@ -400,7 +393,15 @@ pub fn dispatch<P: Expanded>(
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
-    w.fours = e.setup.fours;
+    let compares = program.reaches(entry, |i| program.division.compares(i));
+    // Other shaders keep the order of the numbers, which decides the lanes of the waves and who prints first.
+    w.fours = match compares || e.setup.fours.is_some() {
+        true => (program.division).fours(entry, e.setup.fours, threads, span),
+        false => {
+            let problem = internal(Span::NONE, "a derivative appears during the run");
+            Err(List::from([problem]))
+        }
+    };
     w.lanes = e.setup.lanes.choice().unwrap_or(0);
     w.groups = groups;
     w.size = size as usize;
@@ -424,7 +425,8 @@ pub fn dispatch<P: Expanded>(
         }
     }
 
-    let squares = program.needs_squares(entry);
+    let is_quad = |i: &Inst| i.op == Op::Wave && Wave::from_bits(i.data).name().starts_with("quad");
+    let squares = compares || program.reaches(entry, is_quad);
     let wave = w.wave() as usize;
     let count = match options.order.by_wave {
         // Four threads that are compared with each other have to run together.

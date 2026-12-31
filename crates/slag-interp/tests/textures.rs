@@ -29,6 +29,11 @@ fn read_as(
     } else {
         ""
     };
+    // Without a level the threads are compared, and one alone has nobody.
+    let threads = match lines.iter().any(|l| l.starts_with("tex_sample %")) {
+        true => 4,
+        false => 1,
+    };
     let width = result
         .chars()
         .last()
@@ -54,7 +59,7 @@ fn main() -> void {{
   %2 = load @s : sampler{compare}
 {body}  return
 }}
-entry compute \"main\" main threads 1 1 1"
+entry compute \"main\" main threads {threads} 1 1"
     );
     let binds = [
         ("out", room(lines.len() * width)),

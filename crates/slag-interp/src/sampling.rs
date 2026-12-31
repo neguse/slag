@@ -39,6 +39,8 @@ struct Use<'a> {
     /// What the texture holds, and what the instruction gives.
     elem: Scalar,
     to: Scalar,
+    /// Whether the level depends on what the neighbours read.
+    compares: bool,
     /// Components of the result, and of the last operand.
     count: usize,
     given: usize,
@@ -152,6 +154,7 @@ impl Strand {
             i,
             ty,
             elem,
+            compares: w.compares(i),
             to: result
                 .and_then(|r| types.get(r).scalar())
                 .unwrap_or(Scalar::U32),
@@ -223,12 +226,14 @@ impl Strand {
         let coords = u.ty.shape.coords() as usize;
         let axes = u.ty.shape.texel_coords() as usize;
         let at = ops.next();
-        let implicit = |bias| {
-            Lod::Moves(
+        let implicit = |bias| match u.compares {
+            true => Lod::Moves(
                 self.moves(at, t, 1, coords),
                 self.moves(at, t, 2, coords),
                 bias,
-            )
+            ),
+            // The bias counts from the largest level.
+            false => Lod::Given(bias),
         };
         let mut l = Lookup {
             coord: self.reals(at, t, coords),

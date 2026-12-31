@@ -349,6 +349,7 @@ pub struct Runnable {
     pub module: Module<Mono>,
     pub names: Shared<Names>,
     memory: interp::Memory,
+    division: interp::Division,
     sources: Shared<Sources>,
 }
 
@@ -360,16 +361,18 @@ impl Runnable {
             module,
             names: self.names.clone(),
             memory: self.memory,
+            division: self.division.clone(),
             sources: self.sources.clone(),
         })
     }
     /// Gets the program ready to run, any number of times.
     pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
-        interp::Program::with_memory(&self.module, &self.names, self.memory)
+        self.prepare_for(interp::Options::default().wave)
     }
     /// The same for runs in which a wave has at least so many threads, which cooperative matrices have to know.
     pub fn prepare_for(&self, wave: u32) -> Result<interp::Program<'_, Mono>, interp::Fault> {
-        interp::Program::for_waves(&self.module, &self.names, self.memory, wave)
+        let division = self.division.clone();
+        interp::Program::for_waves(&self.module, &self.names, self.memory, division, wave)
     }
     /// What a run that ended early has to say, with the lines of the source.
     pub fn explain(&self, fault: &interp::Fault) -> List<Message> {
@@ -1209,6 +1212,7 @@ impl Front {
                         names: job.names.clone(),
                     }),
                     program: Some(Runnable {
+                        division: interp::Division::new(&module, run.layout.platform.lang),
                         module,
                         names,
                         memory: run.memory(),
