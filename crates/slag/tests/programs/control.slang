@@ -8,6 +8,25 @@ int count(int n)
     return n;
 }
 bool noisy(bool b) { printf("asked "); return b; }
+// The jump keeps the declarations behind it from running, but the next `case` still knows their names.
+int declared_behind_a_jump(int v)
+{
+    int r = 0;
+    switch (v)
+    {
+    case 1:
+        return 5;
+        int one = 10, two = 20;
+        break;
+    case 2:
+        one = 3;
+        two = 4;
+        r = one * 10 + two;
+        break;
+    }
+    return r;
+}
+
 void main()
 {
     int sum = 0;
@@ -43,6 +62,7 @@ outer:
         }
     printf("\n");
     printf("%d %d\n", count(1), count(3));
+    printf("%d %d %d\n", declared_behind_a_jump(1), declared_behind_a_jump(2), declared_behind_a_jump(3));
     printf("%d\n", int(noisy(false) && noisy(true)));
     printf("%d\n", int(noisy(true) || noisy(true)));
     int picked = n > 0 ? 1 : 2;

@@ -1460,7 +1460,10 @@ impl Lower<'_> {
         };
         Ok(match node.kind {
             NodeKind::Local(l) => {
-                if !self.regions.contains(&self.declared_in[l]) {
+                // A declaration behind a jump is never reached, and another `case` can still use its variable.
+                let is_there =
+                    self.locals[l].is_some() && self.regions.contains(&self.declared_in[l]);
+                if !is_there {
                     self.escaping.insert(l);
                 }
                 at(slot(self.locals[l]))
