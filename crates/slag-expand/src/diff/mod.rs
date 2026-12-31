@@ -27,7 +27,7 @@ pub use loss::check_derivatives;
 use slag_base::{Diag, Holder, List, Loc, Map, Set, Shared, Span, list, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
-use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World, flag};
+use slag_sema::{Custom, Derived, GenericsId, Level, Res, Role, View, World, flag};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
@@ -324,6 +324,30 @@ impl<'a> Env<'a> {
     pub fn primal(&mut self, func: TermId) -> Res<TermId> {
         Ok(self.w.custom(Custom::Primal, func)?.unwrap_or(func))
     }
+    /// The function that the program gives for a derivative, if that one has derivatives of its own.
+    ///
+    /// The program can give those, too, and then nobody may make others from the body.
+    fn given_for(&mut self, func: TermId) -> Res<Option<TermId>> {
+        let Term::Ref { sym, args } = self.w.terms.get(func) else {
+            return Ok(None);
+        };
+        let Some((how, f)) = self.w.original(sym, args)? else {
+            return Ok(None);
+        };
+        let kind = match how {
+            Derived::Forward => Custom::Forward,
+            Derived::Backward => Custom::Backward,
+            _ => return Ok(None),
+        };
+        let Some(by) = self.w.custom(kind, f)? else {
+            return Ok(None);
+        };
+        let Term::Ref { sym, .. } = self.w.terms.get(by) else {
+            return Ok(None);
+        };
+        let has_own = !self.w.is_made(sym) && self.w.level(sym)? != Level::None;
+        Ok((has_own && !given::is_wrapped(self, how, f, by)?).then_some(by))
+    }
     /// The body from which the derivatives of a function are made.
     fn source(&mut self, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
         let Some(f) = self.closed(func)? else {
@@ -333,7 +357,9 @@ impl<'a> Env<'a> {
         for id in f.body.walk() {
             let i = f.body.insts[id];
             if i.op == Op::Call {
-                let new = self.primal(TermId(i.data))?;
+                let new = TermId(i.data);
+                let new = self.given_for(new)?.unwrap_or(new);
+                let new = self.primal(new)?;
                 if new.0 != i.data {
                     changes.push((id, new));
                 }
@@ -375,6 +401,11 @@ impl<'a> Env<'a> {
             && both.all(|(p, q)| p.pass == q.pass && is_same(p.ty, q.ty)))
     }
     fn made(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let func = match self.given_for(func)? {
+            // The caller passes what belongs to `func`.
+            Some(by) if self.has_same_types(how, func, by)? => by,
+            _ => func,
+        };
         let func = self.primal(func)?;
         let custom = match how {
             Derived::Forward => self.w.custom(Custom::Forward, func)?,

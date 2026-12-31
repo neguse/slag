@@ -291,8 +291,15 @@ impl World {
     /// Which derivatives a function has for its callers.
     pub fn level(&mut self, f: Sym) -> Res<Level> {
         match self.made.get(&f) {
-            // A derivative can be differentiated as often as the function that it was made from.
-            Some(&Made::Derived(Derived::Forward, f)) => return self.level(f),
+            // A derivative can be differentiated as often as the function that it was made from, or as the one that the program gives for it.
+            Some(&Made::Derived(Derived::Forward, f)) => {
+                let given = self.any_custom(Custom::Forward, f)?;
+                let given = match given.filter(|&by| !self.is_made(by)) {
+                    Some(by) => self.level(by)?,
+                    None => Level::None,
+                };
+                return Ok(given.max(self.level(f)?));
+            }
             Some(Made::Derived(..) | Made::Given(..)) => return Ok(Level::Forward),
             Some(&Made::Through(req)) => return self.level(req),
             Some(_) => return Ok(Level::Both),

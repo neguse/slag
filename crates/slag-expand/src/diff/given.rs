@@ -24,6 +24,13 @@ pub(crate) fn passes(env: &mut Env<'_>, how: Derived, func: TermId, by: TermId) 
     }
     Ok(out)
 }
+/// Whether the calls of a derivative differ from those of the function that the program gives for it.
+pub(crate) fn is_wrapped(env: &mut Env<'_>, how: Derived, func: TermId, by: TermId) -> Res<bool> {
+    let by_address = passes(env, how, func, by)?.first() == Some(&Pass::ConstRef);
+    // An extension for the way back can return something.
+    let result = env.w.derived_at(how, func)?.result;
+    Ok(by_address || result == TermId::VOID && env.shape(by)?.result.ty != TermId::VOID)
+}
 /// The derivative of `func` that the program gives, for callers that pass the value of `this` and get what every derivative returns.
 pub(crate) fn whole(
     env: &mut Env<'_>,
