@@ -138,6 +138,7 @@ impl World {
             is_left_open: _,
             has_too_many_bases: _,
             partial_reads: _,
+            has_grown: _,
             cuts: _,
             again: _,
             lost: _,

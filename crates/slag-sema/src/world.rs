@@ -422,6 +422,10 @@ pub(crate) struct OpenFacets {
     pub sees_all: bool,
     /// Whether an extension was left out that makes the type conform to something.
     pub lacks_claims: bool,
+    /// Whether nothing else was unfinished when the search began.
+    pub is_first: bool,
+    /// Whether the search begins again, so that nothing in it has to be complete.
+    pub begins_again: bool,
 }
 
 impl OpenFacets {
@@ -437,6 +441,8 @@ impl OpenFacets {
             reads: 0,
             sees_all: false,
             lacks_claims: false,
+            is_first: false,
+            begins_again: false,
         }
     }
     pub(crate) fn bytes(&self) -> usize {
@@ -451,6 +457,8 @@ impl OpenFacets {
             reads: _,
             sees_all: _,
             lacks_claims: _,
+            is_first: _,
+            begins_again: _,
         } = self;
         let in_lines = bytes_in(lines.iter().map(|l| &l.claims));
         let found_by = claims.bytes() + extensions.bytes();
@@ -648,6 +656,8 @@ pub struct World {
     pub(crate) drafts: Drafts,
     /// How often something was read before it was finished.
     pub(crate) partial_reads: u32,
+    /// Whether the search for the members of a type has asked about a type that is made of that one.
+    pub(crate) has_grown: bool,
     /// How often the search for the members of a type has gone as deep as it may, since the outermost one began.
     pub(crate) cuts: u32,
     /// How much of this search was done again because something was unfinished.
@@ -977,6 +987,7 @@ impl World {
             open_facets: List::new(),
             drafts: Drafts::default(),
             partial_reads: 0,
+            has_grown: false,
             cuts: 0,
             again: 0,
             lost: 0,

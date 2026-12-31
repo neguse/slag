@@ -1,0 +1,26 @@
+error[E38029]: 'Box<Box<U>.Part>' does not conform to 'INext', as 'IPart' asks for
+ --> parts_made_of_themselves.slang:6:23
+  |
+6 | extension<U> Box<U> : IPart { typealias Part = Box<Box<U>.Part>; }
+  |                       ^^^^^
+  |
+note: it is asked for here
+ --> parts_made_of_themselves.slang:4:41
+  |
+4 | interface IPart { associatedtype Part : INext; }
+  |                                         -----
+  |
+
+error[E38029]: 'T' does not conform to 'INext', as 'IPart' asks for
+ --> parts_made_of_themselves.slang:9:26
+  |
+9 | extension<T : IBase> T : IPart where Box<Box<T>> : IBase { typealias Part = T; }
+  |                          ^^^^^
+  |
+note: it is asked for here
+ --> parts_made_of_themselves.slang:4:41
+  |
+4 | interface IPart { associatedtype Part : INext; }
+  |                                         -----
+  |
+

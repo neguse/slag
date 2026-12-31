@@ -1236,6 +1236,17 @@ impl World {
             self.partial_reads += 1;
             return Ok(Shared::new(open.facets.clone()));
         }
+        let is_first = self.is_at_rest();
+        if is_first && self.has_grown {
+            // In the middle of a search nothing is kept that lacks what is still being looked for.
+            // What is in the type would be looked for again and again, and how much is found would depend on how far the search has come.
+            for part in self.unknown_inside(cx, ty) {
+                // Only a type that has no other name is certain to be smaller. `T.Part == Box<T.Part>` would lead from one to the other without an end.
+                if self.canon(place(self, part), part)? == part {
+                    self.facets(cx, part)?;
+                }
+            }
+        }
         if self.is_cut(ty) || self.is_lost(FACETS) {
             self.partial_reads += 1;
             return Ok(Shared::new(List::new()));
@@ -1244,9 +1255,17 @@ impl World {
         self.meter.work(8);
         let at = self.open_facets.len();
         let (reads, before) = (self.partial_reads, self.drafts.reads);
-        self.open_facets.push(OpenFacets::new(key));
+        self.open_facets.push(OpenFacets {
+            is_first,
+            ..OpenFacets::new(key)
+        });
         let mut r = self.find_facets(cx, ty, at);
         self.open_facets.truncate(at + 1);
+        if r.is_ok() && self.open_facets[at].begins_again {
+            self.open_facets.pop();
+            (self.partial_reads, self.drafts.reads) = (reads, before);
+            return self.facets(cx, ty);
+        }
         if r.is_ok() && self.open_facets[at].lacks_claims {
             r = self.settle_claims(cx, ty, at);
         }
@@ -1281,19 +1300,82 @@ impl World {
         }
         Ok(list)
     }
+    /// Whether a type has another one in it.
+    fn is_made_of(&self, ty: TermId, part: TermId) -> bool {
+        let (mut open, mut seen) = (List::from([ty]), Set::new());
+        while let Some(t) = open.pop() {
+            for x in self.terms.parts(self.terms.get(t)) {
+                if x == part {
+                    return true;
+                }
+                if self.terms.height(x) > self.terms.height(part) && seen.insert(x) {
+                    open.push(x);
+                }
+            }
+        }
+        false
+    }
+    /// The types in a type for which there is no answer yet, the innermost first.
+    fn unknown_inside(&self, cx: GenericsId, ty: TermId) -> List<TermId> {
+        let (mut inside, mut seen) = (List::new(), Set::new());
+        let (mut next, mut at) = (Some(ty), 0);
+        while let Some(t) = next {
+            for x in self.terms.parts(self.terms.get(t)) {
+                let cx = match self.terms.has_params(x) {
+                    true => cx,
+                    false => self.root_of(cx),
+                };
+                let is_type = self.terms.type_of_value(x).is_none() && !self.is_proof(x);
+                if is_type && self.facets.get(&(cx, x)).is_none() && seen.insert(x) {
+                    inside.push(x);
+                }
+            }
+            next = inside.get(at).copied();
+            at += 1;
+        }
+        inside.retain(|&x| {
+            let term = self.terms.get(x);
+            matches!(
+                term,
+                Term::Ref { .. } | Term::Proj { .. } | Term::Param(_) | Term::Scalar(_)
+            )
+        });
+        inside.reverse();
+        inside
+    }
     /// Whether the search has come so far from the type with which it began that it stops at this one.
     fn is_cut(&mut self, ty: TermId) -> bool {
-        let first = self.open_facets.first().map(|l| l.key.1);
-        if first.is_none() {
+        if !self.has_grown
+            && let Some(asking) = self.open_facets.last().map(|l| l.key.1)
+            && self.is_made_of(ty, asking)
+        {
+            self.has_grown = true;
+            let first = &mut self.open_facets[0];
+            first.begins_again = first.is_first;
+        }
+        if self.open_facets.first().is_some_and(|l| l.begins_again) {
+            return true;
+        }
+        let height = |t: TermId| self.terms.height(t) as usize;
+        let mut open = self.open_facets.iter().map(|l| height(l.key.1));
+        let Some(start) = open.next() else {
             self.cuts = 0;
+            return false;
+        };
+        // What is in a type is never too far away. There is an end to that, and an answer can depend on it that must not change with what was asked before.
+        let (mut least, mut steps) = (start, 0);
+        for next in open.chain([height(ty)]) {
+            (least, steps) = match next < least {
+                true => (next, 0),
+                false => (least, steps + 1),
+            };
         }
         let most = MAX_NESTED >> (self.cuts / MAX_CUTS).min(MAX_NESTED.ilog2());
-        let height = |t: TermId| self.terms.height(t) as usize;
-        let start = first.map_or(0, height);
         // The proof for a type contains the one for the next bigger type, so the proofs need several times as much room as the types.
         let room = (Terms::MAX_HEIGHT as usize).saturating_sub(start) / 4;
-        let is_cut =
-            self.open_facets.len() > most || first.is_some() && height(ty) > start + most.min(room);
+        let is_cut = steps > most
+            || height(ty) > least + most.min(room)
+            || self.open_facets.len() > MAX_NESTED;
         self.cuts += is_cut as u32;
         is_cut
     }
