@@ -601,6 +601,37 @@ fn annotations(source: &str, prefix: &str) -> String {
     found.iter().map(show).collect()
 }
 
+/// Does something with every item in several threads, and gives the results in the order of the items.
+pub fn in_parallel<T: Sync, R: Send>(
+    jobs: usize,
+    items: &[T],
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let finished = Mutex::new(BTreeMap::new());
+    thread::scope(|scope| {
+        for _ in 0..jobs.max(1) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        break;
+                    };
+                    let result = work(item);
+                    finished
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .insert(index, result);
+                }
+            });
+        }
+    });
+    let finished = finished
+        .into_inner()
+        .unwrap_or_else(|error| error.into_inner());
+    finished.into_values().collect()
+}
+
 /// Judges `tests` with several threads and calls `report` in the order of `tests`.
 ///
 /// Lines of one file run one after another, because they may write the same files.
@@ -611,32 +642,9 @@ pub fn run_all(
     mut report: impl FnMut(&Test, Vec<Outcome>),
 ) {
     let groups: Vec<&[&Test]> = tests.chunk_by(|a, b| a.path == b.path).collect();
-    let next = AtomicUsize::new(0);
-    let finished = Mutex::new(BTreeMap::new());
-    thread::scope(|scope| {
-        for _ in 0..jobs.max(1) {
-            scope.spawn(|| {
-                while let Some(group) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let index = group.as_ptr() as usize;
-                    let outcomes = judge_group(lab, group);
-                    finished
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .insert(index, outcomes);
-                }
-            });
-        }
-    });
-    let mut finished = finished
-        .into_inner()
-        .unwrap_or_else(|error| error.into_inner());
-    for group in groups {
-        let outcomes = finished
-            .remove(&(group.as_ptr() as usize))
-            .unwrap_or_default();
-        for (test, outcomes) in group.iter().zip(outcomes) {
-            report(test, outcomes);
-        }
+    let all = in_parallel(jobs, &groups, |group| judge_group(lab, group));
+    for (test, outcomes) in tests.iter().zip(all.into_iter().flatten()) {
+        report(test, outcomes);
     }
 }
 

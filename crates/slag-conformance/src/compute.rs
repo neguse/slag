@@ -4,7 +4,7 @@
 //! `slagc` runs the shader itself from a job file.
 //! The module `gpu` runs the MSL and the SPIR-V of either of them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 
@@ -102,7 +102,10 @@ impl Lab {
         };
         let mut outcome = match self.subject.side {
             Side::Upstream => self.run_kernel(test, source, options, &inputs),
-            Side::Slag => self.interpret_kernel(test, source, options, &inputs),
+            Side::Slag => {
+                let target = run_as(&test.directive.compute_targets());
+                self.interpret_kernel(test, source, options, &inputs, target)
+            }
         }
         .or_else(|obstacle| match obstacle {
             Obstacle::Input(error) => Ok(undecided(method, "cpu-input", error)),
@@ -279,22 +282,15 @@ impl Lab {
             .collect())
     }
 
-    /// Runs a shader in the interpreter of `slagc`, which stands for the first target of the test that it can stand for.
-    fn interpret_kernel(
+    /// Runs a shader in the interpreter of `slagc`, which stands for a target.
+    pub fn interpret_kernel(
         &self,
         test: &Test,
         source: &str,
         options: &Options,
         inputs: &Inputs,
+        target: &str,
     ) -> Result<Outcome, Obstacle> {
-        let targets = test.directive.compute_targets();
-        let is_near = |name: &&str| !matches!(*name, "cuda" | "llvm");
-        let target = ["cpu", "vk"]
-            .into_iter()
-            .find(|name| targets.contains(name));
-        let target = target
-            .or_else(|| targets.iter().copied().find(is_near))
-            .unwrap_or("cpu");
         let file = self.scratch_file(&format!("{}-{}.job", test.path, test.directive.index));
         fs::write(&file, job::print(options, inputs)?)?;
         let mut args = kernel_args(test, options, target, &[]);
@@ -379,6 +375,17 @@ impl Lab {
             ..self.decide(results.method, &run, judgement)
         })
     }
+}
+
+/// The target of a test for which the interpreter stands, which is the first one that it can stand for.
+fn run_as(targets: &BTreeSet<&'static str>) -> &'static str {
+    let is_near = |name: &&str| !matches!(*name, "cuda" | "llvm");
+    let target = ["cpu", "vk"]
+        .into_iter()
+        .find(|name| targets.contains(name));
+    target
+        .or_else(|| targets.iter().copied().find(is_near))
+        .unwrap_or("cpu")
 }
 
 /// Builds the part of the command line that both subjects share.

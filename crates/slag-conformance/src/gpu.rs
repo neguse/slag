@@ -2,6 +2,7 @@
 //!
 //! `tools/metal-run.m` does the part that needs Metal, `tools/vulkan-run.c` the part that needs Vulkan, and `tools/d3d12-run.c` the part that needs Direct3D 12.
 //! All of them describe the plan that this module writes for them.
+//! `target-run`, an example of the crate `slag-passes`, takes the same plans without a GPU, for the module `passes`.
 
 use std::fmt::Write;
 use std::fs;
@@ -65,6 +66,9 @@ pub struct Runner {
     args: Vec<String>,
     /// Whether the plans run on the GPU of a virtual Mac, which gets some programs wrong that every real one gets right.
     is_virtual: bool,
+    /// The program takes what the front half of the compiler gives to the passes, instead of code.
+    /// Then these are the names of the target, as [`target`] gives them.
+    passes_for: Option<(&'static str, &'static str)>,
 }
 
 impl Runner {
@@ -90,7 +94,24 @@ impl Runner {
             program,
             args,
             is_virtual: name.contains("Apple Paravirtual device"),
+            passes_for: None,
         })
+    }
+
+    /// For the program that runs what the passes for a target leave. It needs no device, and binds as `machine` does.
+    pub fn of_passes(
+        program: PathBuf,
+        machine: Machine,
+        names: (&'static str, &'static str),
+    ) -> Runner {
+        Runner {
+            method: "passes",
+            machine,
+            program,
+            args: Vec::new(),
+            is_virtual: false,
+            passes_for: Some(names),
+        }
     }
 }
 
@@ -199,7 +220,7 @@ impl Lab {
         Ok(outcome)
     }
 
-    fn run_stages(
+    pub fn run_stages(
         &self,
         runner: &Runner,
         test: &Test,
@@ -213,7 +234,7 @@ impl Lab {
             return Err(Obstacle::Input(error.into()));
         }
         let (machine, method) = (runner.machine, runner.method);
-        let (define, format) = target(machine);
+        let (define, format) = runner.passes_for.unwrap_or(target(machine));
         let ending = match machine {
             Machine::Metal => ".metal",
             Machine::Direct3d => ".dxil",
@@ -235,19 +256,30 @@ impl Lab {
             known = self.known_types(machine, test, &args, &inputs, &mut commands)?;
             args.extend(conformance_args(&known.conformances));
             stamp = digest(args.join("\n").as_bytes()) as u32;
-            let (code, layout) = (file(stamp, ending), file(stamp, &format!("{ending}.json")));
+            let (mut code, layout) = (file(stamp, ending), file(stamp, &format!("{ending}.json")));
             args.extend(["-o", &code, "-reflection-json", &layout].map(str::to_string));
+            if runner.passes_for.is_some() {
+                code = file(stamp, ".mono-ir");
+                args.extend(["-mono-ir", &code].map(str::to_string));
+            }
             let run = self.subject.slangc(args)?;
             commands.push(run.command.clone());
             if run.output.exit != Exit::Code(0) {
                 let error = judge::harness_text(&run.output);
+                if runner.passes_for.is_some() && refuses(run.output.exit) {
+                    // Without code there is nothing to compare, and other methods judge whether that is right.
+                    return Ok(Outcome {
+                        commands,
+                        ..undecided(method, REFUSED, error)
+                    });
+                }
                 return Ok(Outcome {
                     commands,
                     ..self.decide(method, &run, Err(error))
                 });
             }
             reflection = read_json(&layout)?;
-            let name = if machine == Machine::Metal {
+            let name = if machine == Machine::Metal && runner.passes_for.is_none() {
                 let text = fs::read_to_string(&code)?;
                 function_name(&text, stage, entry)
                     .ok_or(format!("{code} has no function for `{entry}`"))?
@@ -273,6 +305,7 @@ impl Lab {
             pipeline: options.pipeline,
             functions: &functions,
             groups: options.dispatch,
+            shows_text: runner.passes_for.is_some(),
         };
         let text = print(&head, &memory).map_err(Obstacle::Input)?;
         let plan = file(stamp, &format!("{ending}.plan"));
@@ -305,17 +338,29 @@ impl Lab {
             }
         }
         let compiled = last.ok_or("a pipeline without a stage".to_string())?.output;
+        let shown = output.stdout_text();
+        let (stdout, shown) = match head.shows_text {
+            true => read_text(&shown)?,
+            false => (Vec::new(), &*shown),
+        };
         let results = Results {
             method,
-            buffers: read_buffers(&output.stdout_text(), &memory)?,
-            console: process::Output {
-                stdout: Vec::new(),
-                ..compiled
-            },
+            buffers: read_buffers(shown, &memory)?,
+            console: process::Output { stdout, ..compiled },
             commands,
         };
         Ok(self.judge_results(test, source, options, results)?)
     }
+}
+
+/// Why there is no result of the passes when the compiler refuses the program.
+pub const REFUSED: &str = "refused";
+
+/// Whether the compiler has ended with a diagnostic about the program: `REJECTED` and `UNSUPPORTED` of `slagc`.
+///
+/// Any other end is a mistake of the compiler, and a pass that panics must not look like a target that lacks something.
+pub fn refuses(exit: Exit) -> bool {
+    matches!(exit, Exit::Code(2 | 77))
 }
 
 /// Runs a test until its values are right, but no more than so many times.
@@ -414,6 +459,8 @@ struct Head<'a> {
     /// In the order of the stages.
     functions: &'a [Function],
     groups: [u32; 3],
+    /// The program runs without a device and shows what the shader prints. It finds the function and the size of its groups itself.
+    shows_text: bool,
 }
 
 impl Head<'_> {
@@ -422,12 +469,13 @@ impl Head<'_> {
             let _ = writeln!(text, "program p{index} {}", function.program);
         }
         let is_metal = self.machine == Machine::Metal;
-        let named = |index: usize| match is_metal {
+        let is_told = is_metal && !self.shows_text;
+        let named = |index: usize| match is_told {
             true => format!(" p{index} {}", self.functions[index].name),
             false => format!(" p{index}"),
         };
         let threads = |index: usize| match self.functions[index].threads {
-            [x, y, z] if is_metal => format!(" {x} {y} {z}"),
+            [x, y, z] if is_told => format!(" {x} {y} {z}"),
             _ => String::new(),
         };
         let first = usize::from(self.pipeline == Pipeline::Task);
@@ -479,6 +527,7 @@ impl Head<'_> {
 fn print(head: &Head, memory: &Memory) -> Result<String, String> {
     let mut plan = Printer {
         machine: head.machine,
+        has_device: !head.shows_text,
         text: String::new(),
         count: 0,
     };
@@ -545,6 +594,9 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
         }
     }
     plan.text += "run j\n";
+    if head.shows_text {
+        plan.text += "text\n";
+    }
     for dump in &memory.dumps {
         let _ = writeln!(plan.text, "show b{}", dump.block);
     }
@@ -579,6 +631,8 @@ fn class_of(target: &Target) -> char {
 /// Writes the lines that make the resources, each before its first use.
 struct Printer {
     machine: Machine,
+    /// Without a device, there is nothing that it or its runner cannot make.
+    has_device: bool,
     text: String,
     count: usize,
 }
@@ -612,7 +666,7 @@ impl Printer {
                 let compare = if sampler.compares { "less" } else { "never" };
                 let _ = writeln!(self.text, "sampler {name} {filter} repeat {compare}");
             }
-            Target::Scene if self.machine != Machine::Metal => {
+            Target::Scene if self.has_device && self.machine != Machine::Metal => {
                 return Err("only the runner for Metal makes acceleration structures".into());
             }
             Target::Scene => {
@@ -635,7 +689,8 @@ impl Printer {
             _ => "3d",
         };
         // Nothing has smaller levels of a texture with several samples, and Metal none of one with one dimension.
-        let is_single = image.dimension == 1 && is_metal || texture.sample_count > 1;
+        let is_flat = image.dimension == 1 && is_metal && self.has_device;
+        let is_single = is_flat || texture.sample_count > 1;
         let mips = if is_single { 1 } else { image.mips };
         let layers = match texture.array_length {
             0 => "-".to_string(),
@@ -700,18 +755,32 @@ fn hex(bytes: &[u8]) -> String {
     text
 }
 
+/// Reads the bytes in a line of the runner, which has a name in front of them.
+fn read_line(line: &str) -> Result<Vec<u8>, String> {
+    let text = line.split_once(' ').map_or("", |(_, text)| text);
+    let (pairs, _) = text.as_bytes().as_chunks::<2>();
+    let byte = |pair: &[u8; 2]| {
+        let pair = std::str::from_utf8(pair).ok()?;
+        u8::from_str_radix(pair, 16).ok()
+    };
+    let bytes: Option<Vec<u8>> = pairs.iter().map(byte).collect();
+    bytes.ok_or(format!("the runner printed `{line}`"))
+}
+
+/// Reads the line with what the shader prints. Gives the lines after it too.
+pub fn read_text(stdout: &str) -> Result<(Vec<u8>, &str), String> {
+    let (first, rest) = stdout.split_once('\n').unwrap_or((stdout, ""));
+    match first.starts_with("text ") {
+        true => Ok((read_line(first)?, rest)),
+        false => Err(format!("the runner printed `{first}` instead of a text")),
+    }
+}
+
 /// Reads the lines of the runner that show the outputs.
 fn read_buffers(stdout: &str, memory: &Memory) -> Result<Vec<job::Output>, String> {
     let lines = stdout.lines().zip(&memory.dumps);
     let buffers = lines.map(|(line, dump)| {
-        let text = line.split_once(' ').map_or("", |(_, text)| text);
-        let (pairs, _) = text.as_bytes().as_chunks::<2>();
-        let byte = |pair: &[u8; 2]| {
-            let pair = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(pair, 16).ok()
-        };
-        let bytes: Option<Vec<u8>> = pairs.iter().map(byte).collect();
-        let bytes = bytes.ok_or(format!("the runner printed `{line}`"))?;
+        let bytes = read_line(line)?;
         let (words, _) = bytes[..dump.bytes.min(bytes.len())].as_chunks::<4>();
         Ok(job::Output {
             scalar: dump.scalar.clone(),
@@ -736,6 +805,7 @@ mod tests {
             pipeline: Pipeline::Compute,
             functions: &[function("a.metal", "main_0", threads(&reflection))],
             groups: [1; 3],
+            shows_text: false,
         };
         print(&head, &memory).unwrap()
     }
@@ -952,6 +1022,7 @@ mod tests {
             pipeline: Pipeline::Draw,
             functions: &functions,
             groups: [1; 3],
+            shows_text: false,
         };
         let text = print(&head, &Memory::default()).unwrap();
         assert!(text.contains("draw j p0 v p1 f 3 1 triangle\n"), "{text}");
@@ -982,6 +1053,7 @@ mod tests {
             pipeline: Pipeline::Task,
             functions: &functions,
             groups: [5, 6, 7],
+            shows_text: false,
         };
         let text = print(&head, &memory).unwrap();
         assert!(text.contains("mesh j p1 m p2 f 5 6 7 4 3 1\n"), "{text}");

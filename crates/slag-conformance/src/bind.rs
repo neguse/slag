@@ -392,11 +392,16 @@ impl<'a> Binder<'a> {
                 (count > 0).then_some(Place::Argument(class, index))
             }
             Machine::Vulkan if has(cursor.layout, Class::Constants) => Some(Place::Constants),
-            Machine::Vulkan => has(cursor.layout, Class::Descriptor).then_some(Place::Descriptor {
-                set: cursor.set,
-                binding: cursor.slots[Class::Descriptor as usize],
-                element: cursor.element,
-            }),
+            Machine::Vulkan => {
+                let count = slots(cursor.layout, Class::Descriptor);
+                // WGSL has no texture with its own sampler, so the sampler gets the number after that of the texture.
+                let is_apart = class == Class::Sampler && count > 1;
+                (count > 0).then_some(Place::Descriptor {
+                    set: cursor.set,
+                    binding: cursor.slots[Class::Descriptor as usize] + usize::from(is_apart),
+                    element: cursor.element,
+                })
+            }
             Machine::Direct3d => {
                 // Whether something is only read decides about the class. A texture with its own sampler has two of them.
                 let mut classes = [class].into_iter().chain(Class::REGISTERS);

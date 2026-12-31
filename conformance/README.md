@@ -9,7 +9,8 @@
 | `ledger.tsv` | 台帳。テスト行と仕様の例を1件1行で持つ | `update` が書く。既知の差と理由は手で書く |
 | `diagnostics.tsv` | 診断の注釈を、重さ、番号、位置に直した期待値 | `expect` が書く。配布バイナリより新しい診断は手で書く |
 | `rules.txt` | 出力した文字列のテストの規則のうち、同じ事実を別の書き方で調べるもの | 手で書き、`rules` で確かめる |
-| `reasons.md` | 台帳に書く理由の一覧 | 手で書く |
+| `passes.tsv` | [目的IRの実行](../docs/conformance.md#目的irの実行)で、期待する値にならないか、動かせないプログラムと、その理由 | 手で書く |
+| `reasons.md` | 台帳と `passes.tsv` に書く理由の一覧 | 手で書く |
 | `virtual-gpu.txt` | 仮想のMacのGPUが間違えるテスト。そこでは飛ばす | 手で書く |
 
 ## 用意するもの
@@ -37,6 +38,7 @@ sc update --slagc target/debug/slagc --kind console   # 結果を台帳に書く
 sc check --slagc target/debug/slagc                   # 合格だった行が合格のままで、説明のない失敗がないことを確かめる
 sc check --ledger-only                                # 件数と理由だけを確かめる
 sc summary                                            # 種類と状態ごとに数える
+sc passes --slagc target/debug/slagc --target-run target/debug/examples/target-run   # 工程が残したプログラムを、GPUなしで動かす
 ```
 
 次の判定には、別に作るプログラムが要る。

@@ -17,6 +17,7 @@ mod judge;
 mod lang_server;
 mod ledger;
 mod loose;
+mod passes;
 mod phi;
 mod process;
 mod regex;
@@ -55,6 +56,8 @@ commands
   rules     fail if a rule in `rules.txt` checks nothing, or does not hold for upstream and slag
   check     fail if the ledger does not match the pinned revision, a line stopped passing,
             a line fails that the ledger calls undecided, or a known difference is gone
+  passes    run what the passes leave for each target, without a GPU, and fail if the values are not
+            the expected ones and `passes.tsv` does not say why
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
   list      print the selected lines
@@ -73,6 +76,8 @@ options
   --timeout SECONDS limit for one command (300)
   --ledger-only     let `check` skip the run
   --texts DIR       let `compare` also store both outputs of every line there
+  --target-run FILE the program that `passes` needs, `target-run` of slag-passes (TARGET_RUN)
+  --stand-in        let `passes` also compare with the run of `slagc` in place of each target
   --metal-run FILE  also run the compute tests on the GPU, with the program of tools/metal-run.m (METAL_RUN)
   --vulkan-run FILE also run them with Vulkan, with the program of tools/vulkan-run.c (VULKAN_RUN)
   --vulkan-driver FILE
@@ -118,6 +123,8 @@ struct Options {
     texts: Option<PathBuf>,
     jobs: usize,
     limit: Duration,
+    target_run: Option<PathBuf>,
+    is_beside: bool,
     metal_run: Option<PathBuf>,
     vulkan_run: Option<PathBuf>,
     vulkan_drivers: Vec<PathBuf>,
@@ -167,6 +174,8 @@ impl Options {
             jobs: 4,
             // This only finds what hangs. A driver that computes on the processor can need a minute when the machine does other things.
             limit: Duration::from_secs(300),
+            target_run: from_env("TARGET_RUN"),
+            is_beside: false,
             metal_run: from_env("METAL_RUN"),
             vulkan_run: from_env("VULKAN_RUN"),
             vulkan_drivers: several("VULKAN_DRIVER"),
@@ -204,6 +213,8 @@ impl Options {
                 "--verbose" | "-v" => options.is_verbose = true,
                 "--ledger-only" => options.is_ledger_only = true,
                 "--texts" => options.texts = Some(value()?.into()),
+                "--target-run" => options.target_run = Some(value()?.into()),
+                "--stand-in" => options.is_beside = true,
                 "--metal-run" => options.metal_run = Some(value()?.into()),
                 "--vulkan-run" => options.vulkan_run = Some(value()?.into()),
                 "--vulkan-driver" => options.vulkan_drivers.push(value()?.into()),
@@ -233,6 +244,7 @@ impl Options {
             "rules" => self.rules(),
             "check" => self.check(),
             "expect" => self.expect(),
+            "passes" => self.passes(),
             "summary" => {
                 print!("{}", report::summary(&self.read_ledger()?));
                 Ok(true)
@@ -547,6 +559,55 @@ impl Options {
         })?;
         print!("{}", tally.print());
         Ok(tally.failures() == 0)
+    }
+
+    /// Runs the programs as the passes leave them for each target.
+    fn passes(&self) -> Result<bool, String> {
+        if self.side() != Side::Slag {
+            return Err("`passes` needs `--slagc`".into());
+        }
+        let program = self.target_run.as_ref();
+        let program = program.ok_or("`--target-run` or TARGET_RUN is needed")?;
+        // A GPU has no part in this.
+        let options = Options {
+            kind: Some(Kind::ComputeGpu),
+            metal_run: None,
+            vulkan_run: None,
+            direct3d_run: None,
+            ..self.clone()
+        };
+        let lab = options.lab()?;
+        let tests = options.tests()?;
+        let selected = options.select(&tests, &lab.ledger);
+        let is_wanted = |test: &Test| selected.iter().any(|one| one.path == test.path);
+        runner::prepare(&lab, &tests, self.jobs, is_wanted);
+        let folder = absolute(self.data.join("../crates/slag/tests/programs"))?;
+        let mut programs = passes::programs(&folder)?;
+        let is_whole = self.text.is_none() && self.index.is_none() && self.sample.is_none();
+        let text = self.text.as_deref().unwrap_or_default();
+        programs.retain(|one| one.name.contains(text) && self.sample.is_none());
+        let way = passes::Way {
+            program: absolute(program)?,
+            is_beside: self.is_beside,
+            jobs: self.jobs,
+        };
+        let runs = lab.passes(&way, &selected, &programs)?;
+        if runs.is_empty() {
+            return Err("no program matches the selection".into());
+        }
+        let known = passes::parse(&self.read("passes.tsv")?)?;
+        let reasons = ledger::reason_ids(&self.read("reasons.md")?);
+        let (text, is_good) = passes::report(&runs, &known, &reasons, is_whole);
+        print!("{text}");
+        let few = if is_whole {
+            passes::enough(&runs)
+        } else {
+            Vec::new()
+        };
+        for line in &few {
+            println!("{line}");
+        }
+        Ok(is_good && few.is_empty())
     }
 
     /// The options for the text lines of upstream, and those for the same lines of slag.
