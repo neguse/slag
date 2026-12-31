@@ -499,6 +499,9 @@ impl Fx<'_> {
         self.error_node(span)
     }
     /// Makes a struct from values for its fields. The others start with what their declarations say.
+    ///
+    /// Nobody can give a field that is less visible than the struct, and like upstream nothing asks its type for a value either.
+    /// So it is zero unless a variable of its own would start with something, and its type may have a constructor that the struct cannot see.
     pub(crate) fn with_fields(
         &mut self,
         ty: TermId,
@@ -524,6 +527,9 @@ impl Fx<'_> {
             };
             out.push(match given {
                 Some(n) => n,
+                None if self.w.access_of(f) < access && self.w.start_function(f)?.is_none() => {
+                    self.node(NodeKind::Zero, t, span)
+                }
                 None => self.field_default(ty, f, t, rest, span)?,
             });
         }
