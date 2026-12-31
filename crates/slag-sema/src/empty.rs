@@ -106,6 +106,9 @@ impl Fx<'_> {
                 empty.push(c);
             }
         }
+        if !empty.is_empty() && self.fields_before_ctors(ty, &[])?.is_some() {
+            empty.clear();
+        }
         Ok(empty)
     }
     /// Whether a struct promises that its variables start with a value.

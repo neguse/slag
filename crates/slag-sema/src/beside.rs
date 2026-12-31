@@ -31,7 +31,7 @@ impl Fx<'_> {
         self.known_parts.insert((Asked::Own, ty), found);
         Ok(found)
     }
-    /// What the fields of a struct take, if they fit the arguments better than the constructors that extensions give it.
+    /// What the fields of a struct take, if they fit the arguments better than its generic constructors and those that extensions give it.
     pub(crate) fn fields_before_ctors(
         &mut self,
         ty: TermId,
@@ -40,8 +40,7 @@ impl Fx<'_> {
         let Some((s, _)) = self.w.head(ty) else {
             return Ok(None);
         };
-        if args.is_empty()
-            || self.w.kind(s) != Kind::Struct
+        if self.w.kind(s) != Kind::Struct
             || self.w.has(s, flag::LIBRARY)
             || !self.has_own_ctor(ty)?
             || self.declares_ctor(ty)?
@@ -62,7 +61,7 @@ impl Fx<'_> {
                 None => return Ok(None),
             }
         }
-        // Where both fit equally well, the extension has the last word, unless it only fits because it takes any type.
+        // Where both fit equally well, the extension has the last word, unless its constructor is generic.
         let is_better = match self.cost_of_ctor(ty, args)? {
             Some((other, is_generic)) => cost < other || cost == other && is_generic,
             None => true,
