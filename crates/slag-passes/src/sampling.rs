@@ -106,7 +106,7 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
                 diags.push(Diag::error(code, place, what).help(help));
                 continue;
             }
-            if platform.lang == Lang::Interp || i.op == Op::TexLod {
+            if i.op == Op::TexLod {
                 continue;
             }
             if is_far_gather(&mut tables, b, id, platform.lang) {
@@ -334,7 +334,7 @@ fn mistake(
     if op == Op::TexLoad {
         // The images of Vulkan are written side by side, so their cubes can also be read like that.
         let can = match lang {
-            Lang::Metal | Lang::Interp => !t.array,
+            Lang::Metal => !t.array,
             Lang::Spirv | Lang::Glsl => t.is_storage(),
             _ => false,
         };

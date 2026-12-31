@@ -48,12 +48,6 @@ fn f(%0/p: uint2) -> void {
     }
 }
 
-/// What happens to the rest depends on the target in whose place it runs.
-#[test]
-fn the_interpreter_is_told_about_the_rest() {
-    check(Lang::Interp, ONE, ONE);
-}
-
 #[test]
 fn direct3d_only_reads_what_the_type_says() {
     for lang in [Lang::Hlsl, Lang::Dxil] {

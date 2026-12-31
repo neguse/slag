@@ -61,7 +61,7 @@ fn a_group_is_divided_when_its_threads_are_compared() {
         ("votes threads 8 8 1", ""),
     ];
     let given = lines(entries.map(|(line, _)| (line, "")));
-    assert_eq!(asked(&given, Lang::Interp), lines(entries));
+    assert_eq!(asked(&given, Lang::Dxil), lines(entries));
     // HLSL has no word for it.
     assert_eq!(asked(&given, Lang::Hlsl), given);
 }
@@ -91,7 +91,7 @@ fn a_condition_of_a_quad_asks_for_defined_derivatives() {
 #[test]
 fn groups_that_cannot_be_divided_are_mistakes() {
     let of = |rest: &str, lang| asked(&format!("entry compute \"x\" {rest}"), lang);
-    for lang in [Lang::Spirv, Lang::Glsl, Lang::Interp] {
+    for lang in [Lang::Spirv, Lang::Glsl] {
         assert_eq!(of("slopes threads 3 2 1", lang), "E31210");
         assert_eq!(of("slopes threads 6 1 1", lang), "E31211");
         assert_eq!(

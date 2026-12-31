@@ -14,9 +14,7 @@ use slag_ir::*;
 
 /// Lets the stores that the source asked for a part of a texel keep the rest of it.
 pub fn settle(m: &mut Module<Mono>, platform: &Platform) {
-    // What becomes of the rest depends on the target in whose place the interpreter runs, so it looks after that itself.
-    let is_run = platform.lang == Lang::Interp;
-    let keeps_all = !is_run && !platform.lang.is_d3d();
+    let keeps_all = !platform.lang.is_d3d();
     let (mut t, funcs) = split(m);
     for (_, f) in funcs.iter_mut() {
         let b = &f.body;
@@ -32,7 +30,6 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform) {
         }
         let mut edit = Partly {
             t: &mut t,
-            is_run,
             defs: b.definitions(),
             late: Set::new(),
             reads: Map::new(),
@@ -47,7 +44,6 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform) {
 
 struct Partly<'a, 'b> {
     t: &'a mut Tables<'b>,
-    is_run: bool,
     defs: Table<ValueId, Option<InstId>>,
     /// The instructions that replace a component whose number is not known yet.
     late: Set<InstId>,
@@ -181,8 +177,7 @@ impl Edit<Mono, Mono> for Partly<'_, '_> {
                     args.push(c.out.val(Op::Make, 0, &[new, rest], four));
                 }
                 let store = c.out.emit(i.op, i.data, &args, &[]);
-                let done = if self.is_run { 0 } else { flags::PART };
-                c.out.set_flags(store, i.flags & !done);
+                c.out.set_flags(store, i.flags & !flags::PART);
             }
             _ => return false,
         }
