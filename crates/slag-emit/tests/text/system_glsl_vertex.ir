@@ -1,6 +1,11 @@
 // glsl
 // The variables of a vertex shader.
 input @position: float3 in input io(POSITION 0 loc 0)
+input @vertex: uint in input sys(SV_VertexID 0)
+input @instance: uint in input sys(SV_InstanceID 0)
+input @vulkan_vertex: uint in input sys(SV_VulkanVertexID 0)
+input @start: uint in input sys(SV_StartVertexLocation 0)
+input @draw: uint in input sys(SV_DrawIndex 0)
 output @clip: float4 in output sys(SV_Position 0)
 output @distances: float[2] in output sys(SV_ClipDistance 0)
 output @size: float in output sys(SV_PointSize 0)
@@ -13,11 +18,11 @@ fn vs() -> void {
   %3 = swizzle.x %0 : float
   store %2, %3
   store @size, float(2)
-  %4 = system_value.SV_VertexID  : uint
-  %5 = system_value.SV_InstanceID  : uint
-  %6 = system_value.SV_VulkanVertexID  : uint
-  %7 = system_value.SV_StartVertexLocation  : uint
-  %8 = system_value.SV_DrawIndex  : uint
+  %4 = load @vertex : uint
+  %5 = load @instance : uint
+  %6 = load @vulkan_vertex : uint
+  %7 = load @start : uint
+  %8 = load @draw : uint
   %9 = add %4, %5 : uint
   %10 = add %6, %7 : uint
   %11 = add %9, %10 : uint

@@ -40,8 +40,10 @@ param @r32ui: tex<2d, uint, wo, format r32ui> in handle bind(descriptor 0 36) bi
 param @r16ui: tex<2d, uint, wo, format r16ui> in handle bind(descriptor 0 37) bind(u 0 37) bind(texture 0 37)
 param @r8ui: tex<2d, uint, wo, format r8ui> in handle bind(descriptor 0 38) bind(u 0 38) bind(texture 0 38)
 param @bgra8: tex<2d, float4, wo, format bgra8> in handle bind(descriptor 0 39) bind(u 0 39) bind(texture 0 39)
+param @ids: bytes<ro> in handle bind(descriptor 0 40) bind(t 0 0) bind(buffer 0 0)
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %42 = load @ids : bytes<ro>
+  %0 = byte_load %42, uint(0) : uint3
   %1 = swizzle.xy %0 : uint2
   %2 = load @rgba32f : tex<2d, float4, wo, format rgba32f>
   tex_store %2, %1, zero<float4>

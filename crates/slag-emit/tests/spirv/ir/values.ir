@@ -1,6 +1,7 @@
 // Structs, arrays, swizzles, static variables, constants of every kind, and functions that write to their arguments.
 struct Pair { a: float3, b: int[4] }
 struct Outer { p: $Pair, on: bool, m: float2x3 }
+const @list: int[3] in private = const<int[3]>{int(4), int(3), int(2)}
 const @table: float[5] in private = const<float[5]>{float(1), float(-0.0), float(0.5), float(1e10), float(0x7f800000)}
 static @count: int in private = int(3)
 static @scratch: $Outer in private
@@ -38,15 +39,19 @@ fn main() -> void {
   %7 = field.0 %6 : float3
   byte_store.0 %2, uint(0), %7
   %8 = field.1 %6 : int[4]
-  %9 = elem %8, %1 : int
+  %64 = var : ptr<local, int[4]>
+  store %64, %8
+  %65 = elem_ptr %64, %1 : ptr<local, int>
+  %9 = load %65 : int
   byte_store.0 %2, uint(16), %9
-  %10 = with_elem %8, %1, int(5) : int[4]
+  store %65, int(5)
+  %10 = load %64 : int[4]
   %11 = with_elem %10, int(2), int(6) : int[4]
   %12 = elem %11, int(2) : int
   byte_store.0 %2, uint(20), %12
   %13 = make %7, %11 : $Pair
   %14 = with_field.0 %13, zero<float3> : $Pair
-  %15 = select %4, %13, %14 : $Pair
+  %15 = if^66 %4 : $Pair { break^66 %13 } else { break^66 %14 }
   %16 = field.0 %15 : float3
   %17 = with_swizzle.zx %16, const<float2>{float(8), float(9)} : float3
   %18 = with_swizzle.y %17, float(4) : float3
@@ -66,7 +71,8 @@ fn main() -> void {
   %30 = add %27, %29 : float
   byte_store.0 %2, uint(48), %30
   %31 = elem const<int4>{int(4), int(3), int(2), int(1)}, %1 : int
-  %32 = elem const<int[3]>{int(4), int(3), int(2)}, %1 : int
+  %67 = elem_ptr @list, %1 : ptr<private, int>
+  %32 = load %67 : int
   %33 = load @many : int
   %34 = add %31, %32 : int
   %35 = mul %34, %33 : int
@@ -76,7 +82,7 @@ fn main() -> void {
   %38 = select %36, %37, double(0.1) : double
   byte_store.0 %2, uint(56), %38
   %39 = splat int(7) : int[4]
-  %40 = select %36, %39, undef<int[4]> : int[4]
+  %40 = if^68 %36 : int[4] { break^68 %39 } else { break^68 undef<int[4]> }
   %41 = elem_ptr @buckets, %1 : ptr<shared, uint>
   %42 = elem %40, int(1) : int
   %43 = cast %42 : uint

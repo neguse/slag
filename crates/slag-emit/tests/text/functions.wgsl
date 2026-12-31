@@ -2,6 +2,8 @@
 
 @binding(1) @group(0) var<storage, read> src_0 : array<vec4<f32>>;
 
+@binding(2) @group(0) var<storage, read> ids_0 : array<u32>;
+
 struct Ray_0
 {
     origin_0 : vec3<f32>,
@@ -34,12 +36,13 @@ fn sum_0(values_0 : array<f32, i32(3)>) -> f32
 
 @compute
 @workgroup_size(1, 1, 1)
-fn main(@builtin(local_invocation_index) groupIndex_0 : u32)
+fn main()
 {
-    var _S4 : vec4<f32> = read_0(groupIndex_0);
-    var ray_1 : Ray_0 = Ray_0(_S4.xyz, vec3<f32>(0.0f, 0.0f, 1.0f));
+    var _S4 : u32 = ids_0[u32(0)];
+    var _S5 : vec4<f32> = read_0(_S4);
+    var ray_1 : Ray_0 = Ray_0(_S5.xyz, vec3<f32>(0.0f, 0.0f, 1.0f));
     var vec_0 : bool;
-    var _S5 : f32 = _S4.w;
-    var _S6 : f32 = advance_0(&ray_1, _S5, &vec_0);
-    out_0[groupIndex_0] = vec4<f32>(ray_1.origin_0, sum_0(array<f32, i32(3)>(select(-1.0f, _S6, vec_0), _S5, _S6)));
+    var _S6 : f32 = _S5.w;
+    var _S7 : f32 = advance_0(&ray_1, _S6, &vec_0);
+    out_0[_S4] = vec4<f32>(ray_1.origin_0, sum_0(array<f32, i32(3)>(select(-1.0f, _S7, vec_0), _S6, _S7)));
 }

@@ -1,0 +1,21 @@
+// glsl
+// The variables of a compute shader.
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0)
+input @thread: uint3 in input sys(SV_DispatchThreadID 0)
+input @group: uint3 in input sys(SV_GroupID 0)
+input @local: uint3 in input sys(SV_GroupThreadID 0)
+input @index: uint in input sys(SV_GroupIndex 0)
+fn main() -> void {
+  %0 = load @thread : uint3
+  %1 = load @group : uint3
+  %2 = load @local : uint3
+  %3 = load @index : uint
+  %4 = add %0, %1 : uint3
+  %5 = mul %4, %2 : uint3
+  %6 = swizzle.y %5 : uint
+  %7 = load @out : structured<uint, rw, std430>
+  %8 = buf_ptr %7, %3 : ptr<storage, uint>
+  store %8, %6
+  return
+}
+entry compute "main_cs" main threads 4 2 1

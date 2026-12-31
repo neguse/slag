@@ -75,7 +75,13 @@ void main()
     float _S1 = block_0.after_0;
     float _S2 = (block_0.first_0 + block_0.far_0).x;
     Item_0 _S3 = Item_0(0U, _S2, uint[13](0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U), _S1, uint[34](0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U), block_0.last_0);
-    items_0._data[3U] = _S3;
+    items_0._data[3U].one_0 = _S3.one_0;
+    items_0._data[3U].two_0 = _S3.two_0;
+    items_0._data[3U].three_0 = _S3.three_0;
     float16_t _S4 = float16_t(_S2);
-    tights_0._data[1U] = Tight_0(_S4, uint16_t(0U), 0U, _S4, uint16_t(0U), uint16_t(0U), uint16_t(7), 0U, _S1);
+    Tight_0 _S5 = Tight_0(_S4, uint16_t(0U), 0U, _S4, uint16_t(0U), uint16_t(0U), uint16_t(7), 0U, _S1);
+    tights_0._data[1U].one_1 = _S5.one_1;
+    tights_0._data[1U].two_1 = _S5.two_1;
+    tights_0._data[1U].three_1 = _S5.three_1;
+    tights_0._data[1U].four_0 = _S5.four_0;
 }

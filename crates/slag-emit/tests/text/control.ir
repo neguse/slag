@@ -3,6 +3,7 @@
 struct U [std140 size 32 align 16] { limit: uint @0, scale: float @4, mode: int @8, bias: float2 @16 }
 param @u: cbuffer<$U, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+param @ids: bytes<ro> in handle bind(descriptor 0 2) bind(t 0 0) bind(buffer 0 2)
 fn early(%0/x: float) -> float {
   %1 = lt %0, float(0) : bool
   if^2 %1 {
@@ -32,7 +33,7 @@ fn swap(%0/n: uint) -> uint {
     %13 = mul %12, %12 : uint
     block^14 {
       %15 = gt %13, uint(100) : bool
-      if^16 %15 { break^14 } else { break^16 }
+      if^16 %15 { break^16 } else { break^16 }
       break^14
     }
     continue^3
@@ -44,7 +45,8 @@ fn swap(%0/n: uint) -> uint {
   return %18
 }
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %19 = load @ids : bytes<ro>
+  %0 = byte_load %19, uint(0) : uint3
   %1 = swizzle.x %0 : uint
   %2 = load @u : cbuffer<$U, std140>
   %3 = const_ptr %2 : ptr<uniform, $U>

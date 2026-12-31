@@ -4,6 +4,7 @@ struct P [std140 size 32 align 16] { q: float4 @0, r: float @16 }
 param @raws: bytes<ro>[3] in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 0)
 param @cbs: cbuffer<$P, std140>[2] in handle bind(descriptor 0 3) bind(b 0 0) bind(buffer 0 3)
 param @outs: structured<float4, rw, std430>[2] in handle bind(descriptor 0 5) bind(u 0 0) bind(buffer 0 5)
+param @ids: bytes<ro> in handle bind(descriptor 0 7) bind(t 0 3) bind(buffer 0 7)
 fn part(%0/i: uint) -> float {
   %1 = elem_ptr @cbs, %0 : ptr<handle, cbuffer<$P, std140>>
   %2 = load %1 : cbuffer<$P, std140>
@@ -13,7 +14,8 @@ fn part(%0/i: uint) -> float {
   return %5
 }
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %12 = load @ids : bytes<ro>
+  %0 = byte_load %12, uint(0) : uint3
   %1 = swizzle.x %0 : uint
   %2 = bitand %1, uint(1) : uint
   %3 = call part(%2) : float

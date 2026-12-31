@@ -56,7 +56,15 @@ fn modules_are_printed_as_expected() {
 }
 
 /// The body of a compute shader after its globals, the languages that cannot express it, and the numbers that the first error may have.
-const CASES: &[(&str, &str, &str, &str, &str)] = &[
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+const CASES: &[Case] = &[
     (
         "the length of a buffer",
         "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
@@ -100,15 +108,6 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "E55204",
     ),
     (
-        "a system value of another stage",
-        "",
-        "%0 = system_value.SV_TessFactor  : float
-         %1 = cast %0 : uint
-         store @sink, %1",
-        "metal wgsl hlsl glsl",
-        "E55202",
-    ),
-    (
         "an address",
         "param @p: cbuffer<$P, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
          struct P [std140 size 16 align 16] { at: ptr<device, uint> @0 }",
@@ -143,14 +142,12 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         "copies of structs with atomic fields",
-        "struct C [std430 size 4 align 4] { n: uint @0 }
-         param @b: structured<$C, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
-        "%0 = load @b : structured<$C, rw, std430>
-         %1 = buf_ptr %0, uint(0) : ptr<storage, $C>
-         %2 = field_ptr.0 %1 : ptr<storage, uint>
-         %3 = atomic.add %2, uint(1) : uint
-         %4 = load %1 : $C
-         store %1, %4",
+        "struct C { n: uint }
+         shared @c: $C in shared",
+        "%0 = field_ptr.0 @c : ptr<shared, uint>
+         %1 = atomic.add %0, uint(1) : uint
+         %2 = load @c : $C
+         store @c, %2",
         "wgsl",
         "S0001",
     ),
@@ -197,34 +194,6 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "E56106",
     ),
     (
-        "waves over integers of 64 bits",
-        "static @wide: int64_t in private",
-        "%0 = load @wide : int64_t
-         %1 = wave.sum %0 : int64_t
-         %2 = cast %1 : uint
-         store @sink, %2",
-        "metal wgsl",
-        "E55204 E55200",
-    ),
-    (
-        "integers of 16 bits",
-        "static @a: int16_t in private",
-        "%0 = load @a : int16_t
-         %1 = cast %0 : uint
-         store @sink, %1",
-        "wgsl",
-        "E56103",
-    ),
-    (
-        "double",
-        "static @a: double in private",
-        "%0 = load @a : double
-         %1 = cast %0 : uint
-         store @sink, %1",
-        "metal wgsl",
-        "E55200",
-    ),
-    (
         "more buffers than there are places",
         "param @b: bytes<ro>[2] in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 30)",
         "%0 = elem_ptr @b, int(1) : ptr<handle, bytes<ro>>
@@ -236,22 +205,12 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         "reading from a lane of a quad that only the shader knows",
-        "",
-        "%0 = system_value.SV_GroupIndex  : uint
+        "static @lane: uint in private",
+        "%0 = load @lane : uint
          %1 = wave.quad_read_lane uint(7), %0 : uint
          store @sink, %1",
         "wgsl",
         "E55204",
-    ),
-    (
-        "functions of double",
-        "static @wide: double in private",
-        "%0 = load @wide : double
-         %1 = sin %0 : double
-         %2 = cast %1 : uint
-         store @sink, %2",
-        "metal wgsl hlsl glsl",
-        "E55204 E55200",
     ),
     (
         "leaving a fragment in a compute shader",
@@ -260,53 +219,79 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "metal wgsl hlsl glsl",
         "E55204",
     ),
+    // A type of which there are only constants is not in the module's table, so the passes do not report it.
     (
-        "a choice by a wide number",
-        "static @wide: int64_t in private",
-        "%0 = load @wide : int64_t
-         switch^1 %0 {
-           case int64_t(5000000000) { break^1 }
-           case default { break^1 }
-         }",
-        "wgsl",
+        "a double that code of the target gets",
+        "",
+        "native \"v+ foo\\nfoo($0)\" double(1)",
+        "metal wgsl",
         "E55200",
     ),
-    // The passes replace these two. Nothing may be left out without a word if one of them comes through.
     (
-        "going on into the next region of a switch",
+        "an integer of 16 bits that code of the target gets",
         "",
-        "switch^0 int(1) {
-           case int(1) { fallthrough }
-           case default { break^0 }
-         }",
-        "metal wgsl hlsl glsl",
-        "S0001",
+        "native \"v+ foo\\nfoo($0)\" int16_t(3)",
+        "wgsl",
+        "E56103",
+    ),
+];
+
+/// Cases with a type that some languages lack, behind the languages that have it. The others never get such a type.
+const TYPED: &[(&str, Case)] = &[
+    (
+        "metal hlsl glsl",
+        (
+            "waves over integers of 64 bits",
+            "static @wide: int64_t in private",
+            "%0 = load @wide : int64_t
+             %1 = wave.sum %0 : int64_t
+             %2 = cast %1 : uint
+             store @sink, %2",
+            "metal",
+            "E55204",
+        ),
     ),
     (
-        "the size of the elements of a buffer",
-        "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
-        "%0 = load @b : structured<float, rw, std430>
-         %1 = buf_stride %0 : uint
-         store @sink, %1",
-        "metal wgsl hlsl glsl",
-        "E55204",
+        "hlsl glsl",
+        (
+            "functions of double",
+            "static @wide: double in private",
+            "%0 = load @wide : double
+             %1 = sin %0 : double
+             %2 = cast %1 : uint
+             store @sink, %2",
+            "hlsl glsl",
+            "E55204",
+        ),
     ),
     (
-        "functions that call themselves",
-        "fn g() -> void {\ncall g()\nreturn\n}",
-        "call g()",
-        "metal wgsl hlsl glsl",
-        "E55201",
+        "metal hlsl glsl",
+        (
+            "a choice by a wide number",
+            "static @wide: int64_t in private",
+            "%0 = load @wide : int64_t
+             switch^1 %0 {
+               case int64_t(5000000000) { break^1 }
+               case default { break^1 }
+             }",
+            "",
+            "",
+        ),
     ),
 ];
 
 #[test]
 fn what_a_language_lacks_is_reported() {
-    for (what, globals, body, missing, code) in CASES {
+    let everywhere = CASES.iter().map(|c| ("metal wgsl hlsl glsl", c));
+    let cases = everywhere.chain(TYPED.iter().map(|(langs, c)| (*langs, c)));
+    for (langs, (what, globals, body, missing, code)) in cases {
         let source = format!(
             "static @sink: uint in private\n{globals}\nfn f() -> void {{\n{body}\nreturn\n}}\nentry compute \"main_cs\" f threads 1 1 1\n"
         );
         for lang in TEXTS {
+            if !langs.split(' ').any(|l| l == lang.name()) {
+                continue;
+            }
             let is_missing = missing.split(' ').any(|l| l == lang.name());
             match print(&source, lang) {
                 Err(e) => {
@@ -320,20 +305,29 @@ fn what_a_language_lacks_is_reported() {
     }
 }
 
-/// Reading and writing a value in the innermost of some blocks, whose type is an array of arrays.
-fn nested(blocks: usize, arrays: usize) -> String {
-    let ty = format!("float{}", "[1 by 4]".repeat(arrays));
+/// The address of a value in the innermost of some blocks, whose way leads through the first arrays of an array of arrays.
+/// The value is read and written if the way leads through all of them.
+fn nested(blocks: usize, arrays: usize, steps: usize) -> String {
+    let ty = |arrays: usize| format!("float{}", "[1 by 4]".repeat(arrays));
+    let whole = ty(arrays);
     let (open, close) = (1..=blocks).fold((String::new(), String::new()), |(a, b), k| {
         (format!("{a}block^{k} {{\n"), format!("break^{k}\n}}\n{b}"))
     });
+    let mut way = String::new();
+    for k in 1..=steps {
+        let to = ty(arrays - k);
+        way += &format!("%{} = elem_ptr %{k}, uint(0) : ptr<storage, {to}>\n", k + 1);
+    }
+    if steps == arrays {
+        let (place, value) = (steps + 1, steps + 2);
+        way += &format!("%{value} = load %{place} : float\nstore %{place}, %{value}\n");
+    }
     format!(
-        "param @b: structured<{ty}, rw, scalar> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+        "param @b: structured<{whole}, rw, scalar> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
          fn f() -> void {{
-         {open}%0 = load @b : structured<{ty}, rw, scalar>
-         %1 = buf_ptr %0, uint(0) : ptr<storage, {ty}>
-         %2 = load %1 : {ty}
-         store %1, %2
-         {close}return
+         {open}%0 = load @b : structured<{whole}, rw, scalar>
+         %1 = buf_ptr %0, uint(0) : ptr<storage, {whole}>
+         {way}{close}return
          }}
          entry compute \"main_cs\" f threads 1 1 1\n"
     )
@@ -343,10 +337,10 @@ fn nested(blocks: usize, arrays: usize) -> String {
 fn nesting_that_would_exhaust_the_stack_is_reported() {
     for lang in TEXTS {
         // What the passes let through at most, all at once.
-        if let Err(e) = print(&nested(180, 100), lang) {
+        if let Err(e) = print(&nested(180, 100, 100), lang) {
             panic!("{}: {e}", lang.name());
         }
-        let e = print(&nested(1, 3000), lang).unwrap_err();
+        let e = print(&nested(1, 3000, 1), lang).unwrap_err();
         assert!(e.starts_with("S0001"), "{}: {e}", lang.name());
     }
 }

@@ -8,11 +8,13 @@
 
 @binding(5) @group(0) var signed_0 : texture_storage_2d<rgba8snorm, write>;
 
+@binding(6) @group(0) var<storage, read> ids_0 : array<u32>;
+
 @compute
 @workgroup_size(1, 1, 1)
-fn main_cs(@builtin(global_invocation_id) dispatchThreadID_0 : vec3<u32>)
+fn main_cs()
 {
-    var _S2 : vec2<u32> = dispatchThreadID_0.xy;
+    var _S2 : vec2<u32> = vec3<u32>(ids_0[u32(0)], ids_0[u32(1)], ids_0[u32(2)]).xy;
     textureStore(named_0, _S2, vec4<f32>(0.0f));
     textureStore(many_0[i32(1)], _S2, vec4<f32>(0.0f));
     textureStore(plain_0, _S2, vec4<f32>(0.0f));

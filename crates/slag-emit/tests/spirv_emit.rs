@@ -216,8 +216,8 @@ fn a_target_that_is_too_old_is_an_error() {
         ),
         (
             compute(
-                "",
-                "%2 = system_value.SV_WaveLaneIndex : uint byte_store.0 %0, uint(0), %2",
+                "input @lane: uint in input sys(SV_WaveLaneIndex 0)",
+                "%2 = load @lane : uint byte_store.0 %0, uint(0), %2",
             ),
             (1, 2),
             "E41013: the capability GroupNonUniform needs SPIR-V 1.3, but the target allows only 1.2\n",

@@ -3,6 +3,7 @@
 struct Ray { origin: float3, direction: float3 }
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
 param @src: structured<float4, ro, std430> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
+param @ids: bytes<ro> in handle bind(descriptor 0 2) bind(t 0 1) bind(buffer 0 2)
 fn half(%0/float: float) -> float noinline {
   %1 = mul %0, float(0.5) : float
   return %1
@@ -37,7 +38,8 @@ fn read(%0/at: uint) -> float4 {
   return %3
 }
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %17 = load @ids : bytes<ro>
+  %0 = byte_load %17, uint(0) : uint
   %1 = call read(%0) : float4
   %2 = swizzle.xyz %1 : float3
   %3 = make %2, const<float3>{ float(0), float(0), float(1) } : $Ray

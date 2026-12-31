@@ -1,0 +1,13 @@
+// metal wgsl hlsl
+// Every system value of a compute shader that these languages share.
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main(%0/thread: uint3 sys(SV_DispatchThreadID 0), %1/group: uint3 sys(SV_GroupID 0), %2/local: uint3 sys(SV_GroupThreadID 0), %3/index: uint sys(SV_GroupIndex 0)) -> void {
+  %4 = add %0, %1 : uint3
+  %5 = mul %4, %2 : uint3
+  %6 = swizzle.y %5 : uint
+  %7 = load @out : structured<uint, rw, std430>
+  %8 = buf_ptr %7, %3 : ptr<storage, uint>
+  store %8, %6
+  return
+}
+entry compute "main_cs" main threads 4 2 1

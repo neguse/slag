@@ -3,8 +3,7 @@
 // Its compiler changes a component by storing the whole vector, which other threads may have changed in the meantime.
 param @buffer: structured<uint2, rw, c> in handle bind(buffer 0 0)
 shared @sum: uint4 in shared
-fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+fn main(%0/groupIndex: uint sys(SV_GroupIndex 0)) -> void {
   %1 = load @buffer : structured<uint2, rw, c>
   %2 = buf_ptr %1, %0 : ptr<storage, uint2>
   %3 = elem_ptr %2, uint(1) : ptr<storage, uint>

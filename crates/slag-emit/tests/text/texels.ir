@@ -4,8 +4,10 @@ param @both: tex<2d, float, rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(
 param @written: tex<2d, float, wo> in handle bind(descriptor 0 1) bind(u 0 1) bind(texture 0 1) format(r32f)
 param @counts: tex<2d, uint, rw> in handle bind(descriptor 0 2) bind(u 0 2) bind(texture 0 2) format(r32ui)
 param @layers: tex<2d, int, rw, array> in handle bind(descriptor 0 3) bind(u 0 3) bind(texture 0 3) format(r32i)
+param @ids: bytes<ro> in handle bind(descriptor 0 4) bind(t 0 0) bind(buffer 0 0)
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %16 = load @ids : bytes<ro>
+  %0 = byte_load %16, uint(0) : uint3
   %1 = swizzle.xy %0 : uint2
   %2 = load @both : tex<2d, float, rw>
   %3 = tex_load %2, %1 : float

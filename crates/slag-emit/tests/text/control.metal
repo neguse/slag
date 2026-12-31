@@ -47,9 +47,6 @@ uint swap_0(uint n_0)
         }
         uint _S2 = b_0 + 2U;
         uint _S3 = _S2 * _S2;
-        if(_S3 > 100U)
-        {
-        }
         i_0 = i_0 + 1U;
         uint _S4 = a_0;
         a_0 = b_0;
@@ -67,9 +64,9 @@ float early_0(float x_1)
     return sqrt(x_1);
 }
 
-[[kernel]] void main_cs(uint3 dispatchThreadID_0 [[thread_position_in_grid]], U_0 constant* u_0 [[buffer(0)]], float4 device* out_0 [[buffer(1)]])
+[[kernel]] void main_cs(U_0 constant* u_0 [[buffer(0)]], float4 device* out_0 [[buffer(1)]], const uint device* ids_0 [[buffer(2)]])
 {
-    uint _S6 = dispatchThreadID_0.x;
+    uint _S6 = uint3(*(const packed_uint3 device*)((const uchar device*)ids_0 + 0U)).x;
     float _S7 = early_0(float(swap_0(u_0->limit_0)));
     float _S8;
     switch(never_0(u_0->mode_0))

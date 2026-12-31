@@ -1,8 +1,9 @@
 // glsl
 // Prefixes that only GLSL has for every operator.
 param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0)
+input @index: uint in input sys(SV_GroupIndex 0)
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %0 = load @index : uint
   %1 = wave.prefix_min %0 : uint
   %2 = wave.prefix_max %0 : uint
   %3 = wave.prefix_and %0 : uint

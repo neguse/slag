@@ -10,9 +10,14 @@ shared @alone: ptr<device, uint> in shared
 input @id: uint in input sys(SV_GroupIndex 0)
 fn turn(%0/list: ptr<device, uint>[2], %1/k: uint) -> ptr<device, uint>[2] noinline {
   %2 = elem %0, uint(0) : ptr<device, uint>
-  %3 = elem %0, %1 : ptr<device, uint>
+  %6 = var : ptr<local, ptr<device, uint>[2]>
+  store %6, %0
+  %7 = elem_ptr %6, %1 : ptr<local, ptr<device, uint>>
+  %3 = load %7 : ptr<device, uint>
   %4 = with_elem %0, uint(0), %3 : ptr<device, uint>[2]
-  %5 = with_elem %4, %1, %2 : ptr<device, uint>[2]
+  store %6, %4
+  store %7, %2
+  %5 = load %6 : ptr<device, uint>[2]
   return %5
 }
 fn main() -> void {
@@ -44,8 +49,10 @@ fn main() -> void {
   // In a struct, and without a value.
   %19 = make %17, uint(2) : $Kept
   %20 = field.0 %19 : ptr<device, uint>[2]
-  %21 = elem %20, %0 : ptr<device, uint>
-  %22 = elem zero<ptr<device, uint>[2]>, %0 : ptr<device, uint>
+  store %10, %20
+  %21 = load %11 : ptr<device, uint>
+  store %10, zero<ptr<device, uint>[2]>
+  %22 = load %11 : ptr<device, uint>
   %23 = ptr_to_int %22 : uint64_t
   %24 = cast %23 : uint
   %25 = load %13 : uint

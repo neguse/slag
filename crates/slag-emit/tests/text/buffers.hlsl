@@ -40,6 +40,8 @@ struct Push_0
 [[vk::push_constant]]
 ConstantBuffer<Push_0> push_0 : register(b1);
 
+ByteAddressBuffer ids_0 : register(t1);
+
 float weight_0(int i_0)
 {
     return cb_0.weights_0[i_0];
@@ -47,18 +49,24 @@ float weight_0(int i_0)
 
 [shader("compute")]
 [numthreads(8, 1, 1)]
-void main_cs(uint3 dispatchThreadID_0 : SV_DispatchThreadID)
+void main_cs()
 {
-    uint _S1 = dispatchThreadID_0.x;
+    uint _S1 = ids_0.Load3(0U).x;
     items_0[_S1].pos_0 = items_0[_S1].pos_0 + (cb_0.inner_0.a_0 + cb_0.tint_0);
     items_0[_S1].pos_0.y = weight_0(int(_S1));
     uint _S2 = reads_0[_S1];
     items_0[_S1].id_0 = _S2;
-    items_0[_S1 + 1U] = items_0[_S1];
-    Item_0 _S3 = { float3(1.0f, 2.0f, 3.0f), _S2, (float2)0.0f, 0U, 0U };
-    items_0[_S1 + 2U] = _S3;
-    uint _S4 = raw_0.Load(16U);
-    raw_0.Store3(48U, asuint(asfloat(raw_0.Load3(32U)) + asfloat(raw_0.Load(_S4))));
-    raw_0.Store(64U, _S4);
+    uint _S3 = _S1 + 1U;
+    items_0[_S3].pos_0 = items_0[_S1].pos_0;
+    items_0[_S3].id_0 = items_0[_S1].id_0;
+    items_0[_S3].uv_0 = items_0[_S1].uv_0;
+    Item_0 _S4 = { float3(1.0f, 2.0f, 3.0f), _S2, (float2)0.0f, 0U, 0U };
+    uint _S5 = _S1 + 2U;
+    items_0[_S5].pos_0 = _S4.pos_0;
+    items_0[_S5].id_0 = _S4.id_0;
+    items_0[_S5].uv_0 = _S4.uv_0;
+    uint _S6 = raw_0.Load(16U);
+    raw_0.Store3(48U, asuint(asfloat(raw_0.Load3(32U)) + asfloat(raw_0.Load(_S6))));
+    raw_0.Store(64U, _S6);
     raw_0.Store4(80U, asuint(push_0.offset_0));
 }

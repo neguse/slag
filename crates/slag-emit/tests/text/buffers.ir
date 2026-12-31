@@ -9,6 +9,7 @@ param @items: structured<$Item, rw, std430> in handle bind(descriptor 0 1) bind(
 param @reads: structured<uint, ro, std430> in handle bind(descriptor 0 2) bind(t 0 0) bind(buffer 0 2)
 param @raw: bytes<rw> in handle bind(descriptor 0 3) bind(u 0 1) bind(buffer 0 3)
 param @push: cbuffer<$Push, std430> in handle bind(push 0 0) bind(b 0 1) bind(buffer 0 4)
+param @ids: bytes<ro> in handle bind(descriptor 0 4) bind(t 0 1) bind(buffer 0 5)
 fn weight(%0/i: int) -> float {
   %1 = load @cb : cbuffer<$Cb, std140>
   %2 = const_ptr %1 : ptr<uniform, $Cb>
@@ -18,7 +19,8 @@ fn weight(%0/i: int) -> float {
   return %5
 }
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %38 = load @ids : bytes<ro>
+  %0 = byte_load %38, uint(0) : uint3
   %1 = swizzle.x %0 : uint
   %2 = load @cb : cbuffer<$Cb, std140>
   %3 = const_ptr %2 : ptr<uniform, $Cb>
@@ -43,14 +45,32 @@ fn main() -> void {
   %20 = load %19 : uint
   %21 = field_ptr.1 %11 : ptr<storage, uint>
   store %21, %20
-  %22 = load %11 : $Item
   %23 = add %1, uint(1) : uint
   %24 = buf_ptr %10, %23 : ptr<storage, $Item>
-  store %24, %22
+  %39 = field_ptr.0 %11 : ptr<storage, float3>
+  %40 = load %39 : float3
+  %41 = field_ptr.0 %24 : ptr<storage, float3>
+  store %41, %40
+  %42 = field_ptr.1 %11 : ptr<storage, uint>
+  %43 = load %42 : uint
+  %44 = field_ptr.1 %24 : ptr<storage, uint>
+  store %44, %43
+  %45 = field_ptr.2 %11 : ptr<storage, float2>
+  %46 = load %45 : float2
+  %47 = field_ptr.2 %24 : ptr<storage, float2>
+  store %47, %46
   %25 = make const<float3>{ float(1), float(2), float(3) }, %20, zero<float2> : $Item
   %26 = add %1, uint(2) : uint
   %27 = buf_ptr %10, %26 : ptr<storage, $Item>
-  store %27, %25
+  %48 = field.0 %25 : float3
+  %49 = field_ptr.0 %27 : ptr<storage, float3>
+  store %49, %48
+  %50 = field.1 %25 : uint
+  %51 = field_ptr.1 %27 : ptr<storage, uint>
+  store %51, %50
+  %52 = field.2 %25 : float2
+  %53 = field_ptr.2 %27 : ptr<storage, float2>
+  store %53, %52
   %28 = load @raw : bytes<rw>
   %29 = byte_load %28, uint(16) : uint
   %30 = byte_load %28, %29 : float

@@ -1,15 +1,20 @@
 // glsl
 // The variables of a fragment shader.
 input @uv: float2 in input io(TEXCOORD 0 loc 0 sample)
+input @position: float4 in input sys(SV_Position 0)
+input @sample: uint in input sys(SV_SampleIndex 0)
+input @covered: uint in input sys(SV_Coverage 0)
+input @primitive: uint in input sys(SV_PrimitiveID 0)
+input @point: float2 in input sys(SV_PointCoord 0)
 output @color: float4 in output sys(SV_Target 0)
 output @depth: float in output sys(SV_DepthGreaterEqual 0)
 output @mask: uint in output sys(SV_Coverage 0)
 fn fs() -> void {
-  %0 = system_value.SV_Position  : float4
-  %1 = system_value.SV_SampleIndex  : uint
-  %2 = system_value.SV_Coverage  : uint
-  %3 = system_value.SV_PrimitiveID  : uint
-  %4 = system_value.SV_PointCoord  : float2
+  %0 = load @position : float4
+  %1 = load @sample : uint
+  %2 = load @covered : uint
+  %3 = load @primitive : uint
+  %4 = load @point : float2
   %5 = load @uv : float2
   %6 = ddx %5 : float2
   %7 = ddy.fine %5 : float2

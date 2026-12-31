@@ -1,6 +1,7 @@
 // metal wgsl hlsl glsl
 // Conditions whose second part is computed only sometimes. They are operators unless that part has an effect.
 param @hits: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 fn touch(%0/i: uint) -> bool {
   %1 = load @hits : structured<uint, rw, std430>
   %2 = buf_ptr %1, %0 : ptr<storage, uint>
@@ -25,7 +26,8 @@ fn near(%0/x: float, %1/i: uint) -> bool {
   return %3
 }
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %13 = load @ids : bytes<ro>
+  %0 = byte_load %13, uint(0) : uint
   %1 = cast %0 : float
   %2 = call near(%1, %0) : bool
   %3 = if^4 %2 : bool {

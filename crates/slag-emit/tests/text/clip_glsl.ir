@@ -1,10 +1,11 @@
 // glsl
 // The distances of an entry point are arrays whose length GLSL has to be told.
+input @vertex: uint in input sys(SV_VertexID 0)
 output @clip: float[6] in output sys(SV_ClipDistance 0)
 output @cull: float[2] in output sys(SV_CullDistance 0)
 output @pos: float4 in output sys(SV_Position 0)
 fn main() -> void {
-  %0 = system_value.SV_VertexID  : uint
+  %0 = load @vertex : uint
   %1 = cast %0 : float
   %2 = splat %1 : float4
   store @pos, %2

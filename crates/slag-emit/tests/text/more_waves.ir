@@ -1,8 +1,10 @@
 // metal wgsl hlsl glsl
 // What some of the languages have to build from other instructions.
 param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %11 = load @ids : bytes<ro>
+  %0 = byte_load %11, uint(0) : uint
   %1 = gt %0, uint(1) : bool
   %2 = wave.all_equal %0 : bool
   %3 = wave.quad_any %1 : bool

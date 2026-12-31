@@ -5,15 +5,18 @@ struct Scene [std140 size 224 align 16] { lamps: $Lamp[3 by 32] @0, world: float
 struct Cell [std430 size 16 align 8] { at: int2 @0, mass: float @8 }
 param @scene: cbuffer<$Scene, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
 param @cells: structured<$Cell, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+param @ids: bytes<ro> in handle bind(descriptor 0 2) bind(t 0 0) bind(buffer 0 2)
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %40 = load @ids : bytes<ro>
+  %0 = byte_load %40, uint(0) : uint
   %1 = load @scene : cbuffer<$Scene, std140>
   %2 = const_ptr %1 : ptr<uniform, $Scene>
   %3 = field_ptr.0 %2 : ptr<uniform, $Lamp[3 by 32]>
   %4 = elem_ptr %3, %0 : ptr<uniform, $Lamp>
-  %5 = load %4 : $Lamp
-  %6 = field.0 %5 : float3
-  %7 = field.2 %5 : float2
+  %5 = field_ptr.0 %4 : ptr<uniform, float3>
+  %6 = load %5 : float3
+  %41 = field_ptr.2 %4 : ptr<uniform, float2>
+  %7 = load %41 : float2
   %8 = field_ptr.1 %4 : ptr<uniform, float>
   %9 = load %8 : float
   %10 = field_ptr.2 %2 : ptr<uniform, float2[2 by 16]>
@@ -46,7 +49,12 @@ fn main() -> void {
   %37 = make %29, %36 : $Cell
   %38 = load @cells : structured<$Cell, rw, std430>
   %39 = buf_ptr %38, %0 : ptr<storage, $Cell>
-  store %39, %37
+  %42 = field.0 %37 : int2
+  %43 = field_ptr.0 %39 : ptr<storage, int2>
+  store %43, %42
+  %44 = field.1 %37 : float
+  %45 = field_ptr.1 %39 : ptr<storage, float>
+  store %45, %44
   return
 }
 entry compute "main_cs" main threads 1 1 1

@@ -29,6 +29,7 @@
                OpMemberDecorate %Node_std430 0 Offset 0
                OpMemberDecorate %Node_std430 1 Offset 8
                OpDecorate %_ptr_PhysicalStorageBuffer_Node_std430 ArrayStride 16
+               OpDecorate %18 AliasedPointer
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0

@@ -143,14 +143,15 @@ int chosen_0(int a_4, int b_4)
     return _S12 + _S13;
 }
 
-[[kernel]] void main_cs(uint3 dispatchThreadID_0 [[thread_position_in_grid]], int device* out_0 [[buffer(0)]])
+[[kernel]] void main_cs(int device* out_0 [[buffer(0)]], const uint device* ids_0 [[buffer(1)]])
 {
-    uint _S15 = dispatchThreadID_0.x;
-    int _S16 = int(_S15);
-    int _S17 = int(dispatchThreadID_0.y);
-    int _S18 = levels_0(_S16, _S17);
-    int _S19 = crosswise_0(_S16, _S17);
-    int _S20 = search_0(_S16, _S17);
-    int _S21 = twice_0(_S16, _S17, out_0);
-    out_0[_S15] = _S18 + _S19 + (_S20 + _S21) + chosen_0(_S16, _S17);
+    uint3 _S15 = uint3(*(const packed_uint3 device*)((const uchar device*)ids_0 + 0U));
+    uint _S16 = _S15.x;
+    int _S17 = int(_S16);
+    int _S18 = int(_S15.y);
+    int _S19 = levels_0(_S17, _S18);
+    int _S20 = crosswise_0(_S17, _S18);
+    int _S21 = search_0(_S17, _S18);
+    int _S22 = twice_0(_S17, _S18, out_0);
+    out_0[_S16] = _S19 + _S20 + (_S21 + _S22) + chosen_0(_S17, _S18);
 }

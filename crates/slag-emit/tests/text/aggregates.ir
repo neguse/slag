@@ -4,6 +4,7 @@ struct Inner { m: float2x3, list: int[3] }
 struct Outer { inner: $Inner, flags: bool2, pairs: float2[2] }
 struct Out [std430 size 16 align 16] { v: float4 @0 }
 param @out: structured<$Out, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 shared @cells: uint[8] in shared
 static @state: $Outer in private
 fn fill(%0/k: float) -> $Outer {
@@ -38,7 +39,8 @@ fn note(%0/i: uint) -> void {
   return
 }
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %19 = load @ids : bytes<ro>
+  %0 = byte_load %19, uint(0) : uint
   %1 = cast %0 : float
   %2 = call fill(%1) : $Outer
   store @state, %2

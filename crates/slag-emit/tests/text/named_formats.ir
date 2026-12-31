@@ -5,8 +5,10 @@ param @many: tex<2d, float4, wo>[2] in handle bind(descriptor 0 1) bind(u 0 1) b
 param @plain: tex<2d, float4, wo> in handle bind(descriptor 0 3) bind(u 0 3) bind(texture 0 3)
 param @positive: tex<2d, float4, wo, unorm> in handle bind(descriptor 0 4) bind(u 0 4) bind(texture 0 4)
 param @signed: tex<2d, float4, wo, snorm> in handle bind(descriptor 0 5) bind(u 0 5) bind(texture 0 5)
+param @ids: bytes<ro> in handle bind(descriptor 0 6) bind(t 0 0) bind(buffer 0 0)
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %8 = load @ids : bytes<ro>
+  %0 = byte_load %8, uint(0) : uint3
   %1 = swizzle.xy %0 : uint2
   %2 = load @named : tex<2d, float4, wo>
   tex_store %2, %1, zero<float4>

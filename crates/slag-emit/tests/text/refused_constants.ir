@@ -1,8 +1,10 @@
 // metal wgsl hlsl glsl
 // Expressions of constants that a compiler for WGSL would refuse if it computed them.
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %18 = load @ids : bytes<ro>
+  %0 = byte_load %18, uint(0) : uint
   %1 = cast %0 : int
   %2 = div %1, int(0) : int
   %3 = rem const<int2>{ int(7), int(2) }, const<int2>{ int(3), int(0) } : int2

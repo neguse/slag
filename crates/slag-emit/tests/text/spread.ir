@@ -16,7 +16,12 @@ fn main() -> void {
   %9 = make uint(3), %8 : $Row
   %10 = load @rows : structured<$Row, rw, std430>
   %11 = buf_ptr %10, uint(1) : ptr<storage, $Row>
-  store %11, %9
+  %12 = field.0 %9 : uint
+  %13 = field_ptr.0 %11 : ptr<storage, uint>
+  store %13, %12
+  %14 = field.1 %9 : float3
+  %15 = field_ptr.1 %11 : ptr<storage, float3>
+  store %15, %14
   return
 }
 entry compute "main_cs" main threads 1 1 1

@@ -35,12 +35,13 @@ float sum_0(array<float, int(3)> values_0)
     return values_0[int(0)] + values_0[int(1)] + values_0[int(2)];
 }
 
-[[kernel]] void main_0(uint groupIndex_0 [[thread_index_in_threadgroup]], float4 device* out_0 [[buffer(0)]], const float4 device* src_0 [[buffer(1)]])
+[[kernel]] void main_0(float4 device* out_0 [[buffer(0)]], const float4 device* src_0 [[buffer(1)]], const uint device* ids_0 [[buffer(2)]])
 {
-    float4 _S4 = read_0(groupIndex_0, src_0);
-    Ray_0 ray_1 = Ray_0{ _S4.xyz, float3(0.0f, 0.0f, 1.0f) };
+    uint _S4 = *(const uint device*)((const uchar device*)ids_0 + 0U);
+    float4 _S5 = read_0(_S4, src_0);
+    Ray_0 ray_1 = Ray_0{ _S5.xyz, float3(0.0f, 0.0f, 1.0f) };
     bool vec_0;
-    float _S5 = _S4.w;
-    float _S6 = advance_0(&ray_1, _S5, &vec_0);
-    out_0[groupIndex_0] = float4(ray_1.origin_0, sum_0(array<float, int(3)>{ vec_0 ? _S6 : -1.0f, _S5, _S6 }));
+    float _S6 = _S5.w;
+    float _S7 = advance_0(&ray_1, _S6, &vec_0);
+    out_0[_S4] = float4(ray_1.origin_0, sum_0(array<float, int(3)>{ vec_0 ? _S7 : -1.0f, _S6, _S7 }));
 }

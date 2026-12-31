@@ -1,8 +1,10 @@
 // metal wgsl hlsl glsl
 // Instructions that look at other threads of the wave.
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 fn main() -> void {
-  %0 = system_value.SV_DispatchThreadID  : uint3
+  %31 = load @ids : bytes<ro>
+  %0 = byte_load %31, uint(0) : uint3
   %1 = swizzle.x %0 : uint
   %2 = cast %1 : float
   %3 = wave.lane_index  : uint

@@ -1,0 +1,15 @@
+// metal hlsl glsl
+// An element of a list of constants whose index only the shader knows. In WGSL and SPIR-V such a list lies in a variable.
+param @out: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: structured<uint, ro, std430> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
+fn main() -> void {
+  %0 = load @ids : structured<uint, ro, std430>
+  %1 = buf_ptr %0, uint(0) : ptr<storage, uint>
+  %2 = load %1 : uint
+  %3 = elem const<float[3]>{ float(1), float(2), float(3) }, %2 : float
+  %4 = load @out : structured<float, rw, std430>
+  %5 = buf_ptr %4, uint(0) : ptr<storage, float>
+  store %5, %3
+  return
+}
+entry compute "main_cs" main threads 1 1 1

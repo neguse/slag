@@ -8,11 +8,13 @@ RWTexture2D<unorm float4> positive_0 : register(u4);
 
 RWTexture2D<snorm float4> signed_0 : register(u5);
 
+ByteAddressBuffer ids_0 : register(t0);
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
-void main_cs(uint3 dispatchThreadID_0 : SV_DispatchThreadID)
+void main_cs()
 {
-    uint2 _S1 = dispatchThreadID_0.xy;
+    uint2 _S1 = ids_0.Load3(0U).xy;
     named_0[_S1] = (float4)0.0f;
     many_0[1L][_S1] = (float4)0.0f;
     plain_0[_S1] = (float4)0.0f;

@@ -24,12 +24,31 @@ fn main() -> void {
   %12 = make %11, %5, %9 : $Item
   %13 = load @items : structured<$Item, rw, std430>
   %14 = buf_ptr %13, uint(3) : ptr<storage, $Item>
-  store %14, %12
+  %19 = field.0 %12 : float
+  %20 = field_ptr.0 %14 : ptr<storage, float>
+  store %20, %19
+  %21 = field.1 %12 : float
+  %22 = field_ptr.1 %14 : ptr<storage, float>
+  store %22, %21
+  %23 = field.2 %12 : float2
+  %24 = field_ptr.2 %14 : ptr<storage, float2>
+  store %24, %23
   %15 = cast %11 : half
   %16 = make %15, %15, uint16_t(7), %5 : $Tight
   %17 = load @tights : structured<$Tight, rw, std430>
   %18 = buf_ptr %17, uint(1) : ptr<storage, $Tight>
-  store %18, %16
+  %25 = field.0 %16 : half
+  %26 = field_ptr.0 %18 : ptr<storage, half>
+  store %26, %25
+  %27 = field.1 %16 : half
+  %28 = field_ptr.1 %18 : ptr<storage, half>
+  store %28, %27
+  %29 = field.2 %16 : uint16_t
+  %30 = field_ptr.2 %18 : ptr<storage, uint16_t>
+  store %30, %29
+  %31 = field.3 %16 : float
+  %32 = field_ptr.3 %18 : ptr<storage, float>
+  store %32, %31
   return
 }
 entry compute "main_cs" main threads 1 1 1

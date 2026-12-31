@@ -6,6 +6,11 @@ layout(std430, binding = 0) buffer StructuredBuffer_int_t_0
     int _data[];
 } out_0;
 
+layout(std430, binding = 1) readonly buffer ByteAddressBuffer_0
+{
+    uint _data[];
+} ids_0;
+
 int[5000] zeros_0()
 {
     int x[5000] = {};
@@ -25,5 +30,6 @@ List_0 changed_0 = List_0(zeros_0(), 8);
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    out_0._data[gl_LocalInvocationIndex] = fixed_0.numbers_0[gl_LocalInvocationIndex] + changed_0.count_0;
+    uint _S1 = ids_0._data[0U];
+    out_0._data[_S1] = fixed_0.numbers_0[_S1] + changed_0.count_0;
 }

@@ -1,11 +1,13 @@
 // metal wgsl hlsl glsl
 // GLSL gets so many zeros from a function, and no constant can call one.
 param @out: structured<int, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @ids: bytes<ro> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
 struct List { numbers: int[5000], count: int }
 const @fixed: $List in private = const<$List>{ zero<int[5000]>, int(7) }
 static @changed: $List in private = const<$List>{ zero<int[5000]>, int(8) }
 fn main() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %9 = load @ids : bytes<ro>
+  %0 = byte_load %9, uint(0) : uint
   %1 = field_ptr.0 @fixed : ptr<private, int[5000]>
   %2 = elem_ptr %1, %0 : ptr<private, int>
   %3 = load %2 : int

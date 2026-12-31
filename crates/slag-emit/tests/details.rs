@@ -5,9 +5,10 @@ use slag_base::{Diags, Names, Sources, Text};
 use slag_emit::text::{Options, emit};
 use slag_ir::*;
 
-const SOURCE: &str = "static @total: uint in private
+const SOURCE: &str = "static @first: uint in private = uint(3)
+static @total: uint in private
 fn f() -> void {
-  %0 = system_value.SV_GroupIndex  : uint
+  %0 = load @first : uint
   store @total, %0
   %1 = load @total : uint
   %2 = add %1, uint(1) : uint

@@ -1,10 +1,13 @@
 RWStructuredBuffer<int> out_0 : register(u0);
 
+ByteAddressBuffer ids_0 : register(t0);
+
 static const int table_0[2L][3L] = { { 1L, 2L, 3L }, { 4L, 5L, 6L } };
 
 [shader("compute")]
 [numthreads(4, 1, 1)]
-void main_cs(uint groupIndex_0 : SV_GroupIndex)
+void main_cs()
 {
-    out_0[groupIndex_0 % 4U] = table_0[groupIndex_0 % 2U][groupIndex_0 % 3U];
+    uint _S1 = ids_0.Load(0U);
+    out_0[_S1 % 4U] = table_0[_S1 % 2U][_S1 % 3U];
 }
