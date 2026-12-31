@@ -318,6 +318,20 @@ fn the_verifier_finds_wrong_types() {
     );
 }
 
+#[test]
+fn the_verifier_finds_cases_that_are_no_values_of_the_switch() {
+    let switch = |ty: &str, case: &str| {
+        problems_of(&format!(
+            "fn f(%0: {ty}, %1: int) -> void {{ switch^2 %0 {{ case {case} {{ break^2 }} case default {{ break^2 }} }} return }}"
+        ))
+    };
+    assert_eq!(switch("int", "int(1)"), "");
+    for (ty, case) in [("int", "uint(1)"), ("int", "%1"), ("int2", "zero<int2>")] {
+        let p = switch(ty, case);
+        assert!(p.contains("wrong operands: switch"), "{ty} {case}: {p}");
+    }
+}
+
 /// The value of such a parameter is a resource, and only the global says how the code may use it.
 #[test]
 fn the_verifier_finds_code_that_uses_a_parameter_instead_of_its_global() {

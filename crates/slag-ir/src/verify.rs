@@ -549,10 +549,14 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::If => i.regions.len() == 2 && args == [bool_],
             Op::Switch => {
-                let defaults = (0..i.regions.len() as u32)
-                    .filter(|k| b.cases[CaseId(i.data + k)].default)
-                    .count();
-                args.len() == 1 && defaults == 1 && shape(ty(self, 0)?)?.scalar.is_int()
+                let cases = (0..i.regions.len() as u32).map(|k| b.cases[CaseId(i.data + k)]);
+                let defaults = cases.clone().filter(|c| c.default).count();
+                let values = cases.flat_map(|c| b.args.slice(c.values));
+                let mut values = values.map(|v| v.as_const::<ConstId>());
+                args.len() == 1
+                    && defaults == 1
+                    && matches!(ty(self, 0)?, Type::Scalar(s) if s.is_int())
+                    && values.all(|c| c.is_some_and(|c| self.m.const_type(c) == args[0]))
             }
             Op::Break => {
                 let (t, _) = self.target(b, i.data)?;
