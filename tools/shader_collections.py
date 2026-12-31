@@ -78,14 +78,17 @@ def revisions(collection):
     return {collection["repository"]: collection["revision"], **collection.get("needs", {})}
 
 
-def fetch(collection, root):
-    """Gets the repositories that are not there yet, each at its revision and without its history."""
+def fetch(collection, root, part=""):
+    """Gets the repositories that are not there yet, each at its revision and without its history. `part` is a folder that is enough."""
     for repository, revision in revisions(collection).items():
         folder = root / repository
         if folder.exists():
             continue
         folder.mkdir(parents=True)
-        for words in ["init", "-q"], ["fetch", "-q", "--depth", "1", f"https://{repository}", revision], ["checkout", "-q", "FETCH_HEAD"]:
+        calls = [["init", "-q"], ["remote", "add", "origin", f"https://{repository}"]]
+        calls += [["sparse-checkout", "set", part]] if part else []
+        calls += [["fetch", "-q", "--depth", "1", *(["--filter=blob:none"] if part else []), "origin", revision]]
+        for words in [*calls, ["checkout", "-q", "FETCH_HEAD"]]:
             subprocess.run(["git", "-C", str(folder), *words], check=True)
 
 

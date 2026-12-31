@@ -61,11 +61,19 @@ fn round_up(n: u64, align: u64) -> u64 {
     n.div_ceil(align.max(1)).saturating_mul(align.max(1))
 }
 
-/// The value of variables that nothing was stored in. It is the same everywhere and easy to recognise.
+/// What variables hold that nothing was stored in, as a number and as a truth. It is the same everywhere and easy to recognise.
+///
+/// A build with the variable `SLAG_UNSET` has other contents. Results that differ between the two depend on something that the program does not set.
+const UNSET: (u64, u64) = match option_env!("SLAG_UNSET") {
+    None => (0xcdcd_cdcd_cdcd_cdcd, 1),
+    Some(_) => (0x3f5a_4b5a_3f5a_4b5a, 0),
+};
+
+/// The value of variables that nothing was stored in.
 pub fn undefined(kind: Kind) -> u64 {
     match kind {
-        Kind::Scalar(s) => s.wrap(0xcdcd_cdcd_cdcd_cdcd),
-        Kind::WideBool => 1,
+        Kind::Scalar(s) => s.wrap(UNSET.0),
+        Kind::WideBool => UNSET.1,
         _ => 0,
     }
 }

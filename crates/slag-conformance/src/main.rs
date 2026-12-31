@@ -40,6 +40,7 @@ use bind::Machine;
 use diagnostics::Expectation;
 use directive::{Directive, Kind};
 use gpu::Runner;
+use job::Pipeline;
 use ledger::{Key, Ledger, Row, State, Verdict};
 use rewrite::Rewrites;
 use runner::{Lab, Outcome};
@@ -60,6 +61,7 @@ commands
             the expected ones and `passes.tsv` does not say why
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
+  jobs      print the path and the job file of each compute test
   list      print the selected lines
 
 selection
@@ -245,6 +247,7 @@ impl Options {
             "check" => self.check(),
             "expect" => self.expect(),
             "passes" => self.passes(),
+            "jobs" => self.jobs(),
             "summary" => {
                 print!("{}", report::summary(&self.read_ledger()?));
                 Ok(true)
@@ -265,6 +268,29 @@ impl Options {
             }
             _ => Err(USAGE.into()),
         }
+    }
+
+    /// Prints what the compute tests run with, for tools that run other programs in their place.
+    fn jobs(&self) -> Result<bool, String> {
+        let missing = "`--source` or SLANG_SOURCE is needed";
+        let root = self.source.as_ref().ok_or(missing)?;
+        for test in work::tests(root)? {
+            if !matches!(test.kind, Kind::ComputeCpu | Kind::ComputeGpu) {
+                continue;
+            }
+            let options = job::options(&test.directive, &test.path)?;
+            if options.pipeline != Pipeline::Compute {
+                continue;
+            }
+            let path = root.join(&test.path);
+            let source = fs::read(&path).map_err(|error| format!("{}: {error}", test.path))?;
+            let inputs = test_input::parse(&String::from_utf8_lossy(&source));
+            // The ledger says why a test has none.
+            if let Ok(text) = inputs.and_then(|inputs| job::print(&options, &inputs)) {
+                print!("test {}\n{text}", test.path);
+            }
+        }
+        Ok(true)
     }
 
     fn side(&self) -> Side {

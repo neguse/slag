@@ -26,6 +26,8 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: never
   CARGO_PROFILE_DEV_DEBUG: 0
+  # The tools for mixed programs look here.
+  MIXED_SOURCES: target/collections
   TIMES: ${{ inputs.times || '4' }}
   TESTS: ${{ inputs.tests }}
 
@@ -59,6 +61,12 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
       - name: Get what is missing
         run: python3 tools/check.py --fetch-only values inference gradients places gpu
+      - uses: actions/cache@v6
+        with:
+          path: target/collections
+          key: mixed-${{ hashFiles('tools/shader-collections/*.json', 'tools/mixed.py') }}
+      - name: Get the programs that others are made of
+        run: python3 tools/mixed.py --fetch
       # Every run has another number, so no program comes twice. The usual programs have small numbers.
       - name: Try new programs
         run: python3 tools/seeds.py --first $((GITHUB_RUN_NUMBER * 100000000)) --times "$TIMES" --part ${{ matrix.part }} --out seeds-${{ matrix.part }}.jsonl $TESTS

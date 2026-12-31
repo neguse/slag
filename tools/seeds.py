@@ -26,6 +26,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -55,6 +56,8 @@ TESTS = {
         100,
         uses=("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "METAL_RUN", "SLANG_BIN"),
     ),
+    "mixed": Test("whether slag accepts programs of parts of real ones, against upstream", 2000, needs=("SLANG_BIN", "SLANG_SOURCE")),
+    "mixed_values": Test("what programs of parts of upstream's tests compute, against upstream", 400, needs=("SLANG_BIN", "SLANG_SOURCE")),
     "sources": Test("damaged sources", 3000, "slag-syntax", "random_mistakes"),
     "damaged": Test("damaged texts of the IR", 4000, "slag", "a_damaged_text"),
     "derivatives": Test("derivatives in both directions, against differences", 60, "slag", "derivatives_agree_with"),
@@ -158,15 +161,17 @@ def of_rust(name, program, function, numbers, env):
 
 
 def of_python(name, slagc, numbers, env):
-    """What fails in one of the tools with these programs."""
+    """What fails in one of the tools with these programs, and how often the tool says what about the others."""
     words = [sys.executable, str(check.TOOLS / f"{name}.py"), "--slagc", slagc]
     words += ["--first", str(numbers.start), "--programs", str(len(numbers))]
     done = subprocess.run(words, env=env, capture_output=True, text=True, errors="replace")
     said = done.stdout + done.stderr
     found = re.findall(r"error: program (\d+): (.*)", said)
+    counts = {what: int(n) for n, what in re.findall(r"(?m)^ +(\d+) (\S.*)$", said)}
     if not found and done.returncode != 0:
-        return [Failure(name, numbers.start, f"the tool ends with the code {done.returncode}: {plain(said[-200:])}", said[-20000:])]
-    return [Failure(name, int(n), plain(why), why) for n, why in found]
+        why = f"the tool ends with the code {done.returncode}: {plain(said[-200:])}"
+        return [Failure(name, numbers.start, why, said[-20000:])], counts
+    return [Failure(name, int(n), plain(why), why) for n, why in found], counts
 
 
 def built(names, env):
@@ -176,18 +181,28 @@ def built(names, env):
     """
     packages = sorted({TESTS[n].package for n in names} - {""})
     calls = [["test", "--no-run", *(w for p in packages for w in ("-p", p))]] if packages else []
+    if "mixed" in names or "mixed_values" in names:
+        calls += [["build", "-p", "slag-syntax", "--example", "parts"], ["build", "-p", "slag-conformance"]]
     if any(not TESTS[n].package for n in names):
         calls.append(["build", "-p", "slag-cli"])
     programs, slagc = collections.defaultdict(list), None
-    for words in calls:
+
+    def build(words, env):
         done = subprocess.run(["cargo", *words, "--message-format", "json"], cwd=check.ROOT, env=env, stdout=subprocess.PIPE, text=True)
         if done.returncode != 0:
             sys.exit("the tests cannot be built")
-        for message in map(json.loads, done.stdout.splitlines()):
-            if message.get("executable") and message["profile"]["test"]:
-                programs[pathlib.Path(message["manifest_path"]).parent.name].append(message["executable"])
-            elif message.get("executable") and message["target"]["name"] == "slagc":
-                slagc = message["executable"]
+        return [m for m in map(json.loads, done.stdout.splitlines()) if m.get("executable")]
+
+    if "mixed_values" in names:
+        # The usual build takes its place, so it gets another name.
+        (other,) = build(["build", "-p", "slag-cli"], {**env, "SLAG_UNSET": "1"})
+        other = pathlib.Path(other["executable"])
+        shutil.copy2(other, other.with_name(f"slagc-unset{other.suffix}"))
+    for message in (m for words in calls for m in build(words, env)):
+        if message["profile"]["test"]:
+            programs[pathlib.Path(message["manifest_path"]).parent.name].append(message["executable"])
+        elif message["target"]["name"] == "slagc":
+            slagc = message["executable"]
     return programs, slagc
 
 
@@ -224,13 +239,14 @@ def run(options):
     def work(call):
         name, function, how, words = call
         start = time.monotonic()
-        failures = how(*words)
+        failures, counts = how(*words) if how is of_python else (how(*words), {})
         return {
             "test": name,
             "function": function,
             "programs": len(words[-2]),
             "seconds": round(time.monotonic() - start, 1),
             "failures": [dataclasses.asdict(f) for f in failures],
+            "counts": counts,
         }
 
     # The tools and some tests use all processors by themselves, but wait for other programs most of the time.
@@ -265,6 +281,14 @@ def table(rows):
         for (name, why), found in sorted(some.items(), key=lambda c: -len(c[1])):
             first = ", ".join(f"{f} {n}".strip() for n, f in sorted(found)[:3])
             lines.append(f"| {name} | {len(found)} | {why.replace('|', '/')} | {first} |")
+    answers = collections.Counter()
+    for row in rows:
+        answers.update({(row["test"], what): n for what, n in row["counts"].items()})
+    if answers:
+        lines += ["", "| Test | Programs | Answer |", "|---|---|---|"]
+    order = list(TESTS)
+    for (name, what), n in sorted(answers.items(), key=lambda a: (order.index(a[0][0]), -a[1])):
+        lines.append(f"| {name} | {n} | {what.replace('|', '/')} |")
     return "\n".join(lines)
 
 
