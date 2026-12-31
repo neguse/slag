@@ -67,7 +67,7 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
         let b = &mut funcs[f].body;
         for k in 0..b.order.len() {
             let id = b.order.as_slice()[k];
-            let i = b.insts[id];
+            let mut i = b.insts[id];
             if !matches!(
                 i.op,
                 Op::TexSample | Op::TexGather | Op::TexLoad | Op::TexLod
@@ -82,6 +82,10 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             let Type::Texture(t) = tables.types.get(ty) else {
                 continue;
             };
+            if i.op == Op::TexSample {
+                compare_first_level(&tables, b, id, t.combined);
+                i = b.insts[id];
+            }
             let s = Sample::from_bits(i.data);
             if t.shape == TexShape::Cube && s.offset && i.op != Op::TexLod {
                 let args = b.insts[id].args;
@@ -133,6 +137,22 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             funcs[f].body = Copier::run(&funcs[f].body, edit);
         }
     }
+}
+
+/// Every version of Direct3D can compare with the texels of the first level, but only the later ones with those of any level.
+fn compare_first_level(t: &Tables<'_>, b: &mut Body<Mono>, id: InstId, is_combined: bool) {
+    let i = b.insts[id];
+    let s = Sample::from_bits(i.data);
+    // The texture, its sampler if that is not in it, the place, and the number to compare with come before the level.
+    let level = 4 - is_combined as usize;
+    let is_first = |v: Val| Facts::<Mono>::every(t, v).is_some_and(|(_, bits)| bits == 0);
+    if s.level != Level::Explicit || !s.compare || !is_first(b.args(id)[level]) {
+        return;
+    }
+    b.args.slice_mut(i.args).copy_within(level + 1.., level);
+    b.insts[id].args = Range::new(i.args.start, i.args.end - 1);
+    let level = Level::Zero;
+    b.insts[id].data = Sample { level, ..s }.to_bits();
 }
 
 /// The offsets of an instruction, which stand behind its other operands.

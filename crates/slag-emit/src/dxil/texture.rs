@@ -232,13 +232,8 @@ impl Emitter<'_> {
             }
             (true, Level::Zero) => op::SAMPLE_CMP_LEVEL_ZERO,
             (true, Level::Explicit) => {
-                let level = plain_level(self);
-                if level == self.real(float, 0.0) {
-                    op::SAMPLE_CMP_LEVEL_ZERO
-                } else {
-                    list.push(level);
-                    op::SAMPLE_CMP_LEVEL
-                }
+                list.push(plain_level(self));
+                op::SAMPLE_CMP_LEVEL
             }
             (compare, Level::Gradient) => {
                 for g in p.gradient? {

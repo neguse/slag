@@ -336,8 +336,8 @@ fn models(platform: &Platform) -> (u8, u8) {
     match newest {
         // Without a choice the numbers of the version are zero.
         Some(newest) => (platform.version.1.min(newest), newest),
-        // DXIL begins with 6.0, so a profile from before cannot be a limit.
-        None => (0, NEWEST),
+        // DXIL begins with 6.0, so a profile from before allows no more than that.
+        None => (0, 0),
     }
 }
 
