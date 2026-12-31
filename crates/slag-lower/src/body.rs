@@ -2213,12 +2213,13 @@ impl Lower<'_> {
         else {
             return false;
         };
-        let callee = callee_of(self.w, TermId(i.data));
-        let is_new = i.op == Op::Call
-            && i.results.first() == made
-            && i.args.is_empty()
-            && !callee.is_none()
-            && self.w.kind(callee) == Kind::Ctor;
+        let is_call = i.op == Op::Call && i.results.first() == made && i.args.is_empty();
+        // The number of any other instruction names no function.
+        let callee = match is_call {
+            true => callee_of(self.w, TermId(i.data)),
+            false => Sym::NONE,
+        };
+        let is_new = !callee.is_none() && self.w.kind(callee) == Kind::Ctor;
         if let (true, Some(v)) = (is_new, made) {
             self.told.empty.insert(v);
         }

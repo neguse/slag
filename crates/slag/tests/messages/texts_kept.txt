@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a text that is known only when the shader runs yet
+  --> texts_kept.slang:10:25
+   |
+10 |     static const String kept = name;
+   |                         ^^^^
+   |
+help: write the text as a constant
+

@@ -1616,3 +1616,26 @@ entry compute "main" main threads 1 1 1
         "struct Item [c size 40 align 8 differs] { inner: $Inner @0, on: uint8_t @32 }"
     );
 }
+
+/// Memory that no layout describes holds pointers in the same types as the values of the program.
+#[test]
+fn a_payload_holds_pointers_to_pointers() {
+    let text = r#"
+struct Way { at: ptr<device, ptr<device, uint>>, n: uint }
+static @way: $Way in ray_payload_in entry 0
+param @start: ptr<device, ptr<device, uint>> in uniform
+fn main() -> void {
+  %0 = load @start : ptr<device, ptr<device, uint>>
+  %1 = field_ptr.0 @way : ptr<ray_payload_in, ptr<device, ptr<device, uint>>>
+  store %1, %0
+  return
+}
+entry miss "main" main
+"#;
+    let said = stored(Platform::new(Lang::Spirv), text);
+    println!("{said}");
+    assert!(
+        said.contains("field_ptr.0 @way : ptr<ray_payload_in, ptr<device, $Pointer>>"),
+        "{said}"
+    );
+}

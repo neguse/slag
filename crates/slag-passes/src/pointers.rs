@@ -8,10 +8,17 @@
 //! Where the flow of control joins, only these indices are left of the pointer, and the address is made again from them.
 //! The function that takes an address and the one that follows it have to be the same, so [`wants_inlining`] says which calls have to go before.
 
+use crate::asm::Foreign;
 use crate::facts::{Facts, Tables, split};
 use crate::shown;
-use slag_base::{Code, Diag, Diags, List, Loc, Range, Severity, Span, Table};
+use slag_base::{Code, Diag, Diags, List, Loc, Names, Range, Severity, Span, Table};
 use slag_ir::*;
+
+/// What no target but Metal has, and what to do instead.
+pub(crate) const KEPT: (&str, &str) = (
+    "a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target",
+    "keep an index into the buffer instead of the pointer",
+);
 
 fn is_device(t: Type) -> bool {
     matches!(t, Type::Ptr { space, .. } if space.is_device())
@@ -41,7 +48,7 @@ pub fn are_needed(m: &Module<Mono>) -> bool {
             has_shared && vs.iter().any(|v| is_shared(m.types.get(b.values[v])))
         };
         b.order.as_slice().iter().any(|&i| match b.insts[i].op {
-            Op::PtrCast | Op::PtrOffset => b.args(i).first().is_some_and(is_place),
+            Op::PtrCast | Op::PtrOffset | Op::PtrToInt => b.args(i).first().is_some_and(is_place),
             Op::Asm | Op::Native | Op::NativeRead => b.insts[i].results.iter().any(|v| {
                 let ty = m.types.get(b.values[v]);
                 matches!(ty, Type::Ptr { .. }) && !is_device(ty)
@@ -67,7 +74,7 @@ pub fn wants_inlining(m: &Module<Mono>, f: FuncId) -> bool {
 /// Reports what is done with a pointer to a variable that nothing has set, or that is null. Each function gets one report.
 ///
 /// Only Metal has a number for such a pointer. Everywhere else a pointer is its place, and here there is none.
-pub fn check_unset(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
+pub fn check_unset(m: &Module<Mono>, order: &[FuncId], names: &Names, diags: &mut Diags) {
     let leads_nowhere = |v: &Val| match v.as_const().map(|c| m.consts.get(c)) {
         Some(Const::Zero(t) | Const::Undef(t)) => {
             matches!(m.types.get(*t), Type::Ptr { space, .. } if !space.is_device())
@@ -76,15 +83,18 @@ pub fn check_unset(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
     };
     for &f in order {
         let b = &m.funcs[f].body;
-        let mut all = b.order.as_slice().iter();
-        if !all.any(|&i| b.args(i).iter().any(leads_nowhere)) {
+        // Such an operand of code of the target can stand for its type.
+        let is_wrong = |i: InstId| {
+            let mut all = b.args(i).iter().enumerate();
+            all.any(|(k, v)| {
+                let code = || Foreign::of(names, &b.insts[i]);
+                leads_nowhere(v) && !code().is_some_and(|c| c.takes_type(k as u32))
+            })
+        };
+        if !b.order.as_slice().iter().any(|&i| is_wrong(i)) {
             continue;
         }
-        let first = b
-            .walk()
-            .into_iter()
-            .find(|&i| b.args(i).iter().any(leads_nowhere));
-        if let Some(i) = first {
+        if let Some(i) = b.walk().into_iter().find(|&i| is_wrong(i)) {
             let what = "the pointer that is used here leads to no variable";
             let at = Span::at(b.insts[i].loc, 1);
             let d = Diag::new(Severity::Error, Code::UNSUPPORTED, at, what);
@@ -644,8 +654,12 @@ impl Follow<'_, '_> {
 
     // Comparisons.
 
-    /// Answers a comparison of addresses as numbers. Gives `None` when the answer is not known.
-    fn compared(&mut self, c: C, op: Op, args: &[Val]) -> Option<Val> {
+    /// Answers a comparison of addresses as numbers. Gives `None` when the answer is not known, or when it is no answer but a number.
+    fn compared(&mut self, c: C, op: Op, args: &[Val], ty: TypeId) -> Option<Val> {
+        let flag = Facts::<Mono>::bool_ty(self.t);
+        if ty != flag {
+            return None;
+        }
         let of = |x: &Self, v: &Val| v.as_value().and_then(|v| x.numbers[v]);
         let known = |x: &mut Self, answer: bool| {
             let answer = Const::Scalar(Scalar::Bool, answer as u64);
@@ -684,7 +698,6 @@ impl Follow<'_, '_> {
             return known(self, matches!(op, Op::Eq | Op::Le | Op::Ge));
         };
         let (x, y) = (self.unsigned(c, x), self.unsigned(c, y));
-        let flag = Facts::<Mono>::bool_ty(self.t);
         Some(c.out.val(op, 0, &[x, y], flag))
     }
 
@@ -706,9 +719,7 @@ impl Follow<'_, '_> {
             ));
             return;
         }
-        let what = "a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target";
-        let help = "keep an index into the buffer instead of the pointer";
-        self.unsupported(loc, what, help);
+        self.unsupported(loc, KEPT.0, KEPT.1);
     }
     /// Whether a value of the old body can be used after this construct.
     fn is_visible(&self, root: Val, construct: InstId) -> bool {
@@ -912,17 +923,28 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
                     return true;
                 }
                 if args.iter().any(|a| has_number(self, a)) {
-                    let v = result.expect("a comparison has a result");
-                    let new = self.compared(c, i.op, args);
-                    let new = new.unwrap_or_else(|| {
-                        self.unsupported(
-                            i.loc,
+                    let ty = result.map(|v| src.values[v]);
+                    if let (Some(v), Some(ty)) = (result, ty)
+                        && let Some(new) = self.compared(c, i.op, args, ty)
+                    {
+                        c.map(v, new);
+                        return true;
+                    }
+                    let (what, help) = match ty == Some(Facts::<Mono>::bool_ty(self.t)) {
+                        true => (
                             "a comparison of pointers into different places on this target",
                             "compare indices instead of pointers",
-                        );
-                        self.undef(src.values[v])
-                    });
-                    c.map(v, new);
+                        ),
+                        false => (
+                            "the address of a buffer element or a variable as a number on this target",
+                            "use an index instead of the address",
+                        ),
+                    };
+                    self.unsupported(i.loc, what, help);
+                    for v in i.results.iter() {
+                        let none = self.undef(src.values[v]);
+                        c.map(v, none);
+                    }
                     return true;
                 }
                 if args.iter().any(|a| self.place(*a).is_some()) {

@@ -1,0 +1,18 @@
+warning[E41016]: 'first' is used here, but nothing has set it before
+ --> queries_from_asm.slang:9:26
+  |
+8 |     RayQuery<0> first;
+  |                 ----- it is declared without a value
+9 |     RayQuery<0> second = spirv_asm { result:$$RayQuery<0> = OpCopyObject $first; };
+  |                          ^^^^^^^^^
+  |
+help: set 'first' first, or give it a value where it is declared
+
+error[S0001]: slag does not support copies of a ray query or a hit object yet
+ --> queries_from_asm.slang:9:26
+  |
+9 |     RayQuery<0> second = spirv_asm { result:$$RayQuery<0> = OpCopyObject $first; };
+  |                          ^^^^^^^^^
+  |
+help: use one variable, and pass it to functions as 'inout'
+

@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target yet
+ --> variables_kept.slang:5:8
+  |
+5 | struct Entry
+  |        ^^^^^
+  |
+help: keep an index into the buffer instead of the pointer
+

@@ -13,6 +13,7 @@
 use crate::doubles;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::ops;
+use crate::pointers;
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Map, Set, Span, Table, text};
 use slag_ir::*;
@@ -823,6 +824,13 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             "write the text as a constant",
         ));
     }
+    let leads_to_variable =
+        |t: TypeId| matches!(m.types.get(t), Type::Ptr { space, .. } if !space.is_device());
+    if platform.lang != Lang::Metal
+        && let Some(place) = kept(m, &leads_to_variable)
+    {
+        diags.push(Diag::unsupported(place, pointers::KEPT.0, pointers::KEPT.1));
+    }
     let missing = |t: TypeId| match m.types.get(t) {
         Type::CoopMat { .. } => !platform.has_coop_mat(),
         t => t.is_coop_matrix_or_tensor() && !platform.has_tensors(),
@@ -957,6 +965,14 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
             return Some(f.span);
         }
     }
+    kept(m, &is)
+}
+
+/// Where something would have to keep a value of such a type.
+fn kept<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
+    if let Some((_, g)) = m.globals.iter().find(|(_, g)| is(g.ty)) {
+        return Some(g.span);
+    }
     let inside = |t: Type| match t {
         Type::Ptr { to, .. } => is(to),
         Type::Array { elem, .. }
@@ -973,7 +989,7 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
     };
     let other = || m.types.iter().any(|(_, t)| inside(t));
     let field = m.structs.iter().find_map(field);
-    field.or_else(|| other().then(|| place_of(m, &is)))
+    field.or_else(|| other().then(|| place_of(m, is)))
 }
 
 /// Where such a type comes into the program, for a message about it.

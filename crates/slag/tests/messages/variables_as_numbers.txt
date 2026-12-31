@@ -1,0 +1,8 @@
+error[S0001]: slag does not support the address of a buffer element or a variable as a number on this target yet
+  --> variables_as_numbers.slang:23:32
+   |
+23 |     result[2] = bit_cast<uint2>(p).y;
+   |                                ^
+   |
+help: use an index instead of the address
+

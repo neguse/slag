@@ -294,7 +294,7 @@ pub(crate) fn legalize(
     clean_all(&mut m, &order);
     assert_valid(&m, names, "splitting resources");
     if platform.lang != Lang::Metal {
-        pointers::check_unset(&m, &order, diags);
+        pointers::check_unset(&m, &order, names, diags);
         if diags.errors() != sound {
             return None;
         }

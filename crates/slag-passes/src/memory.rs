@@ -793,10 +793,13 @@ impl Context<'_> {
         }
         let new = match m.types.get(ty) {
             Type::Ptr { to, space } if space.is_device() => self.pointer(m, to, space, Span::NONE),
-            Type::Ptr {
-                to,
-                space: space @ (Space::Local | Space::Private | Space::Shared | Space::Payload),
-            } => {
+            // Everything else holds values of the program. What lies where layout says gets its type where a step leads to it.
+            Type::Ptr { to, space }
+                if !matches!(
+                    space,
+                    Space::Uniform | Space::Storage | Space::Push | Space::Handle
+                ) =>
+            {
                 let to = self.value(m, to);
                 m.types.ptr(to, space)
             }
