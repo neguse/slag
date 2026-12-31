@@ -33,6 +33,67 @@ fn settled(text: &str) -> String {
     text
 }
 
+/// The code does not grow with the length of an array.
+#[test]
+fn long_arrays_move_in_a_loop() {
+    expect(
+        &settled(
+            r#"
+shared @turns: float2x3[-1] in shared
+fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {
+  %1 = elem_ptr @turns, %0 : ptr<shared, float2x3>
+  store %1, zero<float2x3>
+  dispatch_mesh uint(1), uint(1), uint(1), @turns
+  return
+}
+entry amplification "main" main threads 2 1 1 params(0) note(void)
+"#,
+        ),
+        r#"
+shared @turns#0: float2x3[4294967295] in shared
+shared @turns#1: float2x3[4294967295 by 24] in shared
+fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {
+  %1 = elem_ptr @turns#0, %0 : ptr<shared, float2x3>
+  store %1, zero<float2x3>
+  barrier.sync.shared
+  loop^3 (%2: uint = uint(0)) {
+    %3 = lt %2, uint(4294967295) : bool
+    if^5 %3 {
+      break^5
+    } else {
+      break^3
+    }
+    %4 = elem_ptr @turns#0, %2 : ptr<shared, float2x3>
+    %5 = elem_ptr @turns#1, %2 : ptr<shared, float2x3>
+    %6 = load %4 : float2x3
+    store %5, %6
+    continue^3
+  } step () {
+    %7 = add %2, uint(1) : uint
+    next^3 %7
+  }
+  dispatch_mesh uint(1), uint(1), uint(1), @turns#1
+  return
+}
+entry amplification "main" main threads 2 1 1
+"#,
+    );
+    // Short arrays inside of each other hold just as many.
+    let nested = settled(
+        r#"
+shared @turns: float2x3[16][16][16][16][16][16] in shared
+fn main() -> void {
+  %0 = load @turns : float2x3[16][16][16][16][16][16]
+  store @turns, %0
+  dispatch_mesh uint(1), uint(1), uint(1), @turns
+  return
+}
+entry amplification "main" main threads 2 1 1 params() note(void)
+"#,
+    );
+    assert!(nested.lines().count() < 2000, "{nested}");
+}
+
 /// Each matrix of an array moves by itself, and the array has a distance only where others see it.
 #[test]
 fn a_stage_takes_and_gives_matrices_one_by_one() {

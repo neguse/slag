@@ -287,14 +287,14 @@ fn needed(b: &Body<Mono>) -> Table<ValueId, bool> {
 
 /// How much is in a value.
 #[derive(Clone, Copy)]
-struct Extent {
+pub struct Extent {
     /// Numbers, vectors and matrices. All of them count as one here, and so do arrays whose length the host sets.
-    parts: u64,
+    pub parts: u64,
     /// The same, but with one element of each array.
     lists: u64,
 }
 
-fn extent(t: &Tables, ty: TypeId, known: &mut Map<TypeId, Extent>) -> Extent {
+pub fn extent(t: &Tables, ty: TypeId, known: &mut Map<TypeId, Extent>) -> Extent {
     if let Some(&e) = known.get(&ty) {
         return e;
     }

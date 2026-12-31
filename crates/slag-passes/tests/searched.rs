@@ -115,6 +115,19 @@ fn an_unknown_index_needs_memory() {
     );
 }
 
+/// Direct3D takes any index for a cooperative matrix, but no variable of the program can be one.
+#[test]
+fn a_cooperative_matrix_is_no_table_of_direct3d() {
+    let text = r#"
+        fn main(%0/i: uint) -> float {
+          %1 = elem zero<coopmat<float, 4, 16, sum, workgroup>>, %0 : float
+          return %1
+        }
+        "#;
+    check(Lang::Dxil, text, text);
+    check(Lang::Hlsl, text, text);
+}
+
 #[test]
 fn an_array_of_constants_is_a_table_on_every_target() {
     check(

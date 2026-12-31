@@ -6,6 +6,8 @@
 //! So what others see has types of its own. Those inside of the program say nothing about the order, and at the border each matrix moves by itself.
 
 use crate::facts::{Facts, Shape, Tables, split};
+use crate::repeat::{Repeat, UNROLLED};
+use crate::tables::extent;
 use crate::{calls, taken};
 use slag_base::{Diags, List, Map, Set, Table};
 use slag_ir::borders::{handed_on, type_handed_on};
@@ -832,6 +834,9 @@ fn guard(
     }
 }
 
+/// The most parts of an array that are moved one by one. Short arrays inside of each other have more of them.
+const PARTS: u64 = 1 << 8;
+
 /// Moves values between two types that differ only in what they say about matrices.
 struct Mover<'a, 'b> {
     t: &'a mut Tables<'b>,
@@ -849,6 +854,47 @@ struct Step {
 }
 
 impl Mover<'_, '_> {
+    /// The length and the types of the elements of two arrays, if there are too many of these for a line of code for each.
+    fn long(&mut self, from: TypeId, to: TypeId) -> Option<(u32, [TypeId; 2])> {
+        if from == to && !is_list(self.t.types, to) {
+            return None;
+        }
+        match [from, to].map(|t| Facts::<Mono>::shape(self.t, t)) {
+            [Shape::Array(a, n), Shape::Array(b, _)]
+                if n > UNROLLED || extent(self.t, to, &mut Map::new()).parts > PARTS =>
+            {
+                Some((n, [a, b]))
+            }
+            _ => None,
+        }
+    }
+    fn variable(&mut self, ty: TypeId) -> Val {
+        let ptr = Facts::<Mono>::local(self.t, ty);
+        self.out.val(Op::Var, 0, &[], ptr)
+    }
+    /// Writes an array, or what is at an address, to a place of the other type, one element in each round of a loop.
+    fn give_long(&mut self, place: Val, v: Val, from: TypeId, (n, elems): (u32, [TypeId; 2])) {
+        let mut v = v;
+        if v.as_value().is_none() && Facts::<Mono>::ty_of(self.t, self.out, v) == from {
+            // A loop finds nothing in a list that stands in the code.
+            let var = self.variable(from);
+            self.out.emit(Op::Store, 0, &[var, v], &[]);
+            v = var;
+        }
+        let n = Facts::<Mono>::uint(self.t, n);
+        let l = Repeat::open(self.t, self.out, n);
+        let [from, to] = elems;
+        let [v, place] = [(v, from), (place, to)].map(|(array, elem)| {
+            let is = Facts::<Mono>::ty_of(self.t, self.out, array);
+            let (op, ty) = match self.t.types.get(is) {
+                Type::Ptr { space, .. } => (Op::ElemPtr, self.t.types.ptr(elem, space)),
+                _ => (Op::Elem, elem),
+            };
+            self.out.val(op, 0, &[array, l.round], ty)
+        });
+        self.give(place, v, from, to);
+        l.close(self.t, self.out);
+    }
     /// The parts of both types, and nothing for what moves as a whole. An array of matrices never does.
     fn parts(&mut self, from: TypeId, to: TypeId) -> List<[Step; 2]> {
         let both = |is_field, number, a, b| {
@@ -908,6 +954,12 @@ impl Mover<'_, '_> {
     }
     /// Each part names the whole way to it, so that nothing between has to be a value of its own.
     fn take_part(&mut self, v: Val, way: &mut List<Step>, from: TypeId, to: TypeId) -> Val {
+        if let Some(long) = self.long(from, to) {
+            let part = way.iter().fold(v, |v, &s| self.step(v, s));
+            let var = self.variable(to);
+            self.give_long(var, part, from, long);
+            return self.out.val(Op::Load, 0, &[var], to);
+        }
         let parts = self.parts(from, to);
         if parts.is_empty() {
             let part = way.iter().fold(v, |v, &s| self.step(v, s));
@@ -923,6 +975,9 @@ impl Mover<'_, '_> {
     }
     /// Writes a value, or what is at an address, to a place of the other type.
     fn give(&mut self, place: Val, v: Val, from: TypeId, to: TypeId) {
+        if let Some(long) = self.long(from, to) {
+            return self.give_long(place, v, from, long);
+        }
         let parts = self.parts(from, to);
         if parts.is_empty() {
             let v = self.value(v, from);

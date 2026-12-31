@@ -60,7 +60,8 @@ fn make_tables(m: &mut Module<Mono>, strict: bool, names: &mut Names) -> Map<Con
             {
                 let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
                 let wanted = match t.types.get(ty) {
-                    Type::Matrix { .. } => strict,
+                    // Elsewhere these take any index, and no variable of a program for Direct3D can be a cooperative matrix.
+                    Type::Matrix { .. } | Type::CoopMat { .. } => strict,
                     ty => is_large(ty),
                 };
                 if wanted && !Facts::<Mono>::is_undef(&t, Val::constant(k)) {
