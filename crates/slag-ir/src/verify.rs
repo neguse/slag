@@ -212,7 +212,7 @@ fn problems<P: Expanded>(m: &Module<P>, names: &Names) -> List<Problem> {
 /// The constants that the program uses, and those that they are made of.
 ///
 /// A constant that a pass has replaced stays in the table, so it may calculate with something that is no constant any more.
-fn used_constants<P: Expanded>(m: &Module<P>) -> Set<ConstId> {
+pub fn used_constants<P: Expanded>(m: &Module<P>) -> Set<ConstId> {
     let mut open: List<ConstId> = m.globals.iter().filter_map(|(_, g)| g.init).collect();
     open.extend(m.types.iter().filter_map(|(_, t)| match t {
         Type::LateArray { len, .. } => Some(len),

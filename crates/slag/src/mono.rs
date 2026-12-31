@@ -11,7 +11,10 @@ use slag_base::{
     Code, Diag, Diags, List, Loc, Meter, Names, Set, Severity, Shared, SourceId, Sources, Span,
     Text, text,
 };
-use slag_ir::{EntryParam, Module, Mono, Offer, Room, Rule};
+use slag_ir::{
+    Const, EntryParam, Global, GlobalKind, Mode, Module, Mono, Offer, Op, Room, Rule, Scalar,
+    Space, Type,
+};
 
 /// The text is no program.
 const UNREADABLE: Code = Code::own(400);
@@ -274,6 +277,62 @@ fn only_before_the_back_half(m: &Module<Mono>, names: &Names) -> List<Text> {
     if m.roots().is_empty() && !m.funcs.is_empty() {
         problems.push("there are functions, but no 'entry' starts one".into());
     }
+    // Every other address is that of something in the program, and the passes look for it.
+    let is_lost = |t| matches!(m.ty(t), Type::Ptr { space, .. } if !space.is_device() && space != Space::Shared);
+    for (_, g) in m.globals.iter() {
+        let name = names.get(g.name);
+        if !is_where_it_belongs(m, g) {
+            problems.push(text!("global {name}: it cannot be in this memory"));
+        }
+        if is_lost(g.ty) || m.ty(g.ty) == Type::Void {
+            problems.push(text!(
+                "global {name}: it holds nothing that a program can keep"
+            ));
+        }
+    }
+    for &c in slag_ir::used_constants(m).iter() {
+        if let &Const::Zero(t) | &Const::Undef(t) = m.consts.get(c)
+            && is_lost(t)
+        {
+            problems.push("a constant is an address, but not one that a program can keep".into());
+        }
+    }
+    for (_, f) in m.funcs.iter() {
+        for (p, v) in f.params.iter().zip(f.body.params().iter()) {
+            let is_local = matches!(
+                m.ty(f.body.values[v]),
+                Type::Ptr {
+                    space: Space::Local,
+                    ..
+                }
+            );
+            if matches!(p.mode, Mode::Out | Mode::InOut) && !is_local {
+                let name = names.get(f.name);
+                problems.push(text!(
+                    "function {name}: a parameter that is given back is not in a variable of the caller"
+                ));
+            }
+        }
+        for &i in f.body.order.as_slice() {
+            let i = &f.body.insts[i];
+            let is_bool = |v| m.ty(f.body.values[v]) == Type::Scalar(Scalar::Bool);
+            let what = match i.op {
+                Op::Shown | Op::Tell => "says what a debugger shows",
+                Op::EmitVertex | Op::EndStrip if i.args.is_empty() => "names no stream",
+                // SPIR-V has it as a `bool`, and every other target as a number.
+                Op::TexSample | Op::TexGather | Op::TexLoad
+                    if i.results.iter().nth(1).is_some_and(is_bool) =>
+                {
+                    "gives its status as a 'bool'"
+                }
+                _ => continue,
+            };
+            let (name, op) = (names.get(f.name), i.op.name());
+            problems.push(text!(
+                "function {name}: '{op}' {what}, which the front half never writes"
+            ));
+        }
+    }
     for (_, e) in m.entries.iter() {
         let count = m.funcs.get(e.func).map_or(0, |f| f.params.len());
         let mut seen = Set::new();
@@ -289,6 +348,33 @@ fn only_before_the_back_half(m: &Module<Mono>, names: &Names) -> List<Text> {
         }
     }
     problems
+}
+
+/// Whether a global is in the memory in which the front half puts one of its kind.
+fn is_where_it_belongs(m: &Module<Mono>, g: &Global) -> bool {
+    use Space::*;
+    match g.kind {
+        // An array of resources can be in either.
+        GlobalKind::Param => match g.space {
+            Handle => m.has_resource(g.ty),
+            Uniform => !m.ty(g.ty).is_resource(),
+            _ => false,
+        },
+        GlobalKind::Shared => g.space == Shared,
+        GlobalKind::Const | GlobalKind::Specialization(_) => g.space == Private,
+        // Shaders that rays run exchange these with each other.
+        GlobalKind::Static => matches!(
+            g.space,
+            Private
+                | RayPayload
+                | RayPayloadIn
+                | CallableData
+                | CallableDataIn
+                | HitAttribute
+                | HitObjectAttribute
+        ),
+        GlobalKind::Heap | GlobalKind::Input | GlobalKind::Output => false,
+    }
 }
 
 /// What a line has besides the space around it. The first line has the number 0.
