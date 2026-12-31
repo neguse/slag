@@ -97,10 +97,6 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             diags.push(d);
             continue;
         }
-        // The emitter only warns about the numbers, because the compiler that gets the text checks them itself.
-        if platform.lang == Lang::Hlsl {
-            continue;
-        }
         // Metal has no rule for the size of a group that samples textures.
         if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
             e.setup.fours = Some(natural);
@@ -109,9 +105,17 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 place = Span::at(looks.slope, 1);
             }
         }
-        let threads = [x, y, z];
-        if let Some(d) = e.setup.fours.and_then(|f| f.misfit(threads, place)) {
+        let misfit = e.setup.fours.and_then(|f| f.misfit([x, y, z], place));
+        // The emitter of HLSL only warns about the numbers, because the compiler that gets the text checks them itself.
+        if let Some(d) = misfit.filter(|_| platform.lang != Lang::Hlsl) {
             diags.push(d);
+        }
+        // Without words for the fours, the driver never learns what the source says, and only a comparison makes it divide the group.
+        // On Metal that is a read from a quad, because a texture has its largest level there.
+        let is_compared = looks.at_quads || looks.at_slopes && platform.lang != Lang::Metal;
+        let has_words = platform.lang.is_khronos() || platform.lang == Lang::Interp;
+        if !is_compared && !has_words {
+            e.setup.fours = None;
         }
     }
 }

@@ -65,9 +65,34 @@ fn a_group_is_divided_when_its_threads_are_compared() {
         ("votes threads 8 8 1", ""),
     ];
     let given = lines(entries.map(|(line, _)| (line, "")));
-    assert_eq!(asked(&given, Lang::Dxil), lines(entries));
-    // HLSL has no word for it.
-    assert_eq!(asked(&given, Lang::Hlsl), given);
+    // HLSL has no word for it, but the compiler behind it does the same, and a run in its place has to know that.
+    for lang in [Lang::Dxil, Lang::Hlsl] {
+        assert_eq!(asked(&given, lang), lines(entries), "{lang:?}");
+    }
+}
+
+/// Without a derivative the first shader models leave the quads open, and asking for a newer one would refuse the program on older devices.
+#[test]
+fn reads_alone_do_not_make_a_target_divide_a_group() {
+    for lang in Lang::ALL {
+        let given = "entry compute \"x\" reads threads 8 8 1";
+        assert_eq!(asked(given, lang), given, "{lang:?}");
+    }
+}
+
+/// Where the code has no word for the attribute, nobody behind it hears of it.
+#[test]
+fn an_attribute_without_a_comparison_stays_only_where_the_code_has_words_for_it() {
+    for lang in Lang::ALL {
+        for fours in ["rows", "quads"] {
+            let given = format!("entry compute \"x\" nothing threads 8 8 1 setup(fours {fours})");
+            let wanted = match lang {
+                Lang::Spirv | Lang::Glsl | Lang::Interp => &given,
+                _ => "entry compute \"x\" nothing threads 8 8 1",
+            };
+            assert_eq!(asked(&given, lang), wanted, "{lang:?}");
+        }
+    }
 }
 
 /// The order does not wait for the host, and the default value has to fit it.
@@ -122,9 +147,6 @@ fn direct3d_divides_a_group_by_its_shape() {
                 assert_eq!(of(&given), format!("entry compute \"x\" {given}"));
             }
         }
-        // Nobody would notice.
-        let rows = "nothing threads 8 8 1 setup(fours rows)";
-        assert_eq!(of(rows), format!("entry compute \"x\" {rows}"));
     }
 }
 
@@ -132,12 +154,12 @@ fn direct3d_divides_a_group_by_its_shape() {
 fn metal_divides_a_group_into_rows() {
     let of = |rest: &str| asked(&format!("entry compute \"x\" {rest}"), Lang::Metal);
     assert_eq!(of("reads threads 8 8 1 setup(fours quads)"), "E55204");
-    for fits in [
-        "reads threads 8 8 1 setup(fours rows)",
-        "nothing threads 8 8 1 setup(fours quads)",
-    ] {
-        assert_eq!(of(fits), format!("entry compute \"x\" {fits}"));
-    }
+    let fits = "reads threads 8 8 1 setup(fours rows)";
+    assert_eq!(of(fits), format!("entry compute \"x\" {fits}"));
+    // Only textures have slopes there, and they do not look at other threads.
+    let unread = "slopes threads 8 8 1";
+    let named = format!("{unread} setup(fours quads)");
+    assert_eq!(of(&named), format!("entry compute \"x\" {unread}"));
 }
 
 #[test]
@@ -146,9 +168,5 @@ fn wgsl_promises_no_division() {
     for fours in ["rows", "quads"] {
         let named = format!("threads 8 8 1 setup(fours {fours})");
         assert_eq!(of(&format!("reads {named}")), "E55204");
-        let unused = format!("nothing {named}");
-        assert_eq!(of(&unused), format!("entry compute \"x\" {unused}"));
     }
-    let any = "reads threads 8 8 1";
-    assert_eq!(of(any), format!("entry compute \"x\" {any}"));
 }
