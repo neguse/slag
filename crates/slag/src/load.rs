@@ -522,7 +522,7 @@ pub(crate) struct Modules {
     pub order: List<ModuleId>,
     /// A file is missing or broken. Nothing after it makes sense.
     pub failed: bool,
-    /// All that is missing is what a module of the request imports. Its own declarations are known.
+    /// A module of the request lacks something that it imports. Its own declarations are known.
     pub lacks_import: bool,
     /// Where each import stands, by the importing and the imported module.
     pub import_spans: Map<(ModuleId, ModuleId), Span>,
@@ -759,7 +759,7 @@ impl Modules {
         files: List<SourceId>,
         language: Option<Language>,
     ) -> Result<Option<ModuleId>, Stop> {
-        let Some(&first) = files.first().filter(|_| !self.failed) else {
+        let Some(&first) = files.first() else {
             return Ok(None);
         };
         let name = match name {
@@ -1153,9 +1153,7 @@ impl Loader<'_> {
         let is_main = self.open.is_empty();
         self.open.push((key, by));
         let mut inside: List<(ModuleId, Span, bool)> = List::new();
-        if is_broken {
-            imports.clear();
-        }
+        let mut lacks_import = false;
         for (from, n, span, exported) in imports {
             let text = text!("{}", self.w.name(n));
             // Every module sees the core library anyway.
@@ -1165,11 +1163,8 @@ impl Loader<'_> {
             match self.import(&text, from, span) {
                 Ok(Some(m)) => inside.push((m, span, exported)),
                 Ok(None) if self.reading.tolerant => {}
-                Ok(None) => {
-                    self.m.failed = true;
-                    self.m.lacks_import = is_main;
-                    is_broken |= !is_main;
-                }
+                Ok(None) if is_main => lacks_import = true,
+                Ok(None) => is_broken = true,
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 Err(s) => {
                     stop = Some(s);
@@ -1181,10 +1176,11 @@ impl Loader<'_> {
         if let Some(s) = stop {
             return Err(s);
         }
+        self.m.failed |= is_broken || lacks_import;
         if is_broken {
-            self.m.failed = true;
             return Ok(None);
         }
+        self.m.lacks_import |= lacks_import;
         self.check_directives(&files[..named]);
         let mut parts = List::new();
         // A GLSL file has the names of GLSL without an import.

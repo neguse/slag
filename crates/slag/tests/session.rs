@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Rules};
-use slag::{CodeTarget, Need, Session, Status, Target, WarningRules};
+use slag::{CodeTarget, ModuleRequest, Need, Session, Status, Target, WarningRules};
 
 const MAIN: &str = r#"
 import shapes.round;
@@ -443,6 +443,66 @@ fn a_request_hears_what_the_last_one_has_heard() {
                 assert_same(&s.compile(r), &alone[next], &what);
             }
         }
+    }
+}
+
+/// A host finds the files one after the other, or has all of them from the last program. Behind a mistake that must not show.
+#[test]
+fn a_program_that_cannot_be_read_is_the_same_however_its_files_came() {
+    let files = [
+        ("main.slang", "import gone; import near; void f() {}"),
+        ("near.slang", "#warning \"near\"\nimport far; import lost;"),
+        ("far.slang", "#warning \"far\"\nimport last;"),
+        ("last.slang", "#warning \"last\"\n"),
+        ("two.slang", "import gone; import beside;"),
+        ("beside.slang", "#warning \"beside\"\nimport last;"),
+        ("parts.slang", "import far; __include one; __include two;"),
+        ("one.slang", "import beside;"),
+        ("two_parts.slang", "import beside; __include none;"),
+        ("good.slang", "import last;"),
+    ];
+    for mains in [
+        &["main"][..],
+        &["parts"],
+        &["two_parts"],
+        &["main", "two"],
+        &["good", "main", "two"],
+        &["good", "two_parts", "two"],
+        &["two", "main", "good"],
+    ] {
+        let mut r = request("");
+        r.modules = mains
+            .iter()
+            .map(|m| ModuleRequest {
+                files: List::from([text(&format!("{m}.slang"))]),
+                ..ModuleRequest::default()
+            })
+            .collect();
+        let mut slow = Session::new();
+        let mut asked = Vec::new();
+        let answer = loop {
+            let a = slow.compile(&r);
+            if a.status != Status::NeedSource {
+                break a;
+            }
+            for path in a.missing.iter().flat_map(|m| m.candidates.iter()) {
+                asked.push(path.clone());
+                match files.iter().find(|(p, _)| *p == path.as_str()) {
+                    Some((_, content)) => slow.provide(path, "", content),
+                    None => slow.provide_absent(path),
+                }
+            }
+        };
+        assert_eq!(answer.status, Status::Failed);
+        assert!(codes(&answer).contains(&"E00001"), "{mains:?}");
+        let mut quick = session(&files);
+        for path in &asked {
+            if !files.iter().any(|(p, _)| *p == path.as_str()) {
+                quick.provide_absent(path);
+            }
+        }
+        assert_same(&answer, &quick.compile(&r), &format!("{mains:?}"));
+        assert_same(&answer, &quick.compile(&r), &format!("{mains:?} again"));
     }
 }
 

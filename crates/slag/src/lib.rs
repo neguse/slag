@@ -966,6 +966,8 @@ impl Front {
         let mut stop = None;
         let modules = self.modules.clone();
         let (w, reading) = (&mut self.world, &self.reading);
+        // What is wrong is found again. How much is read behind a mistake must not depend on the sources that came first.
+        self.loaded.failed = false;
         // A mistake in the syntax of one file must not cost the sources that another one imports.
         let mut files = List::new();
         for m in modules.iter().skip(self.main.len()) {
@@ -976,11 +978,14 @@ impl Front {
         }
         let all = modules.iter().flat_map(|m| m.files.iter());
         self.loaded.name_main(all);
-        if stop.is_none() && !reading.only_tokens {
+        let is_readable = !self.loaded.failed;
+        self.loaded.failed |= self.loaded.lacks_import;
+        if stop.is_none() && is_readable && !reading.only_tokens {
             for (m, files) in files {
                 let loaded = &mut self.loaded;
+                let is_behind = loaded.failed;
                 match loaded.main(w, store, reading, &m.name, files, m.language) {
-                    Ok(Some(id)) if stop.is_none() => self.main.push(id),
+                    Ok(Some(id)) if stop.is_none() && !is_behind => self.main.push(id),
                     Ok(_) => {}
                     Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                     Err(s) => return Err(s),
