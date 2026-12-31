@@ -274,6 +274,7 @@ impl Infer {
                 Ok(x == y && self.unify_part(w, cx, p, a)?)
             }
             (_, Term::Norm { ty, .. }) => self.unify_part(w, cx, p, ty),
+            (Term::Norm { ty, .. }, _) => self.unify_part(w, cx, ty, a),
             (Term::Expand { .. }, Term::Expand { .. }) => self.unify_lists(w, cx, &[p], &[a]),
             (Term::Expand { .. }, Term::Pack(items)) => {
                 let y = List::from(w.terms.list(items));

@@ -976,6 +976,13 @@ impl World {
             elem
         }
     }
+    /// A type without `unorm` or `snorm`, which only tell how a texture stores the numbers.
+    pub(crate) fn plain_type(&self, t: TermId) -> TermId {
+        match self.terms.get(t) {
+            Term::Norm { ty, .. } => ty,
+            _ => t,
+        }
+    }
     /// An interface as the type of a value stands for a value of any type that conforms.
     pub fn as_value_type(&mut self, t: TermId) -> TermId {
         match self.terms.get(t) {

@@ -15278,7 +15278,7 @@ tests/spirv/atomic-image-access.slang	0	033b28ccbdf1	text	text=合格	text=合�
 tests/spirv/atomic-memory-class.slang	0	c27ad6c4c6e1	text	text=合格	text=合格
 tests/spirv/atomic-uniform-storage-class.slang	0	0459f3be7ba1	text	text=合格	text=既知の差:storage-class
 tests/spirv/atomic-uniform-storage-class.slang	1	0459f3be7ba1	compute-gpu	gpu=未判定:gpu-other-api vulkan=合格 lavapipe=合格 moltenvk=合格	interp=合格 gpu=合格 vulkan=合格 lavapipe=合格 moltenvk=合格 vkd3d=合格 direct3d=合格
-tests/spirv/attributed-type-arithmetic.slang	0	5ade1e85dcf2	text	text=合格	text=既知の差:comparisons
+tests/spirv/attributed-type-arithmetic.slang	0	5ade1e85dcf2	text	text=合格	text=合格
 tests/spirv/attributed-type-arithmetic.slang	1	5ade1e85dcf2	text	text=合格	text=合格
 tests/spirv/barrier.slang	0	b75f482241e7	text	text=合格	text=合格
 tests/spirv/barrier.slang	1	b75f482241e7	text	text=合格	text=合格

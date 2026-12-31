@@ -310,6 +310,7 @@ impl World {
             true => DeclKind::Set,
             false => DeclKind::Get,
         };
+        let is = self.plain_type(v.ty);
         let mut wanted = List::new();
         for &a in accessors {
             let decl = &ast.decls[a];
@@ -320,7 +321,7 @@ impl World {
             };
             let scope = self.modules[self.units[unit].module].root;
             let ty = Fx::for_scope(self, unit, scope).value_type(ty)?;
-            if self.fits_semantic(v.ty, ty) {
+            if self.fits_semantic(is, ty) {
                 return Ok(());
             }
             wanted.push(ty);
@@ -352,7 +353,7 @@ impl World {
         }
         // The type with as many numbers needs the fewest other changes.
         let size = |t: TermId| self.as_vector(t).map(|v| v.1);
-        let mut same_size = wanted.iter().filter(|&&t| size(t) == size(v.ty));
+        let mut same_size = wanted.iter().filter(|&&t| size(t) == size(is));
         let first = self.show(*same_size.next().unwrap_or(&first));
         let is = self.show(v.ty);
         let code = match name.eq_ignore_ascii_case("SV_DispatchThreadID") {

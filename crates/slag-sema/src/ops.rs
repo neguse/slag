@@ -306,6 +306,7 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let (l, r) = (self.content(l), self.content(r));
+        let (l, r) = (self.plain(l), self.plain(r));
         let (a, b) = (self.ty(l), self.ty(r));
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.logical(op, l, r, span);
@@ -593,6 +594,7 @@ impl Fx<'_> {
         // `*` after a type is read as a pointer by the parser, so only values get here.
         let n = self.need_value(n)?;
         let n = self.settled(n)?;
+        let n = self.plain(n);
         if self.is_error(n) {
             return Ok(self.error_node(span));
         }

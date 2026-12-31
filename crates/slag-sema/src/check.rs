@@ -2496,12 +2496,9 @@ impl<'w> Fx<'w> {
             None => self.open(n),
         })
     }
-    /// The same place without `unorm` or `snorm`, which only tell how a texture stores the numbers.
+    /// The same place with a type that says nothing about how a texture stores the numbers.
     pub(crate) fn plain(&mut self, n: NodeId) -> NodeId {
-        match self.w.terms.get(self.ty(n)) {
-            Term::Norm { ty, .. } => self.place_as(n, ty),
-            _ => n,
-        }
+        self.place_as(n, self.w.plain_type(self.ty(n)))
     }
     /// The element of an array, vector or matrix, or behind a pointer. `None` for everything else, where only a subscript could say what is meant.
     pub(crate) fn element(

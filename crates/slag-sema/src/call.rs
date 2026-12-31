@@ -837,8 +837,8 @@ impl Fx<'_> {
             };
             a.cost = a.cost.saturating_add(cost);
             if p.pass.writes() {
-                let from = self.t.nodes[self.boxed(n, p.ty)].ty;
-                if from != p.ty && !self.w.equal(self.cx, from, p.ty)? {
+                let from = self.w.plain_type(self.t.nodes[self.boxed(n, p.ty)].ty);
+                if !self.w.equal(self.cx, from, self.w.plain_type(p.ty))? {
                     a.cost += 800;
                 }
                 if !self.is_error(n) && !self.is_place_for(n, p.ty)? {
@@ -878,7 +878,7 @@ impl Fx<'_> {
         }
         // A constraint can say that two names mean the same type.
         let (from, to) = (self.w.canon(self.cx, node.ty)?, self.w.canon(self.cx, ty)?);
-        Ok(self.can_write_as(from, to))
+        Ok(self.can_write_as(self.w.plain_type(from), self.w.plain_type(to)))
     }
     /// Whether a place of one type can stand for a place of another one while a function writes to it.
     fn can_write_as(&self, from: TermId, to: TermId) -> bool {
@@ -955,10 +955,7 @@ impl Fx<'_> {
         if let Some((_, ty)) = self.function_value(n)? {
             return Ok(ty);
         }
-        Ok(match self.w.terms.get(self.ty(n)) {
-            Term::Norm { ty, .. } => ty,
-            _ => self.ty(n),
-        })
+        Ok(self.w.plain_type(self.ty(n)))
     }
     /// The index of the best candidate. `None` when several are equally good.
     fn best(&mut self, tried: &[Attempt]) -> Res<Option<usize>> {
