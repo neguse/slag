@@ -266,6 +266,12 @@ STEPS = [
         needs=("SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN"),
     ),
     Step(
+        "mono",
+        "the back half of the compiler alone, on the programs of upstream's tests as text",
+        ["cargo build --release -p slag-cli", "{python} tools/mono.py --slagc {target}/release/slagc"],
+        needs=("SLANG_SOURCE",),
+    ),
+    Step(
         "validate",
         "the code for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
