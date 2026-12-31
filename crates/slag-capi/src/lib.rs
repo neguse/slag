@@ -28,6 +28,7 @@ use slag::base::{List, Text};
 objects! {
     /// Keeps the sources that the host provides, and what has been found out about them.
     /// A session belongs to one thread at a time. Create one for each thread to compile in parallel.
+    /// A thread that calls these functions needs a stack of 512 KiB. With less, a source with deep nesting can end the whole process.
     slag_session
     /// What came out of a call. A result does not change, and it can be used on any thread and after the session is gone.
     slag_result
