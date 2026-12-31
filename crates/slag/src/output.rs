@@ -6,7 +6,7 @@ use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{dxil, spirv, text};
 use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Room, Target as Fit};
 use slag_layout::reflect::Reflection;
-use slag_passes::{Calls, Wishes};
+use slag_passes::{Calls, Prepared, Wishes};
 
 /// What to make of the program.
 #[derive(Clone, PartialEq, Debug)]
@@ -252,30 +252,16 @@ pub(crate) fn write(
         sources,
         shows_variables,
     } = how;
-    let mut module = module.clone();
+    let module = module.clone();
     let before = diags.errors();
-    let platform = &target.layout.platform;
-    slag_passes::blocks::replace(&mut module, platform.lang, diags);
-    let wrapped = slag_passes::wrapped::wrap(&mut module, platform.lang);
-    let layouts = slag_layout::assign_with(&mut module, &target.layout, names, diags);
-    let mut reflection = Reflection::new(&module, layouts.clone(), names);
-    reflection.unwrap(&wrapped);
-    if diags.errors() > before {
-        return None;
-    }
     if target.only_layout {
+        let reflection = slag_passes::reflect(module, &target.layout, names, diags)?;
         return Some(Written {
             code: List::new(),
             is_blank: false,
             descriptions: List::new(),
             reflection,
         });
-    }
-    if target.tells_types && platform.lang == Lang::Spirv {
-        slag_passes::called::note_types(&mut module, names);
-    }
-    if target.is_exact {
-        slag_passes::precise::mark_all(&mut module, platform, diags);
     }
     let wishes = Wishes {
         calls: match target.told() {
@@ -287,16 +273,15 @@ pub(crate) fn write(
         inverts_w: target.inverts_w,
         shows_variables,
         reports_kept: request.reports_kept.then_some(sources),
+        is_exact: target.is_exact,
+        tells_types: target.tells_types,
+        hides_names: target.hides_names,
     };
-    let mut module =
-        slag_passes::legalize(module, &layouts, platform, &wishes, room, names, diags)?;
-    for (id, e) in module.entries.iter() {
-        for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
-            reflection.record_uses(id, &module, f);
-        }
-    }
-    let hides = target.hides_names;
-    let hidden = hides.then(|| slag_passes::obfuscate::hide_names(&mut module, names));
+    let Prepared {
+        module,
+        reflection,
+        hidden,
+    } = slag_passes::prepare(module, &target.layout, &wishes, room, names, diags)?;
     let entry_name = target.entry_name.as_ref().map(|name| names.add(name));
     // Functions for others are a program without any entry point.
     let has_only_exports = module.entries.is_empty() && !module.roots().is_empty();

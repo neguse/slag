@@ -46,6 +46,12 @@ pub struct Wishes<'a> {
     pub shows_variables: bool,
     /// Notes say what reverse derivatives keep. They need the text of the program.
     pub reports_kept: Option<&'a Sources>,
+    /// The compiler after this one may not fuse or reorder any arithmetic.
+    pub is_exact: bool,
+    /// The program tells what the source calls the types of its parameters. Only SPIR-V has a place for them.
+    pub tells_types: bool,
+    /// The program has other names than the source, except for entry points and semantics.
+    pub hides_names: bool,
 }
 
 impl Wishes<'_> {
@@ -57,6 +63,9 @@ impl Wishes<'_> {
         inverts_w: false,
         shows_variables: false,
         reports_kept: None,
+        is_exact: false,
+        tells_types: false,
+        hides_names: false,
     };
 }
 
@@ -74,7 +83,7 @@ fn name_bases(m: &mut Module<Mono>, names: &mut Names) {
 
 /// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
 ///
-/// The layouts are those of this module, from [`slag_layout::assign`].
+/// The layouts are those of this module, from [`slag_layout::assign_with`].
 /// Gives `None` when the target cannot express the program. The diagnostics then say what and where, unless there was no room for it.
 pub fn legalize(
     mut m: Module<Mono>,

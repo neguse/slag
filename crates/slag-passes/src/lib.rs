@@ -1,6 +1,7 @@
 //! Turns an expanded program into what one target can express.
 //!
 //! Each pass has one job and a condition that holds when it has finished. [`slag_ir::target`] lists what holds at the end.
+//! [`prepare()`] runs them in their order.
 #![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
@@ -63,6 +64,7 @@ pub mod pieces;
 pub mod placement;
 pub mod pointers;
 pub mod precise;
+mod prepare;
 pub mod printed;
 pub mod promote;
 pub mod ranges;
@@ -95,6 +97,7 @@ pub mod wrapped;
 pub use denormals::flush;
 pub use facts::{Facts, Shape, Tables, split};
 pub use legalize::{Calls, Wishes, drop_unused, legalize};
+pub use prepare::{Prepared, prepare, reflect};
 
 use slag_ir::*;
 
