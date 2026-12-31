@@ -2,7 +2,7 @@
 //!
 //! The hardware compares the four threads of a quad. Fragment shaders have quads, and compute shaders have to say which threads form one.
 
-use slag_base::{Diag, Diags, Loc, Span, Table, text};
+use slag_base::{Diags, Loc, Span, Table};
 use slag_ir::*;
 
 /// What a function does itself or through what it calls.
@@ -61,13 +61,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         if e.stage != Stage::Compute || is_refused {
             continue;
         }
-        // What only the host knows counts as more than one, because a constant for one thread would be of no use.
-        // Direct3D wants quads as soon as the threads have a second direction, whichever it is.
-        let natural = match e.threads {
-            [_, Count::Known(1), Count::Known(1)] => Fours::Rows,
-            [_, Count::Known(1), _] if !platform.lang.is_d3d() => Fours::Rows,
-            _ => Fours::Quads,
-        };
+        let natural = Fours::natural(e.threads, platform.lang);
         let [x, y, z] = e.threads.map(|t| match t {
             Count::Known(n) => Some(n),
             Count::Constant(g, _) => match m.globals[g].init.map(|c| m.consts.get(c)) {
@@ -80,14 +74,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         if platform.lang.is_d3d() {
             // Direct3D has no word for it and decides like this itself.
             if looks.at_slopes && e.setup.fours.is_some_and(|f| f != natural) {
-                let (order, name) = match natural {
-                    Fours::Rows => ("rows of four threads", "DerivativeGroupLinear"),
-                    Fours::Quads => ("quads of 2 by 2 threads", "DerivativeGroupQuad"),
-                };
-                let what =
-                    text!("Direct3D takes the derivatives of a group of this shape from {order}");
-                let help = text!("write '[{name}]', or another size of the group");
-                diags.push(Diag::error(55204, place, what).help(help));
+                diags.push(natural.imposed(place));
                 continue;
             }
         }

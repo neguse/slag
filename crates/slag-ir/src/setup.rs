@@ -1,9 +1,10 @@
 //! What the stages around tessellation, geometry and meshes say about themselves beyond a function.
 
-use crate::module::FuncId;
+use crate::module::{Count, FuncId};
 use crate::nodes::Node;
 use crate::op::names;
-use slag_base::{Diag, Span};
+use crate::target::Lang;
+use slag_base::{Diag, Span, text};
 
 names! {
     /// What some vertices make together.
@@ -93,6 +94,26 @@ impl Fours {
         [Fours::Rows, Fours::Quads]
             .into_iter()
             .find(|f| f.name() == s)
+    }
+    /// How a target divides a group of this size when the source does not say it.
+    pub fn natural(threads: [Count; 3], lang: Lang) -> Fours {
+        // What only the host knows counts as more than one, because a constant for one thread would be of no use.
+        // Direct3D wants quads as soon as the threads have a second direction, whichever it is.
+        match threads {
+            [_, Count::Known(1), Count::Known(1)] => Fours::Rows,
+            [_, Count::Known(1), _] if !lang.is_d3d() => Fours::Rows,
+            _ => Fours::Quads,
+        }
+    }
+    /// Says at `place` that Direct3D divides a group in this way, although the source names the other one.
+    pub fn imposed(self, place: Span) -> Diag {
+        let (order, name) = match self {
+            Fours::Rows => ("rows of four threads", "DerivativeGroupLinear"),
+            Fours::Quads => ("quads of 2 by 2 threads", "DerivativeGroupQuad"),
+        };
+        let what = text!("Direct3D takes the derivatives of a group of this shape from {order}");
+        let help = text!("write '[{name}]', or another size of the group");
+        Diag::error(55204, place, what).help(help)
     }
     /// Says at `place` that a group of this size cannot be divided. A size of `None` is one that only the host knows.
     pub fn misfit(self, threads: [Option<u32>; 3], place: Span) -> Option<Diag> {

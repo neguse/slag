@@ -632,10 +632,7 @@ fn look_at(
         }
     }
     if let (Some(slope), Some(size)) = (slope, size) {
-        let fours = match size {
-            [_, 1, 1] => Fours::Rows,
-            _ => Fours::Quads,
-        };
+        let fours = Fours::natural(size.map(Count::Known), Lang::Dxil);
         found.extend(fours.misfit(size.map(Some), Span::at(slope, 1)));
     }
 }
