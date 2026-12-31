@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Checks everything that this machine can check, from the format of the code to upstream's tests on the GPU.
 
-    python3 tools/check.py [--no-fetch] [<step> ...]
+    python3 tools/check.py [--no-fetch] [--without <part>,...] [<step> ...]
 
 Every step has to pass before a change goes to `master`.
-GitHub runs all of them but `cost` for every push, on the machines of `.github/workflows/check.yml`.
+GitHub runs all of them but `cost` for every new commit, on the machines of `.github/workflows/check.yml`.
 Without names it takes all steps:
 
 {steps}
@@ -12,6 +12,7 @@ Without names it takes all steps:
 Before them, `get …` fetches upstream at the pinned revision and builds the validators, which takes some minutes the first time.
 All of it stays in `target/upstream`, and later calls use it again.
 The variables in the table `PARTS` name parts that lie elsewhere, and what cannot be fetched is looked for on the path.
+With `--without`, it does as if the machine did not have the parts with these names.
 What the machine lacks is listed at the end with what nobody has checked because of it, and is no failure.
 The output of each step is in `target/check`.
 The exit code is 1 when a step fails.
@@ -396,11 +397,16 @@ def main():
     about = __doc__.format(steps="\n".join(f"    {s.name:12} {s.what}" for s in STEPS))
     parser = argparse.ArgumentParser(description=about, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-fetch", action="store_true", help="take only the parts that are there")
+    parser.add_argument("--without", default="", metavar="part,...", help="leave these parts out")
     parser.add_argument("steps", nargs="*", metavar="step", help="only these")
     options = parser.parse_args()
     unknown = [name for name in options.steps if name not in [s.name for s in STEPS]]
     if unknown:
         parser.error(f"there is no step '{unknown[0]}'")
+    left_out = [name for name in options.without.split(",") if name]
+    unknown = [name for name in left_out if name not in PARTS]
+    if unknown:
+        parser.error(f"there is no part '{unknown[0]}'")
     check_rust()
     words = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
     target = pathlib.Path(json.loads(subprocess.check_output(words, cwd=ROOT))["target_directory"])
@@ -409,14 +415,15 @@ def main():
 
     steps = [s for s in STEPS if not options.steps or s.name in options.steps]
     parts = dict.fromkeys(name for s in steps for name in (*s.needs, *s.uses))
+    wanted = [name for name in parts if name not in left_out]
     failed = []
     # Cargo would put what other programs are made of beside our own.
     outside = {name: value for name, value in os.environ.items() if name != "CARGO_TARGET_DIR"}
     for name, got, words in [] if options.no_fetch else ways(out):
-        is_wanted = any(part in parts and part not in os.environ for part in got)
+        is_wanted = any(part in wanted and part not in os.environ for part in got)
         if is_wanted and not attempt(f"get {name}", logs / f"get-{name}.txt", [words], outside):
             failed.append(f"get {name}")
-    found = {name: place for name in parts if (place := find(name, out))}
+    found = {name: place for name in wanted if (place := find(name, out))}
     for step in steps:
         if any(name not in found for name in step.needs):
             print(f"{step.name:15} cannot run here", flush=True)

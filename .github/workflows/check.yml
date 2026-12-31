@@ -5,6 +5,8 @@ on: push
 
 permissions:
   contents: read
+  # For looking up whether the same commit has passed already.
+  actions: read
 
 # Only the newest state of a branch is of interest.
 concurrency:
@@ -14,6 +16,8 @@ concurrency:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: never
+  # Nobody debugs here, and a panic says its line without this.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # Python takes another encoding on Windows.
   PYTHONUTF8: 1
 
@@ -22,31 +26,59 @@ defaults:
     shell: bash
 
 jobs:
+  # A branch moves to `master` only after its last commit has passed, and there is nothing new to find out about the same commit.
+  look:
+    name: look for a run of this commit that has passed
+    runs-on: ubuntu-24.04
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --status success --limit 1 --json url --jq '.[].url')
+          echo "passed=$passed" | tee -a "$GITHUB_OUTPUT"
   check:
     name: ${{ matrix.os }}, ${{ matrix.steps }}
+    needs: look
+    if: needs.look.outputs.passed == ''
     strategy:
       fail-fast: false
       matrix:
+        # The slowest of these decides how long a push takes, so their times should be alike.
+        # Linux does all that does not depend on the machine, because it is the fastest and GitHub has the most of it.
+        # macOS and Windows get what only they can tell, `without` the parts that Linux has too, and the tests, which depend on the processor and the compiler.
         # The step `cost` is missing, because the time that something takes says little on a machine that others use too.
         include:
-          - { os: ubuntu-24.04, steps: format clippy tests stack }
-          - { os: ubuntu-24.04, steps: wasm library modules bare windows packages places values inference gradients }
+          - { os: ubuntu-24.04, steps: format clippy tests }
+          - { os: ubuntu-24.04, steps: stack library modules bare windows }
+          - { os: ubuntu-24.04, steps: wasm }
+          - { os: ubuntu-24.04, steps: packages places }
           - { os: ubuntu-24.04, steps: conformance rules validate stages }
-          - { os: macos-26, steps: tests stack places values inference gradients }
-          - { os: macos-26, steps: wasm packages }
-          - { os: macos-26, steps: conformance rules validate stages }
-          - { os: windows-2025, steps: clippy tests stack packages }
-          - { os: windows-2025, steps: conformance validate stages }
+          - { os: ubuntu-24.04, steps: values inference gradients }
+          - { os: macos-26, steps: tests stack places }
+          - { os: macos-26, steps: packages }
+          # Its graphics card is a virtual one, on which DXIL alone would take longer than all else. Windows runs that on the driver of Microsoft.
+          - { os: macos-26, steps: conformance, without: "VULKAN_DRIVER,DIRECT3D_RUN" }
+          - { os: macos-26, steps: validate stages, without: "SLAG_SPIRV_VAL,SLAG_CHECK_GLSL,SLAG_CHECK_WGSL,TINT" }
+          - { os: windows-2025, steps: tests }
+          - { os: windows-2025, steps: stack }
+          - { os: windows-2025, steps: packages }
+          - { os: windows-2025, steps: conformance validate, without: "SLAG_SPIRV_VAL,SLAG_CHECK_GLSL,SLAG_CHECK_WGSL,TINT" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Get Rust
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          targets=thumbv7em-none-eabi,wasm32-unknown-unknown,wasm32-wasip1,x86_64-pc-windows-msvc,aarch64-linux-android,aarch64-apple-ios,aarch64-apple-ios-sim
-          # Linux runs a library for Android too, which has to be one for its own processor.
-          [ "$RUNNER_OS" != Linux ] || targets=$targets,x86_64-linux-android
+          # The step `packages` makes what Rust has targets for. Each machine makes only what it can also try out.
+          case $RUNNER_OS in
+            Linux) targets=thumbv7em-none-eabi,wasm32-unknown-unknown,wasm32-wasip1,x86_64-pc-windows-msvc,aarch64-linux-android,x86_64-linux-android ;;
+            macOS) targets=aarch64-apple-ios,aarch64-apple-ios-sim ;;
+            Windows) targets=x86_64-pc-windows-msvc ;;
+          esac
           rustup toolchain install "$version" --profile minimal --component clippy,rustfmt --target "$targets"
           rustup default "$version"
           # The one that the machine names itself cannot make libraries for devices with pages of 16 KiB.
@@ -58,9 +90,11 @@ jobs:
         id: cache
         with:
           path: target/upstream
-          key: upstream-${{ matrix.os }}-${{ matrix.steps }}-${{ hashFiles('conformance/pinned.tsv', 'tools/upstream/**') }}
+          key: upstream-${{ matrix.os }}-${{ hashFiles('conformance/pinned.tsv', 'tools/upstream/**') }}-${{ matrix.steps }}
+          # Another set of steps has a part of what these need, and the rest is fetched.
+          restore-keys: upstream-${{ matrix.os }}-${{ hashFiles('conformance/pinned.tsv', 'tools/upstream/**') }}-
       - name: Check
-        run: python3 tools/check.py ${{ matrix.steps }}
+        run: python3 tools/check.py --without "${{ matrix.without }}" ${{ matrix.steps }}
       # A failure of the checks must not cost the time for upstream again.
       - uses: actions/cache/save@v6
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/upstream/**') != ''

@@ -471,13 +471,14 @@ def main():
     shutil.copy(HEADER, out / "include")
     notices(out / "licenses")
     with concurrent.futures.ThreadPoolExecutor() as pool:
-        libraries = list(pool.map(build, targets))
-    with starters(targets) as starts:
-        for t, made in zip(targets, libraries):
-            to = out / t
-            to.mkdir(exist_ok=True)
-            said = wasm(made, to) if t == WASM else dll(t, made, to) if is_windows(t) else library(t, made, to, starts.get(t))
-            print(f"{to}: {said}", flush=True)
+        libraries = pool.map(build, targets)
+        # The simulator takes minutes to start on a small machine, so it does that beside the builds.
+        with starters(targets) as starts:
+            for t, made in zip(targets, libraries):
+                to = out / t
+                to.mkdir(exist_ok=True)
+                said = wasm(made, to) if t == WASM else dll(t, made, to) if is_windows(t) else library(t, made, to, starts.get(t))
+                print(f"{to}: {said}", flush=True)
     if of_apple := [t for t in targets if apple(t)]:
         print(f"{out / 'slag.xcframework'}: {xcframework(of_apple, out)}")
 

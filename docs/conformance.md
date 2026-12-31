@@ -472,10 +472,14 @@ python3 tools/check.py
 ```
 
 段の名前を付けると、その段だけを動かす。
+`--without` に部品の名前を渡すと、その部品がない機械と同じように動く。
 `master` に入れる前に、すべての段が通ることを見る。
 
 ブランチをGitHubに送ると、GitHub Actionsが、同じコマンドをLinux、macOS、Windowsで動かす。
+機械で変わらないことはLinuxだけで確かめ、macOSとWindowsでは、すべてのテストと、そこでしか分からないことを確かめる。
 どの機械でどの段を動かすかは、`.github/workflows/check.yml` にある。
+同じコミットがすでに通っていれば、別のブランチに送っても、もう一度は動かさない。
+`master` には通ったコミットだけを入れるので、入れたあとに調べ直しても、新しく分かることがないからである。
 時間を測る `cost` は、手元だけで動かす。
 ほかの利用者と分け合う機械では、測った時間が当てにならないからである。
 
@@ -508,6 +512,7 @@ python3 tools/check.py
 どこまで確かめられるかは、機械によって違う。
 MSLの検証と実行、MoltenVKでの実行には、macOSが要る。
 GitHubのMacは仮想機械なので、[そのGPUが間違えるテスト](#gpuでの判定)、レイトレーシング、メッシュシェーダーは、本物のGPUのあるMacで確かめる。
+仮想のGPUは遅いので、GitHubのMacではvkd3dを使わず、DXILはWindowsだけで実行する。
 SPIR-Vは、GPUのないLinuxとmacOSでもSwiftShaderで実行する。
 Linuxに `mesa-vulkan-drivers` パッケージを入れておくと、lavapipeでも実行する。
 DXILは、WindowsではDirect3D 12で、macOSではvkd3dで実行する。
