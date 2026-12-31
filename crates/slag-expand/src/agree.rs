@@ -1535,7 +1535,7 @@ impl OfElements {
         let mut found: Map<u32, TermId> = Map::new();
         for (&param, arg) in w.terms.list(params).iter().zip(args) {
             if let Some(&ty) = arg.and_then(|v| self.types.get(&v)) {
-                fit(w, param, ty, &mut found);
+                fit(w, param, ty, &mut found, &mut Set::new());
             }
         }
         if found.is_empty() {
@@ -1568,12 +1568,23 @@ impl OfElements {
 }
 
 /// Finds what stands in a term where a pattern has parameters.
-fn fit(w: &World, pattern: TermId, t: TermId, found: &mut Map<u32, TermId>) {
+///
+/// `seen` has the pairs that are done. A type can have the same part in many places, and then twice as often with each level.
+fn fit(
+    w: &World,
+    pattern: TermId,
+    t: TermId,
+    found: &mut Map<u32, TermId>,
+    seen: &mut Set<(TermId, TermId)>,
+) {
+    if !w.terms.has_params(pattern) || !seen.insert((pattern, t)) {
+        return;
+    }
     match (w.terms.get(pattern), w.terms.get(t)) {
         (Term::Param(at), _) => _ = found.get_or_insert_with(at, || t),
         (a, b) if core::mem::discriminant(&a) == core::mem::discriminant(&b) => {
             for (a, b) in w.terms.parts(a).zip(w.terms.parts(b)) {
-                fit(w, a, b, found);
+                fit(w, a, b, found, seen);
             }
         }
         _ => {}

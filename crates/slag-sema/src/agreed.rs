@@ -24,6 +24,8 @@ pub struct Agreed {
     used: Map<Sym, Shared<List<bool>>>,
     /// Terms without the proofs that make no difference to a type in them.
     keys: Map<TermId, TermId>,
+    /// The same for the types and variables of the program.
+    types: Map<TermId, TermId>,
     /// Whether the program has come to all claims that it needs.
     is_settled: bool,
 }
@@ -44,10 +46,11 @@ impl Agreed {
             linked,
             used,
             keys,
+            types,
             is_settled: _,
         } = self;
         let used_by: usize = used.values().map(|u| u.bytes(List::bytes)).sum();
-        let terms_by = terms.bytes() + linked.bytes() + keys.bytes();
+        let terms_by = terms.bytes() + linked.bytes() + keys.bytes() + types.bytes();
         proofs.bytes() + terms_by + used.bytes() + used_by
     }
 }
@@ -175,19 +178,27 @@ impl World {
         }
     }
     fn with_used_proofs(&mut self, t: TermId) -> Res<TermId> {
+        if let Some(&known) = self.links.agreed.as_ref().and_then(|a| a.types.get(&t)) {
+            return Ok(known);
+        }
+        self.meter.work(1);
         let used = match self.terms.get(t) {
             Term::Ref { sym, .. } => self.used_args(sym)?,
             _ => None,
         };
         let mut used = used.iter().flat_map(|u| u.iter().copied());
-        self.with_parts(t, |w, x| {
+        let key = self.with_parts(t, |w, x| {
             let is_used = used.next().unwrap_or(true);
             match w.is_proof(x) {
                 true if is_used => Ok(x),
                 true => Ok(TermId::REFL),
                 false => w.with_used_proofs(x),
             }
-        })
+        })?;
+        if let Some(a) = &mut self.links.agreed {
+            a.types.insert(t, key);
+        }
+        Ok(key)
     }
     /// What is the same for all terms that mean one thing to upstream.
     ///

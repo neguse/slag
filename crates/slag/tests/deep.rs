@@ -706,6 +706,57 @@ fn extended_types_that_contain_others_twice_are_looked_at_once() {
     });
 }
 
+/// An extension for all types makes a program ask which claims count, and that asks about the type of each argument.
+#[test]
+fn arguments_that_contain_others_twice_are_looked_at_once() {
+    on_a_small_stack(|| {
+        let names = repeat(50, |i| format!("typealias A{} = Two<A{i}, A{i}>;\n", i + 1));
+        let answer = compile(&program(
+            &format!(
+                "{WRAPPED}
+                struct Two<A : I, B : I> : I {{ int v; int f() {{ return v; }} }}
+                extension<T : I> T : J {{ int j() {{ return f() + 1; }} }}
+                typealias A0 = S;
+                {names}
+                int g<T : J>(T t) {{ return t.j(); }}"
+            ),
+            "A50 p = { 1 }; x = g(p);",
+        ));
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    });
+}
+
+/// What is in a value of an interface stays open in the types around it until the code for it is chosen.
+#[test]
+fn open_types_that_contain_others_twice_are_looked_at_once() {
+    on_a_small_stack(|| {
+        for (bound, is_known) in [("", false), (" : IShape", true)] {
+            let steps = repeat(50, |i| format!("let a{} = twice(a{i});\n", i + 1));
+            let answer = compile(&program(
+                &format!(
+                    "{SHAPES}
+                    struct Two<A{bound}, B{bound}> : IShape
+                    {{
+                        int v;
+                        int area() {{ return v; }}
+                        IShape next() {{ return shape(v); }}
+                    }}
+                    Two<T, T> twice<T{bound}>(T t) {{ return {{ 1 }}; }}"
+                ),
+                &format!("IShape a0 = shape(x);\n{steps} x = a50.v;"),
+            ));
+            // Without a constraint nobody can choose the code for the function.
+            assert_eq!(answer.status == Status::Ok, is_known, "{}", pages(&answer));
+            assert_eq!(
+                codes(&answer).contains(&"E33180"),
+                !is_known,
+                "{}",
+                pages(&answer)
+            );
+        }
+    });
+}
+
 #[test]
 fn constraints_that_build_on_each_other_are_read_once() {
     on_a_small_stack(|| {

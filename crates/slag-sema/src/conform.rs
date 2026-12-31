@@ -7,7 +7,7 @@ use crate::infer::Infer;
 use crate::knowledge::Promise;
 use crate::nearest::{Line, Pairs, Part};
 use crate::world::*;
-use slag_base::{Code, Diag, List, Name, Set, Severity, Shared, Span, Stop};
+use slag_base::{Code, Diag, List, Map, Name, Set, Severity, Shared, Span, Stop};
 use slag_ir::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
 use slag_syntax::Expr;
 
@@ -148,30 +148,48 @@ impl World {
         t: TermId,
         f: &mut dyn FnMut(&mut World, u32, TermId, bool) -> TermId,
     ) -> Res<TermId> {
+        self.replace_in(t, f, &mut Map::new())
+    }
+    /// `known` has the parts that are done. A type can have the same part in many places, and then twice as often with each level.
+    fn replace_in(
+        &mut self,
+        t: TermId,
+        f: &mut dyn FnMut(&mut World, u32, TermId, bool) -> TermId,
+        known: &mut Map<TermId, TermId>,
+    ) -> Res<TermId> {
         if !self.terms.has_opened(t) {
             return Ok(t);
         }
-        let t = match self.terms.get(t) {
+        if let Some(&new) = known.get(&t) {
+            return Ok(new);
+        }
+        self.meter.work(1);
+        let new = match self.terms.get(t) {
             Term::Opened {
                 id,
                 interface,
                 proof,
             } => {
-                let interface = self.replace_opened(interface, f)?;
-                return Ok(f(self, id, interface, proof));
+                let interface = self.replace_in(interface, f, known)?;
+                f(self, id, interface, proof)
             }
             Term::Proj { witness, req, args } => {
-                let witness = self.replace_opened(witness, f)?;
+                let witness = self.replace_in(witness, f, known)?;
                 let mut own = List::new();
                 for x in List::from(self.terms.list(args)) {
-                    own.push(self.replace_opened(x, f)?);
+                    own.push(self.replace_in(x, f, known)?);
                 }
                 let args = self.terms.add_list(&own);
-                self.terms.add(Term::Proj { witness, req, args })
+                let new = self.terms.add(Term::Proj { witness, req, args });
+                self.norm(new)?
             }
-            _ => self.with_parts(t, |w, x| w.replace_opened(x, f))?,
+            _ => {
+                let new = self.with_parts(t, |w, x| w.replace_in(x, f, known))?;
+                self.norm(new)?
+            }
         };
-        self.norm(t)
+        known.insert(t, new);
+        Ok(new)
     }
 
     // Proofs.
