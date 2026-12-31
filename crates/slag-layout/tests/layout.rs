@@ -174,16 +174,20 @@ param @a: structured<$S, ro, std140> in handle
 param @b: structured<$S, ro, scalar> in handle
 param @c: structured<$S, ro, target> in handle
 param @d: cbuffer<$S, std430> in handle
-param @e: cbuffer<$S, target> in handle{MAIN}"
+param @e: cbuffer<$S, target> in handle
+param @f: structured<$S, ro, target> in handle entry 0{MAIN}"
     );
-    let mut c_rules = target(Lang::Spirv);
-    c_rules.platform.constant_rules = Some(Rules::C);
+    let mut c_constants = target(Lang::Spirv);
+    c_constants.platform.constant_rules = Some(Rules::C);
+    let mut c_rules = c_constants.clone();
     c_rules.platform.storage_rules = Some(Rules::C);
     for (options, want) in [
-        (target(Lang::Spirv), "64 24 48 48 64"),
-        (c_rules, "64 24 24 48 24"),
+        (target(Lang::Spirv), "64 24 48 48 64 48"),
+        // A structured buffer has the same rules for all entry points and for one of them.
+        (c_constants, "64 24 48 48 24 48"),
+        (c_rules, "64 24 24 48 24 24"),
         // The others have one layout for each kind of buffer.
-        (target(Lang::Hlsl), "24 24 24 36 36"),
+        (target(Lang::Hlsl), "24 24 24 36 36 24"),
     ] {
         let m = make(options, &source);
         let sizes = m.layouts.globals.iter().map(|(_, g)| {

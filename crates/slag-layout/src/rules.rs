@@ -276,7 +276,7 @@ impl Resources {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Family {
     Khronos,
-    /// Vulkan with C rules, which then hold in every buffer.
+    /// Vulkan in a buffer with C rules, which then hold in every buffer that this one has.
     KhronosC,
     Wgsl,
     D3d,
@@ -362,7 +362,11 @@ impl Family {
         match self {
             Family::Wgsl => RuleSet::new(Rules::Std140, Resources::Wgsl, Family::Wgsl),
             Family::Cpu => RuleSet::cpu(named.unwrap_or(Rules::C)),
-            _ => RuleSet::khronos(named.unwrap_or(Rules::Std140)),
+            // What a host wants for constant buffers says nothing about the other buffers in this scope.
+            _ => {
+                let rules = named.unwrap_or(Rules::Std140);
+                RuleSet::new(rules, Resources::Khronos, Family::Khronos)
+            }
         }
     }
     pub fn block(self, options: &Options) -> RuleSet {
