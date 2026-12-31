@@ -3,31 +3,21 @@
 use crate::common::*;
 use slag_base::{Diags, Severity};
 use slag_ir::*;
-use slag_passes::*;
 
 /// The parameters of the program that a target gets, or the mistakes.
 fn params(lang: Lang, text: &str) -> Result<String, String> {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let mut diags = Diags::new();
     let platform = older(lang);
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(
-        m,
-        &layouts,
-        &platform,
-        &Wishes::NONE,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let done = prepared(m, &platform, &mut names, &mut diags);
     let mistakes = diags.iter().filter(|d| d.severity == Severity::Error);
     let mistakes: String = mistakes
         .map(|d| format!("{}: {}\n", d.code, d.message))
         .collect();
-    let Some(m) = done else {
+    let Some(done) = done else {
         return Err(mistakes);
     };
-    let text = print(&m, &names);
+    let text = print(&done.module, &names);
     let params = text.lines().filter(|l| l.starts_with("param "));
     Ok(params.map(|l| format!("{l}\n")).collect())
 }
@@ -177,20 +167,10 @@ entry fragment "main" main
 "#;
     let (m, mut names) = read(text);
     let texts = [Lang::Hlsl, Lang::Glsl].map(|lang| {
-        let mut m = m.clone();
         let mut diags = Diags::new();
         let platform = older(lang);
-        let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-        let m = legalize(
-            m,
-            &layouts,
-            &platform,
-            &Wishes::NONE,
-            &mut Room::unlimited(),
-            &mut names,
-            &mut diags,
-        );
-        let text = print(&m.unwrap(), &names);
+        let done = prepared(m.clone(), &platform, &mut names, &mut diags);
+        let text = print(&done.unwrap().module, &names);
         let native = text.lines().find(|l| l.contains("native ")).unwrap();
         native.split_once(" = ").unwrap().1.to_owned()
     });

@@ -3,7 +3,8 @@
 use slag_base::{Diags, Names};
 use slag_emit::{dxil, spirv, text};
 use slag_ir::*;
-use slag_passes::{Wishes, legalize};
+use slag_layout::Options;
+use slag_passes::{Wishes, prepare};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -50,29 +51,25 @@ pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     emit(&m, &names, &newest(lang))
 }
 
-/// The file for a program that goes through all passes, or the messages.
+/// The file for a program as the compiler makes it when the host has no wishes, or the messages.
 pub fn compile(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();
-    let mut m: Module<Mono> = parse_ok(source, &mut names);
+    let m: Module<Mono> = parse_ok(source, &mut names);
     let problems = verify(&m, &names);
     assert!(problems.is_empty(), "{problems:#?}\n{source}");
     let platform = newest(lang);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    if diags.has_errors() {
-        return Err(messages(&diags));
-    }
-    let wishes = &Wishes::NONE;
-    match legalize(
+    let mut room = Room::unlimited();
+    let options = Options::new(platform);
+    match prepare(
         m,
-        &layouts,
-        &platform,
-        wishes,
-        &mut Room::unlimited(),
+        &options,
+        &Wishes::NONE,
+        &mut room,
         &mut names,
         &mut diags,
     ) {
-        Some(m) => emit(&m, &names, &platform),
+        Some(done) => emit(&done.module, &names, &platform),
         None => Err(messages(&diags)),
     }
 }

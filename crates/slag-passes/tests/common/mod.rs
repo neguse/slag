@@ -8,8 +8,10 @@ pub mod host;
 pub mod loops;
 pub mod random;
 
-use slag_base::Names;
+use slag_base::{Diags, Names};
 use slag_ir::*;
+use slag_layout::Options;
+use slag_passes::{Prepared, Wishes, prepare};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// How many random programs a test tries. `SLAG_RANDOM_PROGRAMS` asks for more.
@@ -47,6 +49,18 @@ pub fn older(lang: Lang) -> Platform {
         version,
         ..Platform::new(lang)
     }
+}
+
+/// What the emitter for a target gets when the host has no wishes.
+pub fn prepared(
+    m: Module<Mono>,
+    platform: &Platform,
+    names: &mut Names,
+    diags: &mut Diags,
+) -> Option<Prepared> {
+    let mut room = Room::unlimited();
+    let options = Options::new(*platform);
+    prepare(m, &options, &Wishes::NONE, &mut room, names, diags)
 }
 
 /// Compares the text of a module with what a test expects.

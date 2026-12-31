@@ -3,24 +3,14 @@
 use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
-use slag_passes::{Wishes, legalize};
 
 /// The finished program, or what it is refused for.
 fn legal(text: &str) -> Result<String, String> {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let mut platform = Platform::new(Lang::Hlsl);
     platform.version = (6, 8);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(
-        m,
-        &layouts,
-        &platform,
-        &Wishes::NONE,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let done = prepared(m, &platform, &mut names, &mut diags);
     let said: String = diags
         .iter()
         .map(|d| format!("{} {}\n", d.code, d.message))
@@ -28,8 +18,8 @@ fn legal(text: &str) -> Result<String, String> {
     let Some(done) = done.filter(|_| !diags.has_errors()) else {
         return Err(said);
     };
-    let problems = verify_target(&done, &platform, &names);
-    let text = print(&done, &names).to_string();
+    let problems = verify_target(&done.module, &platform, &names);
+    let text = print(&done.module, &names).to_string();
     assert!(problems.is_empty(), "{problems:#?}\n{text}");
     Ok(text)
 }

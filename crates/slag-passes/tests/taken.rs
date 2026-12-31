@@ -3,8 +3,6 @@
 use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
-use slag_layout::assign;
-use slag_passes::{Wishes, legalize};
 
 /// The program after the parameters have their globals.
 fn taken(text: &str) -> String {
@@ -20,22 +18,12 @@ fn taken(text: &str) -> String {
 
 /// The program that a target gets.
 fn legal(lang: Lang, text: &str) -> String {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let platform = newest(lang);
     let mut diags = Diags::new();
-    let layouts = assign(&mut m, &platform, &names, &mut diags);
-    let wishes = &Wishes::NONE;
-    let made = legalize(
-        m,
-        &layouts,
-        &platform,
-        wishes,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let made = prepared(m, &platform, &mut names, &mut diags);
     assert!(diags.is_empty(), "{:?}", diags.iter().next());
-    let made = made.expect("nothing is reported");
+    let made = made.expect("nothing is reported").module;
     let problems = verify_target(&made, &platform, &names);
     assert!(problems.is_empty(), "{problems:#?}");
     print(&made, &names).to_string()

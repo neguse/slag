@@ -96,7 +96,7 @@ pub mod wrapped;
 
 pub use denormals::flush;
 pub use facts::{Facts, Shape, Tables, split};
-pub use legalize::{Calls, Wishes, drop_unused, legalize};
+pub use legalize::{Calls, Wishes, drop_unused};
 pub use prepare::{Prepared, prepare, reflect};
 
 use slag_ir::*;

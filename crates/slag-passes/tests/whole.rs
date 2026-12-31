@@ -5,8 +5,7 @@ use crate::common::*;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Host, Options, Program, Report, dispatch};
 use slag_ir::*;
-use slag_layout::Layouts;
-use slag_passes::{Wishes, legalize};
+use slag_passes::Prepared;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const LANGS: [Lang; 6] = [
@@ -61,27 +60,9 @@ fn is_known(why: &str) -> bool {
     why.lines().all(|l| known.iter().any(|k| l.starts_with(k)))
 }
 
-fn legal(
-    m: &Module<Mono>,
-    names: &mut Names,
-    platform: &Platform,
-) -> Result<(Module<Target>, Layouts), String> {
-    let mut m = m.clone();
+fn legal(m: &Module<Mono>, names: &mut Names, platform: &Platform) -> Result<Prepared, String> {
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, platform, names, &mut diags);
-    // What has no layout is refused before the passes, and they may take any place for it.
-    let new = match diags.has_errors() {
-        true => None,
-        false => legalize(
-            m,
-            &layouts,
-            platform,
-            &Wishes::NONE,
-            &mut Room::unlimited(),
-            names,
-            &mut diags,
-        ),
-    };
+    let new = prepared(m.clone(), platform, names, &mut diags);
     let errors = diags.iter().filter(|d| d.severity == Severity::Error);
     let errors: String = errors
         .map(|d| format!("{}: {}\n", d.code, d.message))
@@ -94,11 +75,11 @@ fn legal(
     if let Ok(dir) = std::env::var("SLAG_ACTUAL") {
         std::fs::write(
             format!("{dir}/last-target.ir"),
-            print(&new, names).to_string(),
+            print(&new.module, names).to_string(),
         )
         .unwrap();
     }
-    Ok((new, layouts))
+    Ok(new)
 }
 
 /// `forever` keeps `main` from going on, and `set` writes to a variable of `main`.
@@ -127,8 +108,8 @@ fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
 entry compute "main" main threads 1 1 1
 "#;
     let (m, mut names) = read(source);
-    let (new, _) = legal(&m, &mut names, &Platform::new(Lang::Wgsl)).unwrap();
-    let text = print(&new, &names).to_string();
+    let new = legal(&m, &mut names, &Platform::new(Lang::Wgsl)).unwrap();
+    let text = print(&new.module, &names).to_string();
     let kept: Vec<_> = text.lines().filter(|l| l.contains("call ")).collect();
     assert_eq!(kept, ["  call set(%1)", "  call forever()"], "{text}");
 }
@@ -181,7 +162,11 @@ fn random_shaders_compute_the_same_on_every_target() {
                 print(&before, &names)
             );
         };
-        let (new, layouts) = match changed {
+        let Prepared {
+            module: new,
+            reflection,
+            ..
+        } = match changed {
             Ok(done) => done,
             Err(why) => {
                 assert!(is_known(&why), "seed {seed} {lang:?}: {why}");
@@ -192,7 +177,7 @@ fn random_shaders_compute_the_same_on_every_target() {
         let there = Source {
             m: source.m,
             names: &names,
-            layouts,
+            layouts: reflection.layouts,
         };
         there.check_places(&new);
         if is_open {

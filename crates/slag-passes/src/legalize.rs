@@ -85,7 +85,7 @@ fn name_bases(m: &mut Module<Mono>, names: &mut Names) {
 ///
 /// The layouts are those of this module, from [`slag_layout::assign_with`].
 /// Gives `None` when the target cannot express the program. The diagnostics then say what and where, unless there was no room for it.
-pub fn legalize(
+pub(crate) fn legalize(
     mut m: Module<Mono>,
     layouts: &Layouts,
     platform: &Platform,

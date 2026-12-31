@@ -27,38 +27,21 @@ fn check(lang: Lang, text: &str, expected: &str) {
 
 /// The module after all passes.
 fn legal(lang: Lang, text: &str) -> (Module<Target>, Names) {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let platform = Platform::new(lang);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(
-        m,
-        &layouts,
-        &platform,
-        &Wishes::NONE,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let done = prepared(m, &platform, &mut names, &mut diags);
     let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
-    (done.unwrap_or_else(|| panic!("{problems:?}")), names)
+    let done = done.unwrap_or_else(|| panic!("{problems:?}"));
+    (done.module, names)
 }
 
 /// The errors of all passes: number, line and message.
 fn errors(lang: Lang, text: &str) -> Vec<(String, String)> {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let platform = Platform::new(lang);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(
-        m,
-        &layouts,
-        &platform,
-        &Wishes::NONE,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let done = prepared(m, &platform, &mut names, &mut diags);
     assert_eq!(done.is_none(), diags.errors() > 0);
     diags
         .iter()
@@ -317,14 +300,21 @@ fn deep_programs_are_reported_before_they_need_too_much_stack() {
     for k in 1..150 {
         types += &format!("struct S{k} {{ x: $S{} }}\n", k - 1);
     }
-    types += "param @deep: structured<$S149, rw> in handle\n";
-    let text = types
+    // What the host fills needs a layout, and that already says no.
+    let bound = format!("{types}param @deep: structured<$S149, rw> in handle\n")
         + &compute(
             "  %3 = load @deep : structured<$S149, rw>\n  %4 = buf_ptr %3, %2 : ptr<storage, $S149>\n  %5 = load %4 : $S149\n  store %4, %5\n",
         );
-    let found = errors(Lang::Hlsl, &text);
-    let why = &found.last().expect("it is refused").1;
-    assert!(why.contains("levels deep"), "{found:?}");
+    let why = "the type contains other types too deeply to be laid out";
+    assert_eq!(
+        errors(Lang::Hlsl, &bound),
+        [("E39997".to_string(), why.to_string())]
+    );
+    // A variable of the shader has none, so only the passes see its type.
+    let own = types + &compute("  %3 = var : ptr<local, $S149>\n  store %3, zero<$S149>\n");
+    let found = errors(Lang::Hlsl, &own);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("levels deep"), "{found:?}");
 }
 
 /// Each level holds the one before twice, so a pass that looks at every member would not come back.
@@ -358,10 +348,9 @@ fn types_with_too_many_members_are_reported() {
 fn errors_from_before_do_not_change_the_result() {
     let text = compute("  byte_store %1, uint(0), %2\n");
     let result = |earlier: bool| {
-        let (mut m, mut names) = read(&text);
+        let (m, mut names) = read(&text);
         let platform = Platform::new(Lang::Spirv);
         let mut diags = Diags::new();
-        let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
         if earlier {
             diags.push(Diag::unsupported(
                 Span::NONE,
@@ -369,17 +358,8 @@ fn errors_from_before_do_not_change_the_result() {
                 "leave it out",
             ));
         }
-        let m = legalize(
-            m,
-            &layouts,
-            &platform,
-            &Wishes::NONE,
-            &mut Room::unlimited(),
-            &mut names,
-            &mut diags,
-        )
-        .expect("no new error");
-        print(&m, &names).to_string()
+        let m = prepared(m, &platform, &mut names, &mut diags).expect("no new error");
+        print(&m.module, &names).to_string()
     };
     assert_eq!(result(true), result(false));
 }

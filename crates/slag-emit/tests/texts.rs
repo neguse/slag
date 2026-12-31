@@ -3,7 +3,8 @@
 //! The text has to be the one of the file with the same name, where there is one.
 //! With `SLAG_BLESS` set, these files are written instead.
 
-use crate::common::{TEXTS, accepts, print};
+use crate::common::{TEXTS, accepts, compile, print};
+use slag_ir::Lang;
 use std::fmt::Write;
 use std::path::Path;
 
@@ -347,5 +348,40 @@ fn nesting_that_would_exhaust_the_stack_is_reported() {
         }
         let e = print(&nested(1, 3000), lang).unwrap_err();
         assert!(e.starts_with("S0001"), "{}: {e}", lang.name());
+    }
+}
+
+/// Layout and passes take no such blocks from a program, except where the language has them.
+/// The compiler gives them another form before, and only then is there anything to write.
+#[test]
+fn blocks_that_a_language_lacks_are_written_in_another_form() {
+    let source = r#"
+struct Totals { sum: float4, counts: uint[4] }
+param @totals: storage<$Totals, rw> in handle
+param @map: block<tex<2d, float4>> in handle
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = swizzle.xy %0 : uint2
+  %2 = load @map : block<tex<2d, float4>>
+  %3 = const_ptr %2 : ptr<uniform, tex<2d, float4>>
+  %4 = load %3 : tex<2d, float4>
+  %5 = tex_load %4, %1, uint(0) : float4
+  %6 = load @totals : storage<$Totals, rw>
+  %7 = const_ptr %6 : ptr<storage, $Totals>
+  %8 = field_ptr.0 %7 : ptr<storage, float4>
+  store %8, %5
+  return
+}
+entry compute "main_cs" main threads 1 1 1
+"#;
+    for (lang, line) in [
+        (Lang::Metal, "totals_0[0U].sum_0 = map_0->map_1.read("),
+        (Lang::Wgsl, "totals_0 : array<Totals_std430_0>;"),
+        (Lang::Hlsl, "RWStructuredBuffer<Totals_0> totals_0 "),
+        (Lang::Glsl, "buffer block_Totals_0"),
+    ] {
+        let code = compile(source, lang).unwrap_or_else(|e| panic!("{}: {e}", lang.name()));
+        let text = std::str::from_utf8(&code).unwrap();
+        assert!(text.contains(line), "{line} is not in\n{text}");
+        accepts(lang, "blocks", source, &code).unwrap();
     }
 }

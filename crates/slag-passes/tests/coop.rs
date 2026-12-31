@@ -98,20 +98,10 @@ fn main(%0/x: coopvec<float, 2>) -> coopvec<float, 2> {
 
 /// The module after all passes, or what they report about it.
 fn legal(platform: &Platform, text: &str) -> String {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, platform, &names, &mut diags);
-    let wishes = &Wishes::NONE;
-    match legalize(
-        m,
-        &layouts,
-        platform,
-        wishes,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    ) {
-        Some(m) => print(&m, &names).to_string(),
+    match prepared(m, platform, &mut names, &mut diags) {
+        Some(done) => print(&done.module, &names).to_string(),
         None => {
             let all = diags.iter().map(|d| format!("{}: {}\n", d.code, d.message));
             all.collect()

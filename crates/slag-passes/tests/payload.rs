@@ -3,27 +3,15 @@
 use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
-use slag_layout::assign;
-use slag_passes::{Wishes, legalize};
 
 /// The program for a target.
 fn legal(lang: Lang, text: &str) -> String {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let platform = newest(lang);
     let mut diags = Diags::new();
-    let layouts = assign(&mut m, &platform, &names, &mut diags);
-    let wishes = &Wishes::NONE;
-    let made = legalize(
-        m,
-        &layouts,
-        &platform,
-        wishes,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    );
+    let made = prepared(m, &platform, &mut names, &mut diags);
     assert!(diags.is_empty(), "{:?}", diags.iter().next());
-    print(&made.expect("nothing is reported"), &names).to_string()
+    print(&made.expect("nothing is reported").module, &names).to_string()
 }
 
 /// Each thread fills one element, and the last function starts the meshes.

@@ -5,12 +5,12 @@
 pub mod passes;
 
 use passes::host::{Bound, Number, Source, Written};
-use passes::{edges, loops, programs, random};
+use passes::{edges, loops, prepared, programs, random};
 use slag_base::float::from_f16_bits;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Handle, Host, Program, Report, dispatch};
 use slag_ir::*;
-use slag_passes::{Wishes, calls::callees_first, compact::compact, flush, legalize};
+use slag_passes::{Prepared, calls::callees_first, compact::compact, flush};
 
 /// What came of a shader that has no fault.
 #[derive(Clone, Copy, PartialEq)]
@@ -119,22 +119,8 @@ pub fn shader(
     let mut names = Names::new();
     let mut m = module(seed, kind, &mut names);
     let mut diags = Diags::new();
-    let mut legal = m.clone();
-    let layouts = slag_layout::assign(&mut legal, platform, &names, &mut diags);
-    // What has no layout is refused before the passes, and they may take any place for it.
-    let new = match diags.has_errors() {
-        true => None,
-        false => legalize(
-            legal,
-            &layouts,
-            platform,
-            &Wishes::NONE,
-            &mut Room::unlimited(),
-            &mut names,
-            &mut diags,
-        ),
-    };
-    let Some(new) = new else {
+    let made = prepared(m.clone(), platform, &mut names, &mut diags);
+    let Some(Prepared { module: new, .. }) = made else {
         let why = errors(&diags);
         return match is_known(&why) {
             true => Ok(Outcome::Refused),

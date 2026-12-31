@@ -3,25 +3,14 @@
 use crate::common::*;
 use slag_base::Diags;
 use slag_ir::*;
-use slag_layout::assign;
-use slag_passes::{Wishes, legalize};
 
 /// The program for a target, or what stands in its way.
 fn legal(lang: Lang, text: &str) -> String {
-    let (mut m, mut names) = read(text);
+    let (m, mut names) = read(text);
     let platform = older(lang);
     let mut diags = Diags::new();
-    let layouts = assign(&mut m, &platform, &names, &mut diags);
-    match legalize(
-        m,
-        &layouts,
-        &platform,
-        &Wishes::NONE,
-        &mut Room::unlimited(),
-        &mut names,
-        &mut diags,
-    ) {
-        Some(m) => print(&m, &names).to_string(),
+    match prepared(m, &platform, &mut names, &mut diags) {
+        Some(done) => print(&done.module, &names).to_string(),
         None => diags
             .iter()
             .map(|d| format!("{}: {}\n", d.code, d.message))
