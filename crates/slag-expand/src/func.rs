@@ -253,7 +253,7 @@ impl Replace<'_> {
         if self.magic(sym) == "aligned" {
             self.check_promise(c, id, &args);
         }
-        let r = self.this_as_wanted(c, TermId(inst.data), sym, args);
+        let r = self.this_as_wanted(c, id, sym, args);
         let Some(args) = self.caught(r) else {
             return;
         };
@@ -416,20 +416,19 @@ impl Replace<'_> {
     fn this_as_wanted(
         &mut self,
         c: &mut Copying<'_>,
-        asked: TermId,
+        id: InstId,
         found: Sym,
         mut args: List<Val>,
     ) -> Res<List<Val>> {
-        let asked = slag_lower::callee_of(self.w, asked);
-        if asked == found || args.is_empty() {
+        // The call does not always name the requirement any more, but the type of what it passes still says that it is an address.
+        let first = c.src.args(id).first().and_then(|v| v.as_value());
+        let is_address =
+            first.is_some_and(|v| matches!(self.w.terms.get(c.src.values[v]), Term::Mode { .. }));
+        if !is_address {
             return Ok(args);
         }
-        let mut this = |s: Sym| -> Res<Option<Pass>> {
-            let sig = self.w.sig(s)?;
-            Ok(self.w.sig_table[sig].this)
-        };
-        if this(asked)?.is_some_and(Pass::writes)
-            && this(found)? == Some(Pass::In)
+        let sig = self.w.sig(found)?;
+        if self.w.sig_table[sig].this == Some(Pass::In)
             && let Type::Ptr { to, .. } = self.type_at(c, args[0])
         {
             args[0] = c.out.val(Op::Load, 0, &[args[0]], to);

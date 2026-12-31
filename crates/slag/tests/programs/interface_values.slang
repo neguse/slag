@@ -108,6 +108,30 @@ extension<T : __EnumType> T : INumber where T.__Tag : INumber
 enum Level : int { Low = 3, High = 20 }
 uint number_of(INumber n) { return n.number(); }
 
+// A method that changes nothing fulfils a requirement that may change the value.
+interface ICounter { [mutating] int next(); property int count { get; [mutating] set; } }
+struct Still : ICounter
+{
+    int n;
+    int next() { return n + 1; }
+    property int count { get { return n; } set { n = newValue; } }
+}
+struct Counter : ICounter
+{
+    int n;
+    [mutating] int next() { return ++n; }
+    property int count { get { return n; } set { n = newValue; } }
+}
+ICounter counter(int n) { if (n == 0) return Still(5); return Counter(5); }
+int count_on(int n)
+{
+    ICounter c = counter(n);
+    int first = c.next();
+    int second = c.next();
+    c.count = 20;
+    return first * 10000 + second * 100 + c.next();
+}
+
 void main()
 {
     int n = 0;
@@ -129,4 +153,5 @@ void main()
     if (let b = d as Base)
         printf("%d\n", b.b);
     printf("%d %d\n", number_of(Level.High), number_of(5));
+    printf("%d %d\n", count_on(n), count_on(n + 1));
 }
