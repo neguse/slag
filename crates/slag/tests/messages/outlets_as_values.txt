@@ -1,0 +1,30 @@
+error[S0001]: slag does not support a place for vertices as a value yet
+ --> outlets_as_values.slang:8:27
+  |
+8 | OutputVertices<float4, 3> chosen(float size)
+  |                           ^^^^^^
+  |
+help: leave it out for this target, for example with '__target_switch'
+
+warning[E41016]: 'corners' is used here, but nothing has set it before
+  --> outlets_as_values.slang:12:16
+   |
+10 |     OutputVertices<float4, 3> corners;
+   |                               ------- it is declared without a value
+   ...
+12 |         return corners;
+   |                ^^^^^^^
+   |
+help: set 'corners' first, or give it a value where it is declared
+
+warning[E41016]: 'corners' is used here, but nothing has set it before
+  --> outlets_as_values.slang:14:12
+   |
+10 |     OutputVertices<float4, 3> corners;
+   |                               ------- it is declared without a value
+   ...
+14 |     return corners;
+   |            ^^^^^^^
+   |
+help: set 'corners' first, or give it a value where it is declared
+

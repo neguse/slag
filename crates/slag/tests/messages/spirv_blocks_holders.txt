@@ -1,0 +1,48 @@
+error[S0001]: slag does not support a buffer as a type in 'spirv_asm' yet
+  --> spirv_blocks_holders.slang:14:5
+   |
+14 |     spirv_asm { %a:$$RWStructuredBuffer<float4> = OpUndef; };
+   |     ^^^^^^^^^
+   |
+help: declare the types of its content and of the pointer to it with 'OpType' instructions
+
+error[S0001]: slag does not support a buffer as a type in 'spirv_asm' yet
+  --> spirv_blocks_holders.slang:15:5
+   |
+15 |     spirv_asm { %a:$$ByteAddressBuffer = OpUndef; };
+   |     ^^^^^^^^^
+   |
+help: declare the types of its content and of the pointer to it with 'OpType' instructions
+
+error[S0001]: slag does not support a buffer as a type in 'spirv_asm' yet
+  --> spirv_blocks_holders.slang:16:5
+   |
+16 |     spirv_asm { %a:$$ConstantBuffer<Data>[2] = OpUndef; };
+   |     ^^^^^^^^^
+   |
+help: declare the types of its content and of the pointer to it with 'OpType' instructions
+
+error[S0001]: slag does not support a struct with resources as a type in 'spirv_asm' yet
+  --> spirv_blocks_holders.slang:17:5
+   |
+17 |     spirv_asm { %a:$$Material = OpUndef; };
+   |     ^^^^^^^^^
+   |
+help: declare the types of its content and of the pointer to it with 'OpType' instructions
+
+error[S0001]: slag does not support a struct with resources as a type in 'spirv_asm' yet
+  --> spirv_blocks_holders.slang:18:5
+   |
+18 |     spirv_asm { %a:$$Optional<Texture2D<float4>> = OpUndef; };
+   |     ^^^^^^^^^
+   |
+help: declare the types of its content and of the pointer to it with 'OpType' instructions
+
+warning[E29116]: OpTypePointer knows nothing of the layout that Slang gives to memory
+  --> spirv_blocks_holders.slang:20:22
+   |
+20 |     spirv_asm { %a = OpTypePointer UniformConstant $$Texture2D<float4>; };
+   |                      ^^^^^^^^^^^^^
+   |
+help: write '$$T' for a type of the program, and '$x' or '&x' for something that has a place in memory
+

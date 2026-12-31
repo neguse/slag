@@ -76,6 +76,41 @@ pub fn makes_resources(m: &Module<Mono>, order: &[FuncId]) -> bool {
     bodies.any(|b| b.insts.iter().any(|(_, i)| makes(b, i)))
 }
 
+/// Reports a type in a block that no single type of SPIR-V stands for.
+///
+/// What such a variable holds becomes several variables, and only the block that lies in memory has a type for a buffer.
+fn type_of_block(m: &Module<Mono>, args: &[Val], i: &Inst, names: &Names) -> Option<Diag> {
+    let code = Foreign::of(names, i)?;
+    let what = |mut ty: TypeId| {
+        while let Type::Ptr { to, .. } = m.types.get(ty) {
+            ty = to;
+        }
+        let is_struct = contains(&m.types, &m.structs, ty, |t| matches!(t, Type::Struct(_)));
+        find_in(&m.types, &m.structs, ty, |t| match t {
+            Type::StructuredBuffer { .. }
+            | Type::ByteBuffer { .. }
+            | Type::ConstantBuffer { .. }
+            | Type::ParameterBlock { .. } => Some("a buffer"),
+            t if is_struct && t.is_resource() => Some("a struct with resources"),
+            _ => None,
+        })
+    };
+    args.iter().enumerate().find_map(|(k, a)| {
+        let Const::Undef(ty) = m.consts.get(a.as_const()?) else {
+            return None;
+        };
+        let what = what(*ty).filter(|_| code.takes_type(k as u32))?;
+        let help =
+            "declare the types of its content and of the pointer to it with 'OpType' instructions";
+        let place = Span::at(i.loc, WIDTH);
+        Some(Diag::unsupported(
+            place,
+            text!("{what} as a type in 'spirv_asm'"),
+            help,
+        ))
+    })
+}
+
 /// Reports all code of other targets that a target would have to run, and calls of what the program itself calls unsupported.
 ///
 /// It runs when branches that are never taken are gone, so what a `__target_switch` leaves out is no problem.
@@ -104,12 +139,16 @@ pub fn refuse(
         ),
     };
     for &f in order {
-        for (_, i) in m.funcs[f].body.insts.iter() {
+        let b = &m.funcs[f].body;
+        for (id, i) in b.insts.iter() {
             if let Some(d) = Native::of(names, i).and_then(|c| c.lack_of_derivative(i.loc)) {
                 found.push(d);
                 continue;
             }
             match i.op {
+                Op::Asm if platform.lang == Lang::Spirv => {
+                    found.extend(type_of_block(m, b.args(id), i, names));
+                }
                 Op::Asm if platform.lang == Lang::Glsl && is_call(i) => {}
                 Op::Asm if platform.lang != Lang::Spirv => found.push(elsewhere(
                     Span::at(i.loc, WIDTH),

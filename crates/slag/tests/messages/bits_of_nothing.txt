@@ -1,0 +1,32 @@
+error[E41202]: 'bit_cast' cannot make a value of 0 bytes from one of 4 bytes
+ --> bits_of_nothing.slang:8:23
+  |
+8 |     return bit_cast<T>(value);
+  |                       ^
+  |
+help: convert the value to a type of the right size first
+
+error[S0001]: slag does not support 'bit_cast' between types like these yet
+  --> bits_of_nothing.slang:15:19
+   |
+15 |     bit_cast<void>(id.x);
+   |                   ^
+   |
+help: convert the parts of the value one by one
+
+error[E41202]: 'bit_cast' cannot make a value of 4 bytes from one of 0 bytes
+  --> bits_of_nothing.slang:17:31
+   |
+17 |     result[0] = bit_cast<uint>(bit_cast<void>(id.x));
+   |                               ^
+   |
+help: convert the value to a type of the right size first
+
+error[S0001]: slag does not support 'bit_cast' between types like these yet
+  --> bits_of_nothing.slang:17:46
+   |
+17 |     result[0] = bit_cast<uint>(bit_cast<void>(id.x));
+   |                                              ^
+   |
+help: convert the parts of the value one by one
+

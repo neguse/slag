@@ -864,7 +864,8 @@ impl Replace<'_> {
                 let v = c.out.val(op, i.data, &args, ty);
                 self.instead(c, id, v);
             }
-            Op::BitCast if self.gives_box(c, i.results.at(0)) => {
+            // A cast to `void` has no result.
+            Op::BitCast if i.results.first().is_some_and(|v| self.gives_box(c, v)) => {
                 self.w.diags.push(
                     Diag::error(
                         41204,

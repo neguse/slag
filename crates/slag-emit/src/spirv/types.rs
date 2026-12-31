@@ -187,7 +187,10 @@ impl Emitter<'_> {
             } => self.device_pointer(to),
             Type::Sampler { .. } => self.w.declare(op::TypeSampler, None, &[]),
             Type::Texture(t) => self.texture_type(&t, None),
-            Type::Outlet { .. } => self.internal(text!("a place for vertices is used as a value")),
+            Type::Outlet { .. } => {
+                self.unsupported("a place for vertices as a value");
+                0
+            }
             Type::Node { .. } => self.internal(text!("SPIR-V has no work graphs")),
             Type::Untyped { .. } => self.internal(text!("a resource without a type")),
             Type::Ptr { .. } => self.internal(text!("a pointer to a variable is used as a value")),
