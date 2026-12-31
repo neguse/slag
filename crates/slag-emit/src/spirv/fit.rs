@@ -3,6 +3,7 @@
 //! A validator finds the same mistakes, but it knows no place in the source.
 //! What is unknown here passes: an instruction without a rule, and a type without a shape.
 
+use super::debug;
 use slag_base::*;
 use slag_ir::*;
 
@@ -18,6 +19,8 @@ pub enum Base {
 pub enum Kit {
     Glsl,
     Print,
+    /// What tells debuggers about the source.
+    Source,
     Other,
 }
 
@@ -26,6 +29,7 @@ impl Kit {
         match set {
             "GLSL.std.450" => Kit::Glsl,
             "NonSemantic.DebugPrintf" => Kit::Print,
+            debug::SET => Kit::Source,
             _ => Kit::Other,
         }
     }

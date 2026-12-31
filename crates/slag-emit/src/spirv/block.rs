@@ -2,6 +2,7 @@
 //!
 //! The checker has looked at the operands, so only what depends on types and on the rest of the module can still be wrong here.
 
+use super::debug;
 use super::emit::{Emitter, FuncInfo, Slot};
 use super::fit::{self, Kit, Shape, declared, shape_of, spell};
 use super::func::{Body, Place, Value, is_joint};
@@ -247,7 +248,10 @@ impl Body<'_, '_> {
             values: Map::new(),
         };
         for (n, l) in block.lines.iter().enumerate() {
-            let home = l.home();
+            let home = match self.describes_source(&a, l) {
+                true => Home::Own,
+                false => l.home(),
+            };
             // Nothing in the code can follow a jump, but what is said about the module still holds.
             if self.block == 0 && home == Home::Code {
                 continue;
@@ -270,6 +274,21 @@ impl Body<'_, '_> {
                 None => {}
             }
         }
+    }
+    /// Whether an instruction tells debuggers what the source has. Except for those about the code next to them, they stand before all functions.
+    fn describes_source(&self, a: &Around, l: &Line) -> bool {
+        let [_, Part::Id(set), number, ..] = &l.parts[..] else {
+            return false;
+        };
+        let set = a.ids.get(set).and_then(|id| a.values.get(id));
+        let number = match *number {
+            Part::Number(n) => Some(n),
+            Part::Immediate(n) => self.immediate(a, n).map(|n| n as u32),
+            _ => None,
+        };
+        l.op.name() == "ExtInst"
+            && set == Some(&Shape::Set(Kit::Source))
+            && !number.is_some_and(debug::is_about_code)
     }
     /// Notes whether the value of the block depends on what several threads compute together.
     fn note_joint(&mut self, i: &Inst, args: &[Val], id: u32, joins: bool) {

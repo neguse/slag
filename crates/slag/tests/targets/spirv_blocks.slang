@@ -117,6 +117,21 @@ void numbers_of_all_kinds()
     float4 product = spirv_asm { result:$$float4 = OpMatrixTimesVector $m $v };
     results[1] = product + float4(length, larger, scaled<float, 3>(x), scaled<half, 4>(half(v.y)));
     spirv_asm { %text = OpString "x=%f"; %r:$$void = OpExtInst debugPrintf 1 %text $x };
+    // What describes the source stands before all functions, and only what is about the code next to it stands here.
+    spirv_asm
+    {
+        %set = OpExtInstImport "NonSemantic.Shader.DebugInfo.100";
+        %path = OpString "elsewhere.slang";
+        %name = OpString "wide";
+        %zero = OpConstant $$uint 0;
+        %one = OpConstant $$uint 1;
+        %bits = OpConstant $$uint 64;
+        %three = OpConstant $$uint 3;
+        %wide:$$void = OpExtInst %set DebugTypeBasic %name %bits %three %zero;
+        %file:$$void = OpExtInst %set DebugSource %path;
+        %line:$$void = OpExtInst %set DebugLine %file %one %one %one %three;
+        %end:$$void = OpExtInst %set DebugNoLine;
+    };
 }
 
 [shader("fragment")]

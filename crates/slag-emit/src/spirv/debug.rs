@@ -29,6 +29,21 @@ impl<'a> Debug<'a> {
 }
 
 pub const SET: &str = "NonSemantic.Shader.DebugInfo.100";
+
+/// Whether an instruction of the set is about the code next to it, and stands in a function for that.
+pub fn is_about_code(number: u32) -> bool {
+    matches!(
+        number,
+        debug::DebugScope
+            | debug::DebugNoScope
+            | debug::DebugDeclare
+            | debug::DebugValue
+            | debug::DebugLine
+            | debug::DebugNoLine
+            | debug::DebugFunctionDefinition
+    )
+}
+
 /// The versions of the set and of DWARF whose rules the descriptions follow.
 const SET_VERSION: u32 = 100;
 const DWARF_VERSION: u32 = 5;
