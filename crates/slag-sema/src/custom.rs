@@ -451,6 +451,7 @@ impl World {
             List::from(self.terms.list(known)),
             List::from(self.terms.list(args)),
         );
+        let mut pairs = List::new();
         for (i, (&k, &a)) in known.iter().zip(&args).enumerate() {
             // The same type can have several proofs, and which one it is does not matter.
             if self.generics_table[of].params[i].kind.is_proof() {
@@ -459,10 +460,14 @@ impl World {
             if !infer.unify(self, GenericsId(0), k, a)? {
                 return Ok(None);
             }
+            pairs.push((k, a));
         }
-        infer
-            .solve(self, GenericsId(0))
-            .map(|r| r.ok().map(|s| s.args))
+        let Ok(solved) = infer.solve(self, GenericsId(0))? else {
+            return Ok(None);
+        };
+        Ok(self
+            .keeps_values(GenericsId(0), g, &pairs, solved.args)?
+            .then_some(solved.args))
     }
     /// How `__func_extension __apply(f)` receives `this`, which it does not declare.
     pub(crate) fn this_of_extension(&mut self, by: Sym) -> Res<Option<(Pass, TermId)>> {

@@ -323,6 +323,7 @@ impl<'a> Machine<'a> {
         const AMPLIFICATION: u64 = 10;
         const STRIDE: u64 = 1;
         const TYPED: u64 = 10;
+        const TEXTURE_BUFFER: u64 = 15;
         let properties = match self.entry {
             Some(_) => self.node(self.entry)?[4],
             None => None,
@@ -366,6 +367,10 @@ impl<'a> Machine<'a> {
                                 shape.stride = self.int(pair[1])? as usize;
                             }
                         }
+                    }
+                    // It counts in rows.
+                    if class == READ as usize && self.int(r[6])? == TEXTURE_BUFFER {
+                        shape.stride = 16;
                     }
                     if self.int(r[6])? == TYPED {
                         shape = typed(shape.space, self.element(r[1])?);
@@ -1200,6 +1205,11 @@ fn properties(space: u32, kind: u64, more: u64) -> Shape {
         }
         12 => Shape {
             stride: more as usize,
+            ..plain
+        },
+        // It counts in rows.
+        15 => Shape {
+            stride: 16,
             ..plain
         },
         _ => plain,

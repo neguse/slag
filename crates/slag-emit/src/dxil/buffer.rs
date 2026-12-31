@@ -72,9 +72,9 @@ impl Emitter<'_> {
         let nothing = self.undef(int);
         let row = self.dx_call(op::BUFFER_LOAD, int, &[buffer.value, row, nothing]);
         let words = [0, 1, 2, 3].map(|n| self.extract(row, n));
+        let ty = self.t.scalar(s);
         match s.bits() {
             32 => {
-                let ty = self.t.scalar(s);
                 let cast = |v| self.cast(Cast::Bitcast, v, ty);
                 words.into_iter().map(cast).collect()
             }
@@ -82,9 +82,18 @@ impl Emitter<'_> {
                 self.join(s, words[0], words[1]),
                 self.join(s, words[2], words[3])
             ],
-            _ => {
-                self.unsupported("numbers with 16 bits in texture buffers in DXIL");
-                words.into()
+            bits => {
+                let (part, by) = (self.t.short, self.int(16));
+                let mut out = List::new();
+                for word in words {
+                    let high = self.bin(Binary::LShr, word, by);
+                    for v in [word, high] {
+                        let v = self.cast(Cast::Trunc, v, part);
+                        out.push(self.cast(Cast::Bitcast, v, ty));
+                    }
+                }
+                debug_assert_eq!(bits, 16, "Direct3D has no smaller numbers");
+                out
             }
         }
     }

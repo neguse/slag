@@ -1,0 +1,41 @@
+error[E38029]: 'Level<2>' does not conform to 'INamed', which the generic parameter asks for
+  --> extensions_for_other_values.slang:11:37
+   |
+11 | int useTwo(Level<2> level) { return read(level); }
+   |                                     ^^^^
+   |
+note: candidate: func read<T>(T) -> int
+ --> extensions_for_other_values.slang:8:5
+  |
+8 | int read<T : INamed>(T t) { return t.name(); }
+  |     ----
+  |
+
+error[E30027]: 'name' is not a member of 'Level<2>'
+  --> extensions_for_other_values.slang:12:44
+   |
+12 | int nameTwo(Level<2> level) { return level.name(); }
+   |                                            ^^^^
+   |
+
+error[E30027]: 'small' is not a member of 'Level<300>'
+  --> extensions_for_other_values.slang:13:47
+   |
+13 | int useLarge(Level<300> level) { return level.small(); }
+   |                                               ^^^^^
+   |
+
+error[E38029]: 'float2' does not conform to 'INamed', which the generic parameter asks for
+  --> extensions_for_other_values.slang:14:34
+   |
+14 | int useVector(float2 v) { return read(v); }
+   |                                  ^^^^
+   |
+note: candidate: func read<T>(T) -> int
+ --> extensions_for_other_values.slang:8:5
+  |
+8 | int read<T : INamed>(T t) { return t.name(); }
+  |     ----
+  |
+
+numbers of notes: E40011

@@ -1652,7 +1652,35 @@ impl World {
         if !infer.unify(self, cx, target, ty)? {
             return Ok(None);
         }
-        infer.solve(self, cx).map(|r| r.ok().map(|s| s.args))
+        let Ok(solved) = infer.solve(self, cx)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .keeps_values(cx, g, &[(target, ty)], solved.args)?
+            .then_some(solved.args))
+    }
+    /// Whether these terms with parameters mean what they were compared with, now that the parameters are known.
+    ///
+    /// A value can change when it becomes one of its parameter: as a `bool`, 2 is the same as 1.
+    /// What was found belongs to another type then.
+    pub(crate) fn keeps_values(
+        &mut self,
+        cx: GenericsId,
+        g: GenericsId,
+        pairs: &[(TermId, TermId)],
+        args: ListId,
+    ) -> Res<bool> {
+        let mut params = self.generics_table[g].params.iter();
+        if !params.any(|p| matches!(p.kind, ParamKind::Value | ParamKind::ValuePack)) {
+            return Ok(true);
+        }
+        for &(known, wanted) in pairs {
+            let known = self.fill(known, args)?;
+            if !self.equal(cx, known, wanted)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// The extensions of a type, in the order in which the module that asks looks at them.
     fn extensions_of(&mut self, cx: GenericsId, sym: Sym) -> Res<List<Sym>> {

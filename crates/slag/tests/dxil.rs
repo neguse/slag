@@ -19,6 +19,8 @@ fn inputs() -> Vec<(&'static str, u8, u32, Vec<u8>)> {
         |n: u32, of: &dyn Fn(u32) -> u32| (0..n).flat_map(|k| of(k).to_le_bytes()).collect();
     let real = |k: u32| (k as f32 * 1.75 - 3.5).to_bits();
     let mixed = |k: u32| (k + 1).wrapping_mul(0x9e37_79b1);
+    // Each word is two numbers of 16 bits, which are neither infinite nor unknown.
+    let halves = |k: u32| 0x3c80_b901u32.wrapping_add(k * 0x0123_0211);
     let constants = |k: u32| match k {
         0..4 => mixed(k + 100),
         k => real(k),
@@ -29,6 +31,7 @@ fn inputs() -> Vec<(&'static str, u8, u32, Vec<u8>)> {
         ("large", UNORDERED, 1, bytes(22 * 8, &real)),
         ("bytes", UNORDERED, 2, bytes(64, &mixed)),
         ("fixed", READ, 1, bytes(64, &real)),
+        ("table", READ, 2, bytes(16, &halves)),
         ("Constants", CONSTANT, 0, bytes(20, &constants)),
     ]
 }
@@ -130,5 +133,6 @@ shaders! {
     buffers [2, 3, 6, 8];
     memory [0, 2, 6];
     numbers [2, 3, 8];
+    tables [2, 6];
     threads [0, 6];
 }

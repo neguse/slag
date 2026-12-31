@@ -15,6 +15,8 @@ use slag_ir::{ListId, Sym, Term, TermId};
 struct Seen {
     /// The interfaces whose requirements have been checked. Several bases can lead to the same one.
     interfaces: Set<TermId>,
+    /// The interfaces that a base has only led through. Another base can still be the one that counts for them.
+    passed: Set<(Sym, TermId)>,
     /// The members that fulfil a requirement.
     used: Set<Sym>,
     /// The proofs for which the compiler makes methods from the fields.
@@ -264,7 +266,11 @@ impl World {
         counts: bool,
         seen: &mut Seen,
     ) -> Res<()> {
-        if !seen.interfaces.insert(term) {
+        let is_new = match counts {
+            true => seen.interfaces.insert(term),
+            false => seen.passed.insert((base, term)),
+        };
+        if !is_new {
             return Ok(());
         }
         if counts {
