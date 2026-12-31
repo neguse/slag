@@ -4,5 +4,5 @@ error[S0102]: this macro makes too many tokens
 23 | int sum = A21 1;
    |           ^^^
    |
-help: a file may have 2000000 tokens from macros, and a macro that uses another one twice doubles them
+help: a file may have 2000000 tokens from macros, each with up to 16 bytes of text; a macro that uses another one twice doubles them
 

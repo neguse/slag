@@ -1,6 +1,6 @@
 //! Macros and their expansion.
 
-use crate::preprocess::{MAX_DEPTH, MAX_MADE, Preprocessor};
+use crate::preprocess::{MAX_DEPTH, MAX_MADE, Preprocessor, TEXT_OF_ONE};
 use crate::token::{Kind, Token, flags};
 use crate::{Context, codes, lex};
 use slag_base::{Diag, List, Loc, Name, Severity, Span, Stop, Text, id, text};
@@ -429,10 +429,26 @@ impl Preprocessor<'_, '_> {
             s.head = Some(t);
             return Ok(());
         }
-        if self.cx.sources.is_full() {
-            return Err(Stop::Limit);
-        }
-        if self.unit.made > MAX_MADE {
+        let has_room = self.unit.made <= MAX_MADE && !self.cx.sources.is_full();
+        let m = self.unit.macros.get(id);
+        let tokens = match m.kind {
+            _ if !has_room => None,
+            MacroKind::Line | MacroKind::File => {
+                let place = self.cx.sources.place(outermost.start);
+                let (path, line) = place.map_or(("", 0), |p| self.cx.sources.shown(&p));
+                let (kind, spelling) = match m.kind {
+                    MacroKind::Line => (Kind::Int, text!("{line}")),
+                    _ => (Kind::Str, quote(path)),
+                };
+                self.unit.made += 1;
+                Some(slag_base::list![made(kind, spelling, span, span, self.cx)])
+            }
+            _ => {
+                let count = &mut self.unit.made;
+                substitute(m, arguments.as_ref(), &expanded, span, count, self.cx)
+            }
+        };
+        let Some(mut tokens) = tokens else {
             if !self.unit.has_enough {
                 self.unit.has_enough = true;
                 let d = Diag::new(
@@ -441,25 +457,12 @@ impl Preprocessor<'_, '_> {
                     outermost,
                     "this macro makes too many tokens",
                 )
-                .help(text!("a file may have {MAX_MADE} tokens from macros, and a macro that uses another one twice doubles them"));
+                .help(text!("a file may have {MAX_MADE} tokens from macros, each with up to {TEXT_OF_ONE} bytes of text; a macro that uses another one twice doubles them"));
                 self.cx.diags.push(d);
             }
             t.kind = Kind::Invalid;
             s.head = Some(t);
             return Ok(());
-        }
-        let m = self.unit.macros.get(id);
-        let mut tokens = match m.kind {
-            MacroKind::Line | MacroKind::File => {
-                let place = self.cx.sources.place(outermost.start);
-                let (path, line) = place.map_or(("", 0), |p| self.cx.sources.shown(&p));
-                let (kind, spelling) = match m.kind {
-                    MacroKind::Line => (Kind::Int, text!("{line}")),
-                    _ => (Kind::Str, quote(path)),
-                };
-                slag_base::list![made(kind, spelling, span, span, self.cx)]
-            }
-            _ => substitute(m, arguments.as_ref(), &expanded, span, self.cx),
         };
         if let Some(first) = tokens.first_mut() {
             first.flags |= t.flags & (flags::LINE_START | flags::SPACE);
@@ -473,7 +476,6 @@ impl Preprocessor<'_, '_> {
                 s.begin(id, List::new(), &mut self.busy);
             }
         }
-        self.unit.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);
         self.check()?;
         s.begin(id, tokens, &mut self.busy);
@@ -614,13 +616,16 @@ impl Preprocessor<'_, '_> {
 }
 
 /// Copies the body of a macro and puts the arguments in.
+///
+/// `count` has all tokens from macros so far. There is no result when it becomes too high.
 fn substitute(
     m: &Macro,
     args: Option<&Arguments>,
     expanded: &[List<Token>],
     call: Span,
+    count: &mut usize,
     cx: &mut Context,
-) -> List<Token> {
+) -> Option<List<Token>> {
     let mut out: List<Token> = List::with_capacity(m.body.len());
     let body = m.body_span();
     let mut base = Loc::NONE;
@@ -633,6 +638,23 @@ fn substitute(
             let variadic = matches!(&m.kind, MacroKind::Function(p) if p[param as usize].variadic);
             args.map_or(&[][..], |a| a.get(param as usize, variadic))
         };
+        // This has to be known before anything is copied, because a single call could fill all memory.
+        *count += match *part {
+            Part::Tokens(start, end) => (end - start) as usize,
+            Part::Argument {
+                param,
+                expand: true,
+            } => expanded[param as usize].len(),
+            Part::Argument { param, .. } => argument(param).len(),
+            Part::Text { param, .. } => {
+                let texts = argument(param).iter().map(|t| spelling(t, cx).len() + 1);
+                1 + texts.sum::<usize>() / TEXT_OF_ONE
+            }
+            Part::Paste(_) => 0,
+        };
+        if *count > MAX_MADE {
+            return None;
+        }
         match *part {
             Part::Tokens(start, end) => {
                 if base.is_none() {
@@ -664,14 +686,17 @@ fn substitute(
         let mut start = before;
         if let Some(sign) = paste.take() {
             start -= last.min(1);
-            join(&mut out, start, before, sign, call, cx);
+            if let Some(text) = join(&mut out, start, before, sign, call, cx) {
+                // It is one token instead of two.
+                *count = *count - 1 + text / TEXT_OF_ONE;
+            }
         }
         last = out.len() - start;
     }
-    out
+    (*count <= MAX_MADE).then_some(out)
 }
 
-/// Joins the tokens before and after `middle`. When one of them is missing, the other stays as it is.
+/// Joins the tokens before and after `middle`, and gives the length of their text. When one of them is missing, the other stays as it is.
 ///
 /// The left one is at `start`, or missing if that is `middle`.
 fn join(
@@ -681,18 +706,15 @@ fn join(
     sign: Span,
     call: Span,
     cx: &mut Context,
-) {
+) -> Option<usize> {
     if start == middle || middle == out.len() {
-        return;
+        return None;
     }
     let left = out[start];
     let joined = text!("{}{}", spelling(&left, cx), spelling(&out[middle], cx));
     let len = joined.len();
     let whole = Span::at(cx.sources.add_made(call, sign, joined), len);
-    let Some(source) = cx.sources.find(whole.start) else {
-        return;
-    };
-    let lexed = lex::read(source, cx);
+    let lexed = lex::read(cx.sources.find(whole.start)?, cx);
     for (_, d) in lexed.problems {
         cx.diags.push(d);
     }
@@ -717,6 +739,7 @@ fn join(
         t.flags = left.flags & !flags::NO_EXPAND;
     }
     out.extend_from_slice(&rest);
+    Some(len)
 }
 
 pub(crate) fn spelling<'a>(t: &Token, cx: &'a Context) -> &'a str {

@@ -354,6 +354,28 @@ fn macros_that_double_each_other_end_with_one_message() {
 }
 
 #[test]
+fn one_call_of_a_macro_cannot_fill_all_memory() {
+    let nested = |call: &str, depth: usize, inner: &str| {
+        let (open, close) = (format!("{call}(").repeat(depth), ")".repeat(depth));
+        format!("{open}{inner}{close}")
+    };
+    // The third call would make 700 million tokens at once.
+    let many = "x ".repeat(900);
+    let source = format!("#define A(x) {many}\n{}", nested("A", 3, "1"));
+    assert_eq!(problems(&source), "S0102 2:1 `A`\n");
+    // Each string has the one before it in it, and twice as many backslashes.
+    let source = "#define S(x) #x\n#define T(x) S(x)\n".to_string();
+    let source = source + &nested("T", 40, "\"a\"");
+    assert_eq!(problems(&source).lines().count(), 1);
+    assert!(problems(&source).starts_with("S0102 3:1 "));
+    // Each name is twice as long as the one before it.
+    let source = "#define P(x) x ## x\n#define Q(x) P(x)\n".to_string();
+    let source = source + &nested("Q", 40, "a");
+    assert_eq!(problems(&source).lines().count(), 1);
+    assert!(problems(&source).starts_with("S0102 3:1 "));
+}
+
+#[test]
 fn problems_in_text_that_is_left_out_are_not_reported() {
     assert_eq!(problems("#if 0\ndon't ` \n#endif\na `"), "E10000 4:3 ```\n");
 }

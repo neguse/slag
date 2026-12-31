@@ -54,6 +54,9 @@ pub(crate) const MAX_DEPTH: u32 = 128;
 /// How many tokens the macros of a translation unit may make. A short chain of macros could otherwise fill all memory.
 pub(crate) const MAX_MADE: usize = 2_000_000;
 
+/// How many bytes of text such a token may have. A longer one counts for several, because `#` and `##` can double a text, too.
+pub(crate) const TEXT_OF_ONE: usize = 16;
+
 /// Reads a translation unit in one go, with the macros that the host sets for it.
 pub fn preprocess(
     source: SourceId,
