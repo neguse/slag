@@ -1,0 +1,8 @@
+error[S0001]: slag does not support variables with so many numbers in DXIL yet
+  --> tables_far_too_long.slang:11:16
+   |
+11 |     o[0] = rows[id.x].numbers[id.y] + rows[id.z].count;
+   |                ^
+   |
+help: leave it out for this target, for example with '__target_switch'
+

@@ -380,9 +380,16 @@ impl Emitter<'_> {
     /// Memory that holds these numbers when the program starts. Constants are there because a value can index them.
     fn table(&mut self, t: TypeId, init: Option<ConstId>, name: &str, constant: bool) -> u32 {
         let layout = self.layout(t);
+        if layout.is_empty() {
+            // It has no numbers, or too many, which has been reported. Then even a list of their places would fill the memory.
+            self.objects.push(Object {
+                parts: List::new(),
+                space: 0,
+            });
+            return self.objects.len() as u32 - 1;
+        }
         let mut leaves = List::new();
-        // Without a layout there are too many numbers, which has been reported.
-        if let Some(c) = init.filter(|_| !layout.is_empty()) {
+        if let Some(c) = init {
             self.constant(c, MAX_NUMBERS, &mut leaves);
         }
         let mut contents: List<List<Value>> = List::new();
