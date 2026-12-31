@@ -872,11 +872,18 @@ impl Fx<'_> {
             let mut params = self.w.sig_table[sig].params.iter();
             if let Some(&first) = params.next()
                 && params.all(|p| p.has_default)
-                && c.proof.is_none()
                 && !self.is_unsolved(c)?
                 && self.w.is_visible(c.sym, self.scope, self.unit)?
             {
-                between.push(self.w.fill(first.ty, c.outer)?);
+                let first = self.w.fill(first.ty, c.outer)?;
+                match c.proof {
+                    None => between.push(first),
+                    // A constructor that a constraint promises may take the value as it is.
+                    Some(_) if self.cost_of(n, first, Site::Argument)?.is_some() => {
+                        return Ok(None);
+                    }
+                    Some(_) => {}
+                }
             }
         }
         if let Some(given) = self.given(to)?.filter(|g| g.least <= 1) {
