@@ -5,7 +5,7 @@ use super::memory::Stored;
 use super::names::is_usable;
 use super::own;
 use super::{Emitter, Kind};
-use slag_base::{List, Map, Set, Span, Text, text};
+use slag_base::{List, Map, Set, Text, text};
 use slag_ir::*;
 
 impl Emitter<'_> {
@@ -52,10 +52,7 @@ impl Emitter<'_> {
                 true => Kind::Field,
                 false => Kind::Param,
             };
-            let at = match f.loc.is_unknown() {
-                true => self.m.structs[s].span,
-                false => Span::at(f.loc, 1),
-            };
+            let at = f.loc.or(self.m.structs[s].span);
             out.push(self.rename(kind, at, name));
         }
         Some(out)

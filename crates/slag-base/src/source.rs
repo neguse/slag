@@ -13,6 +13,8 @@ pub struct Loc(pub u32);
 
 impl Loc {
     pub const NONE: Loc = Loc(0);
+    /// Whether nobody knows the place.
+    /// What works on programs that were read from text asks with the functions in [`crate::place`] instead.
     pub fn is_unknown(self) -> bool {
         self.0 == 0
     }
@@ -52,6 +54,7 @@ impl Span {
             end: start.offset(len),
         }
     }
+    /// The same as [`Loc::is_unknown`].
     pub fn is_unknown(self) -> bool {
         self.start.is_unknown()
     }

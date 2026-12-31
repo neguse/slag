@@ -46,7 +46,7 @@ pub(crate) fn too_many(
         let global = &m.globals[g];
         d = match global.entry {
             // The block has no declaration of its own, so the parameters say which one it is.
-            Some(_) if global.span.start.is_unknown() => {
+            Some(_) if global.made => {
                 let of = members(m, names, global.ty);
                 let what = text!("the 'uniform' parameters of '{name}' are one block: {of}");
                 d.note_code(39033, span, what)

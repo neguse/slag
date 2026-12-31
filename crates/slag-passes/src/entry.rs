@@ -6,7 +6,7 @@
 
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
-use crate::numbers::{Clash, Numbers, Passed, common, declared};
+use crate::numbers::{Clash, Numbers, Passed, common};
 use crate::payload::{Sends, struct_for};
 use crate::pieces::Pieces;
 use crate::precise;
@@ -90,16 +90,14 @@ pub fn legalize_entries(
 ) -> Option<()> {
     let before = diags.errors();
     let asked = asked_systems(m);
-    let sizes: List<[Count; 3]> = m
-        .entries
-        .iter()
-        .filter(|(_, e)| asked[e.func].contains(&System::GroupSize))
-        .map(|(_, e)| e.threads)
+    let entries = m.entries.iter().map(|(_, e)| e);
+    let asking: List<&EntryPoint> = entries
+        .filter(|e| asked[e.func].contains(&System::GroupSize))
         .collect();
-    let size = sizes
-        .first()
-        .copied()
-        .filter(|s| sizes.iter().all(|t| t == s));
+    let size = match &asking[..] {
+        [first, others @ ..] if others.iter().all(|e| is_one_size(first, e)) => Some(first.threads),
+        _ => None,
+    };
     let mut c = Context {
         m,
         platform,
@@ -559,7 +557,7 @@ impl Context<'_> {
             };
             for (output, is_so) in [(false, comes), (true, goes)] {
                 if is_so {
-                    let value = Passed::new(self.names.get(p.name), declared(p.loc));
+                    let value = Passed::new(self.names.get(p.name), Span::from(p.loc));
                     self.note_written(s, (output, way), value, ty, p.io);
                 }
             }
@@ -573,7 +571,7 @@ impl Context<'_> {
             let name: Text = self.names.get(p.name).into();
             let how = How {
                 site: taken,
-                at: declared(p.loc),
+                at: Span::from(p.loc),
                 way: self.way_of(k, p, tys[k]),
                 param: Some(k as u32),
                 known: !once,
@@ -628,7 +626,7 @@ impl Context<'_> {
             let is_outlet = matches!(args[k], Arg::Outlet(_));
             if matches!(p.mode, Mode::Out | Mode::InOut) && !is_outlet {
                 let name: Text = self.names.get(p.name).into();
-                let (param, at) = (Some(k as u32), declared(p.loc));
+                let (param, at) = (Some(k as u32), Span::from(p.loc));
                 if !gives {
                     self.no_output(s, Some(at));
                     continue;
@@ -684,8 +682,7 @@ impl Context<'_> {
                 let what = text!(
                     "{name} reads render target {at} as '{read}', and the shader writes it as '{written}', but {lang} has one type for both"
                 );
-                let place = if l.at.is_unknown() { s.span } else { l.at };
-                let d = Diag::new(Severity::Error, TWO_TYPES, place, what);
+                let d = Diag::new(Severity::Error, TWO_TYPES, l.at.or(s.span), what);
                 self.diags
                     .push(d.help(text!("read it as '{written}', or write it as '{read}'")));
             }
@@ -740,11 +737,7 @@ impl Context<'_> {
             }
             _ => return,
         };
-        let place = if second.span.is_unknown() {
-            s.span
-        } else {
-            second.span
-        };
+        let place = second.span.or(s.span);
         self.diags.push(Diag::error(55204, place, what).help(help));
     }
     /// Moves outputs whose render target only follows from their order away from those that the source names.
@@ -904,7 +897,7 @@ impl Context<'_> {
     /// What an amplification shader has written for this mesh shader.
     fn payload(&mut self, s: &Shell, p: &Param, ty: TypeId) -> Arg {
         if !has_system(self.platform, System::MeshPayload, s.stage, Site::Input) {
-            self.no_system(s, System::MeshPayload, Site::Input, declared(p.loc));
+            self.no_system(s, System::MeshPayload, Site::Input, Span::from(p.loc));
         }
         Arg::Payload(match self.is_global() {
             true => At::Global(self.payload_global(p.name, ty)),
@@ -920,8 +913,8 @@ impl Context<'_> {
             is_kept: false,
             called: None,
             semantic: None,
-            name,
             made: true,
+            name,
             ty,
             kind: GlobalKind::Shared,
             space: Space::Payload,
@@ -1050,8 +1043,8 @@ impl Context<'_> {
             result_io: new_io,
             body,
             inline: Inline::Free,
-            span: s.span,
             library: false,
+            span: s.span,
         });
         let setup = Setup {
             patch: None,
@@ -1097,7 +1090,7 @@ impl Context<'_> {
                 let fields = self.m.structs[d].fields.clone();
                 let part = |f: Field| {
                     let name = text!("{name}.{}", self.names.get(f.name));
-                    (name, f.ty, f.io, declared(f.loc))
+                    (name, f.ty, f.io, Span::from(f.loc))
                 };
                 fields.into_iter().map(part).collect()
             }
@@ -1162,8 +1155,8 @@ impl Context<'_> {
             if s.values > MAX_VALUES {
                 break;
             }
-            if w.inherited.is_none() && !at.is_unknown() {
-                w.at = at;
+            if w.inherited.is_none() {
+                w.at = at.or(outer);
             }
             w.path.push(k as u32);
             trees.push(self.walk(s, w, name, ty, io));
@@ -1269,8 +1262,7 @@ impl Context<'_> {
             if end > 2 {
                 let (name, last) = (self.names.get(io.semantic), end - 1);
                 let what = text!("'{name}{last}'");
-                let at = if w.at.is_unknown() { s.span } else { w.at };
-                let d = self.platform.too_old(since, &what, at);
+                let d = self.platform.too_old(since, &what, w.at.or(s.span));
                 self.diags
                     .push(d.help("or leave out all planes but two, with the numbers 0 and 1"));
             }
@@ -1302,8 +1294,7 @@ impl Context<'_> {
         } else if is_past {
             let name = self.names.get(io.semantic);
             let what = text!("the number of the semantic '{name}' is above 4294967295");
-            let at = if w.at.is_unknown() { s.span } else { w.at };
-            let d = Diag::new(Severity::Error, Code::UNSUPPORTED, at, what);
+            let d = Diag::new(Severity::Error, Code::UNSUPPORTED, w.at.or(s.span), what);
             self.diags.push(d.help("use a smaller number"));
         }
         let factor = matches!(
@@ -1396,8 +1387,7 @@ impl Context<'_> {
         let each = how.each;
         let at = w.at;
         if io.invariant && is_output {
-            let at = if at.is_unknown() { s.span } else { at };
-            precise::warn_output(at, &io, self.platform.lang, self.diags);
+            precise::warn_output(at.or(s.span), &io, self.platform.lang, self.diags);
         }
         Leaf {
             ty,
@@ -2037,8 +2027,8 @@ impl Context<'_> {
             Lang::Spirv => {
                 let what =
                     text!("only some devices have room for more than {ROOM} distances to planes");
-                let at = if at.is_unknown() { s.span } else { at };
-                self.diags.push(Diag::warning(55204, at, what).help(help));
+                self.diags
+                    .push(Diag::warning(55204, at.or(s.span), what).help(help));
             }
             // Direct3D counts registers, as for every other value.
             _ => {}
@@ -2260,8 +2250,8 @@ impl Context<'_> {
             fields: list,
             memory: None,
             outside: None,
-            declared: None,
             keeps: false,
+            declared: None,
             span,
             note: None,
         });
@@ -2567,14 +2557,25 @@ fn below(own: &Io, outer: &Io) -> Io {
     }
 }
 
+/// Whether the groups of two entry points have one size, which a function that both call can name.
+///
+/// What the host sets is one size only for entry points with the same name, stage and constants, as the copies of a generic function have.
+/// Others get sizes of their own, even where one declaration of GLSL gives all of them the same constants.
+/// That costs a variable but is never wrong, because each of them puts its own constants there.
+fn is_one_size(a: &EntryPoint, b: &EntryPoint) -> bool {
+    let is_copy = (a.name, a.stage) == (b.name, b.stage);
+    a.threads.iter().zip(&b.threads).all(|pair| match pair {
+        (Count::Known(a), Count::Known(b)) => a == b,
+        (Count::Constant(a, _), Count::Constant(b, _)) => is_copy && a == b,
+        _ => false,
+    })
+}
+
 /// A mistake in what an entry point takes or gives.
 fn placed(s: &Shell, code: u32, at: Span, what: Text, help: &str) -> Diag {
-    let here = "this entry point uses it";
-    let d = match at.is_unknown() || at == s.span {
-        true => Diag::error(code, s.span, what).here(here),
-        false => Diag::error(code, at, what).label(s.span, here),
-    };
-    d.help(help)
+    Diag::error(code, at.or(s.span), what)
+        .because(s.span, "this entry point uses it")
+        .help(help)
 }
 
 /// Where the source declares a parameter.
@@ -2588,16 +2589,16 @@ fn about_both(
     why: Option<Text>,
     new: impl FnOnce(Span) -> Diag,
 ) -> Diag {
-    let is_shown = !value.at.is_unknown() && value.at != other.at;
-    let d = match (why, is_shown) {
-        (Some(why), true) => new(value.at).here(why),
-        (Some(why), false) => new(s.span).here(why),
-        (None, true) => new(value.at),
-        (None, false) => new(s.span).here("this entry point passes both"),
+    let shown = value.at.apart_from(other.at);
+    let d = new(shown.unwrap_or(s.span));
+    let d = match why {
+        Some(why) => d.here(why),
+        None if shown.is_some() => d,
+        None => d.here("this entry point passes both"),
     };
-    match is_shown && !other.at.is_unknown() {
-        true => d.label(other.at, text!("this is {}", called(&other.name))),
-        false => d,
+    match shown {
+        Some(_) => d.elsewhere(other.at, text!("this is {}", called(&other.name))),
+        None => d,
     }
 }
 
@@ -2678,11 +2679,11 @@ pub(crate) fn variable(name: Name, ty: TypeId, kind: GlobalKind, io: Option<Io>)
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
-        made: true,
         exchange: None,
         is_kept: false,
         called: None,
         semantic: None,
+        made: true,
         name,
         ty,
         kind,

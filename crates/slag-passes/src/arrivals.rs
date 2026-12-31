@@ -76,10 +76,7 @@ pub fn check(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags:
             let is_sure = sure.as_ref().and_then(|w| w.part(id));
             let maybe = || doubtful.as_ref()?.part(id);
             if let Some(by) = is_sure.or_else(maybe).filter(|by| told.insert((f, *by))) {
-                let at = |loc: Loc| match loc.is_unknown() {
-                    true => m.funcs[f].span,
-                    false => Span::at(loc, 1),
-                };
+                let at = |loc: Loc| loc.or(m.funcs[f].span);
                 let place = (at(i.loc), at(b.insts[by].loc));
                 diags.push(warning(wait, inner, place, is_sure.is_some()));
             }
@@ -121,8 +118,8 @@ fn warning(wait: Wait, inner: Option<Loc>, (at, by): (Span, Span), is_sure: bool
         ),
     };
     let mut d = Diag::new(Severity::Warning, MISSED, at, what).label(by, part);
-    if let Some(inner) = inner.filter(|at| !at.is_unknown()) {
-        d = d.note(Span::at(inner, 1), "this is what waits");
+    if let Some(inner) = Span::first(inner) {
+        d = d.note(inner, "this is what waits");
     }
     d.help(help)
 }

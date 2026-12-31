@@ -5,7 +5,7 @@
 
 use super::{Analysis, NodeId, Place, Promote, Step};
 use crate::facts::Facts;
-use slag_base::{List, Loc, Map, Table};
+use slag_base::{List, Loc, Map, Span, Table};
 use slag_ir::*;
 
 /// The most variables that are followed in one place. Each store there is told once for each of them.
@@ -57,7 +57,9 @@ impl Watched {
     pub fn add(&mut self, n: NodeId, shown: Val, known: Known, part: List<Val>, steps: List<Step>) {
         let here = &mut self.at[n];
         // The earlier call of the same function is over.
-        here.retain(|w| w.known != known || w.part != part);
+        let (name, loc) = known;
+        let is_it = |(other, at): Known| other == name && Span::from(at).is_same(loc.into());
+        here.retain(|w| !is_it(w.known) || w.part != part);
         if here.len() == MOST {
             // The first one is usually the variable to which the memory belongs.
             here.remove(1);

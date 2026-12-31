@@ -149,6 +149,7 @@ pub struct Emitter<'a> {
     /// What these blocks declare for themselves, by the block, the line and the words.
     pub own: Map<List<u32>, u32>,
     reported: Set<Text>,
+    reported_here: OncePerPlace<Text>,
     failed: bool,
 }
 
@@ -220,6 +221,7 @@ pub fn emit(
         old_block: None,
         own: Map::new(),
         reported: Set::new(),
+        reported_here: OncePerPlace::new(),
         failed: false,
     };
     e.tell_language(false);
@@ -277,7 +279,7 @@ impl<'a> Emitter<'a> {
     /// Reports a mistake that a program can make at several places, each of which has to change.
     pub fn report_here(&mut self, d: Diag) {
         self.failed = true;
-        if self.reported.insert(text!("{}: {}", self.loc.0, d.message)) {
+        if self.reported_here.is_first(self.loc, d.message.clone()) {
             self.diags.push(d);
         }
     }
@@ -884,9 +886,7 @@ impl<'a> Emitter<'a> {
         }
         let g = &self.m.globals[id];
         let loc = self.loc;
-        if !g.span.is_unknown() {
-            self.loc = g.span.start;
-        }
+        self.loc = g.span.or(loc.into()).start;
         let slot = match g.kind {
             GlobalKind::Param | GlobalKind::Heap => self.param(id),
             GlobalKind::Static | GlobalKind::Shared => {

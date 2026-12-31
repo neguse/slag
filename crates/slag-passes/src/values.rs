@@ -900,12 +900,12 @@ fn exchanged_cooperatives<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
         if contains(&m.types, &m.structs, g.ty, is) {
             let what = text!("cooperative vectors or matrices in {place}");
             // slag has made the variable for a payload.
-            let at = match (g.span, m.types.get(g.ty)) {
-                (Span::NONE, Type::Struct(s)) => m.structs[s].span,
-                (at, _) => at,
+            let around = match m.types.get(g.ty) {
+                Type::Struct(s) => m.structs[s].span,
+                _ => Span::NONE,
             };
             diags.push(
-                Diag::absent(at, "Vulkan", what)
+                Diag::absent(g.span.or(around), "Vulkan", what)
                     .help("put an array of numbers there, and copy the elements"),
             );
         }
@@ -1068,15 +1068,14 @@ pub fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Span
         let given = f.body.params().iter().map(|v| f.body.values[v]);
         given.chain([f.result]).any(leads).then_some(f.span)
     };
-    let known = |at: &Span| *at != Span::NONE;
-    let found = m.globals.iter().filter_map(declared).find(known);
-    let found = found.or_else(|| first_value(m, is).filter(known));
-    let found = found.or_else(|| m.structs.iter().filter_map(named).find(known));
-    let found = found.or_else(|| first_value(m, &leads).filter(known));
-    let found = found.or_else(|| m.globals.iter().filter_map(global).find(known));
-    let found = found.or_else(|| m.funcs.iter().filter_map(func).find(known));
-    let mut entries = m.entries.iter().map(|(_, e)| m.funcs[e.func].span);
-    found.or_else(|| entries.find(known)).unwrap_or(Span::NONE)
+    let globals = m.globals.iter().filter_map(declared);
+    let structs = m.structs.iter().filter_map(named);
+    let around = m.globals.iter().filter_map(global);
+    let funcs = m.funcs.iter().filter_map(func);
+    let entries = m.entries.iter().map(|(_, e)| m.funcs[e.func].span);
+    let found = globals.chain(first_value(m, is)).chain(structs);
+    let found = found.chain(first_value(m, &leads)).chain(around);
+    Span::first(found.chain(funcs).chain(entries)).unwrap_or(Span::NONE)
 }
 
 /// Whether a type is one of those that are asked for, or holds or points to one.

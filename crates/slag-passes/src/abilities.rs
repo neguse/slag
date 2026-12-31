@@ -7,7 +7,7 @@
 use crate::entry::innermost;
 use crate::resources::writes;
 use crate::{calls, versions};
-use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, Text, text};
+use slag_base::{Diag, Diags, List, Loc, OncePerPlace, Set, Span, Table, Text, text};
 use slag_ir::*;
 
 /// What only some stages can do. An instruction needs at most one of these.
@@ -57,7 +57,7 @@ enum Ability {
 }
 
 /// An ability that some code needs, and the first place that needs it.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Needed {
     ability: Ability,
     at: Loc,
@@ -66,10 +66,7 @@ struct Needed {
 impl Needed {
     /// Where to point: at the code, or at the shader when the code has no place in the source.
     fn place(&self, shader: Span) -> Span {
-        match self.at.is_unknown() {
-            true => shader,
-            false => Span::at(self.at, 1),
-        }
+        self.at.or(shader)
     }
 }
 
@@ -291,7 +288,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
         all[f] = list;
     }
     refuse_exported(m, &all, lang, diags);
-    let mut told = Set::new();
+    let mut told = OncePerPlace::new();
     for (_, e) in m.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             for &(mut n) in all[f].iter() {
@@ -310,7 +307,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                 let is_meant = n.ability.is_of_neighbours() || names_fours;
                 let version = versions::of_neighbours(lang, e.stage)
                     .filter(|v| is_meant && !platform.allows(*v));
-                if is_there && version.is_none() || !told.insert((n.at, n.ability, e.stage)) {
+                if is_there && version.is_none() || !told.is_first(n.at, (n.ability, e.stage)) {
                     continue;
                 }
                 let shader = m.funcs[e.func].span;

@@ -2,7 +2,7 @@
 //!
 //! Most languages say this at the declaration, too. In the memory model of Vulkan each access says it for itself.
 
-use slag_base::{Code, Diag, Diags, List, Set, Severity, Span};
+use slag_base::{Code, Diag, Diags, List, OncePerPlace, Set, Severity, Span};
 use slag_ir::*;
 
 /// A target that has no word for it. The barriers of the shader may then not be enough.
@@ -42,10 +42,10 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
                 "WGSL has no memory that other groups of threads see at once, so 'globallycoherent' has no effect"
             }
         };
-        let mut said = Set::new();
+        let mut once = OncePerPlace::new();
         for g in all.iter().map(|&g| &m.globals[g]) {
             // One declaration can have become several globals.
-            if said.insert(g.span) {
+            if once.is_first(g.span, ()) {
                 diags.push(
                     Diag::new(Severity::Warning, NOT_COHERENT, g.span, what)
                         .help("use atomic instructions for what other groups have to see"),

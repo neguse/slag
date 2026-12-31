@@ -59,7 +59,7 @@ pub fn settle(m: &mut Module<Mono>, platform: Option<&Platform>) {
             }
         }
         // The names in a function of the library say nothing to somebody who reads the user's code.
-        if platform.is_none() || f.span.is_unknown() {
+        if platform.is_none() || f.library {
             continue;
         }
         let given = f.params.iter().zip(f.body.params().iter());

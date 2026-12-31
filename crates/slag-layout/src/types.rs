@@ -3,7 +3,7 @@
 use crate::rules::*;
 use crate::size::Size;
 use crate::{Class, LayoutId, Layouts, Offset, Options, Shape, TypeLayout, Use, Var, VarLayout};
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Severity, Span, text};
+use slag_base::{Code, Diag, Diags, List, Map, Severity, Span, text};
 use slag_ir::*;
 
 /// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
@@ -651,10 +651,7 @@ impl<P: Expanded> Builder<'_, P> {
                     None => {
                         // The checker refuses a field after an array that has no length at all.
                         if fields.size == Size::UNBOUNDED && !made.info.data().size.is_zero() {
-                            let at = match f.loc {
-                                Loc::NONE => self.span,
-                                loc => Span::at(loc, 1),
-                            };
+                            let at = f.loc.or(self.span);
                             let what = "a field after an array whose length the host sets";
                             let help = "move the array behind all other fields, or give it a length that is known";
                             self.diags.push(Diag::unsupported(at, what, help));

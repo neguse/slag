@@ -134,11 +134,9 @@ impl Emitter<'_> {
         id
     }
     pub fn place_of(&mut self, loc: Loc) -> Option<ll::Loc> {
-        if self.options.lines.is_none() || loc.is_unknown() {
-            return None;
-        }
+        self.options.lines?;
         if let Some((l, place)) = self.told.last
-            && l == loc
+            && Span::from(l).is_same(loc.into())
         {
             return place;
         }

@@ -1,12 +1,18 @@
 //! What functions keep for their reverse derivatives.
 
-use crate::common::read;
-use slag_base::{Diags, Sources, text};
+use crate::common::{put_all_at, read};
+use slag_base::{Diags, Loc, Sources, text};
 use slag_passes::kept;
 
 /// The notes about a module, each with what it says about its places.
 fn told(text: &str) -> Vec<String> {
-    let (m, names) = read(text);
+    told_at(text, Loc::NONE)
+}
+
+/// The same when all instructions come from one place.
+fn told_at(text: &str, place: Loc) -> Vec<String> {
+    let (mut m, names) = read(text);
+    put_all_at(&mut m, place);
     let mut diags = Diags::new();
     kept::report(&m, &names, &Sources::default(), &mut diags);
     let line = |d: &slag_base::Diag| {
@@ -33,7 +39,13 @@ fn there(%0: float, %1: out ptr<local, $Kept>, %2: $Pair[2][3]) -> void {
   return
 }";
     let expected = "checkpointing context of 104 bytes associated with: 'there'; 2 instances of 4 bytes (float), 96 bytes (FixedArray<FixedArray<Pair, 2> , 3> )";
-    assert_eq!(told(there), [expected]);
+    assert_eq!(told_at(there, Loc(1)), [expected]);
+    // Without places nobody knows whether one part of the program keeps both numbers.
+    let each = expected.replace(
+        "2 instances of 4 bytes (float)",
+        "4 bytes (float), 4 bytes (float)",
+    );
+    assert_eq!(told(there), [each]);
     // The way back only reads it, and any other struct is no context.
     let none = ["no checkpoint contexts to report; "];
     let lines = there.lines().filter(|l| !l.contains("store"));

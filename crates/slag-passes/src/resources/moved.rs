@@ -1,7 +1,7 @@
 //! Resources that a constant buffer cannot hold, although the program declares them in one.
 
 use super::{Leaf, Splitter, Walk};
-use slag_base::{Diag, List, Loc, Span, Text, text};
+use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::*;
 
 impl Splitter<'_> {
@@ -17,7 +17,7 @@ impl Splitter<'_> {
         };
         let (name, at) = w.declared;
         let is_binding_each = self.platform.lang.is_khronos() || self.platform.lang == Lang::Wgsl;
-        if !is_binding_each || at.is_unknown() {
+        if !is_binding_each {
             return;
         }
         let mut moved: List<u32> = found
@@ -30,7 +30,7 @@ impl Splitter<'_> {
         let Some(&first) = moved.first() else {
             return;
         };
-        if !self.warned.insert((fields[first as usize].loc, 31106)) {
+        if !self.warned.is_first(fields[first as usize].loc, 31106) {
             return;
         }
         let name = Text::from(self.names.get(name));
@@ -44,7 +44,7 @@ impl Splitter<'_> {
                 "'{}' gets a binding outside of '{name}'",
                 self.names.get(f.name)
             );
-            if f.loc != Loc::NONE {
+            if !f.made {
                 let d = Diag::warning(31107, Span::at(f.loc, 1), what);
                 self.diags.push(d);
             }

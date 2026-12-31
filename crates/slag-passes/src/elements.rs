@@ -48,7 +48,7 @@ fn check_global(m: &Module<Mono>, g: GlobalId, names: &Names, diags: &mut Diags)
             }
             Type::StructuredBuffer { elem, .. } if has_resource(&m.types, &m.structs, elem) => {
                 let name = names.get(name);
-                let mut d = Diag::error(
+                let d = Diag::error(
                     38204,
                     global.span,
                     text!("the elements of the structured buffer '{name}' contain a resource"),
@@ -57,10 +57,7 @@ fn check_global(m: &Module<Mono>, g: GlobalId, names: &Names, diags: &mut Diags)
                 .help(
                     "move the resource out of the element, for example into an array of resources",
                 );
-                if !around.is_unknown() {
-                    d = d.label(around, text!("'{name}' is a field of this struct"));
-                }
-                diags.push(d);
+                diags.push(d.elsewhere(around, text!("'{name}' is a field of this struct")));
             }
             _ => {}
         }

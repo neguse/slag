@@ -272,13 +272,22 @@ fn f(%0/a: int[1], %1/i: int, %2/two: int[2], %16/row: float1x3, %17/one: int1) 
 /// Copies of one instruction have one place.
 #[test]
 fn each_place_is_told_once() {
-    let (mut m, names) = read(FUNCTIONS);
-    let order: List<FuncId> = m.funcs.ids().collect();
-    let mut diags = Diags::new();
-    outside::report(&mut m, &order, &names, &mut diags);
-    let told: Vec<String> = diags.iter().map(|d| d.message.to_string()).collect();
-    let once: std::collections::BTreeSet<&String> = told.iter().collect();
-    assert_eq!(told.len(), once.len(), "{told:?}");
+    let told = |place: Loc| {
+        let (mut m, names) = read(FUNCTIONS);
+        put_all_at(&mut m, place);
+        let order: List<FuncId> = m.funcs.ids().collect();
+        let mut diags = Diags::new();
+        outside::report(&mut m, &order, &names, &mut diags);
+        let told: Vec<String> = diags.iter().map(|d| d.message.to_string()).collect();
+        told
+    };
+    let one = told(Loc(1));
+    let once: std::collections::BTreeSet<&String> = one.iter().collect();
+    assert_eq!(one.len(), once.len(), "{one:?}");
+    // Without places nobody knows which of them are one, so nothing is left out.
+    let all = told(Loc::NONE);
+    assert!(all.len() > one.len(), "{all:?}");
+    assert!(one.iter().all(|m| all.contains(m)), "{all:?}");
 }
 
 /// The function has to stand in the place of its call then, and there the wrong index is left out.

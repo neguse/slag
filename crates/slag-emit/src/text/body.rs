@@ -5,7 +5,7 @@ use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::plan::{Logic, Plan};
 use super::{Emitter, entry::Output, own, references};
-use slag_base::{Diag, List, Map, Set, Span, Text, text};
+use slag_base::{Diag, List, Map, Set, Text, text};
 use slag_ir::*;
 
 /// An expression longer than this gets a name even where it could stand in place.
@@ -79,9 +79,7 @@ impl<'a> Emitter<'a> {
     fn inst(&mut self, i: InstId) {
         let body = self.body();
         let inst = &body.insts[i];
-        if !inst.loc.is_unknown() {
-            self.span = Span::at(inst.loc, 1);
-        }
+        self.span = inst.loc.or(self.span);
         self.place = Some(inst.loc);
         match inst.op {
             Op::Block => {

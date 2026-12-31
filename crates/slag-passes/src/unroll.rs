@@ -238,8 +238,8 @@ fn refusal(i: &Inst, why: Why) -> Diag {
     };
     let d = Diag::error(40020, Span::at(i.loc, 1), what).help(help);
     match why {
-        Why::Unknown(Some(loc)) if loc != i.loc => d.label(
-            Span::at(loc, 1),
+        Why::Unknown(Some(loc)) => d.elsewhere(
+            loc.into(),
             "whether the loop goes on is decided here, when the program runs",
         ),
         _ => d,

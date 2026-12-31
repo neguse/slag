@@ -195,7 +195,7 @@ pub(crate) fn check_bindings(
                     .globals
                     .iter()
                     .map(|(_, t)| t)
-                    .filter(|t| t.span == s.span);
+                    .filter(|t| t.span.is_same(s.span));
                 matches!(m.ty(s.ty), Type::Sampler { .. }) && beside.any(is_texture)
             };
             let help = match is_behind_texture(new) || is_behind_texture(old) {
@@ -272,11 +272,7 @@ pub(crate) fn warn_about_tests(
             "'{}' asks for the tests of depth and stencil before it runs, and in WGSL they come after it",
             names.get(e.name)
         );
-        let d = Diag::new(Severity::Warning, LATE_TESTS, span, what);
-        let d = match at == span {
-            true => d.here(why),
-            false => d.label(at, why),
-        };
+        let d = Diag::new(Severity::Warning, LATE_TESTS, span, what).because(at, why);
         diags.push(d.help(
             "compare the depth in the shader itself, or put '@early_depth_test(force)' before the function for wgpu",
         ));
@@ -382,7 +378,7 @@ pub(crate) fn counters<'a>(
                 "leave out 'globallycoherent', or count with 'InterlockedAdd' in another buffer",
             ));
         } else if let [Some(up), Some(down)] = *places {
-            let (first, second) = (up.min(down), up.max(down));
+            let [first, second] = up.in_order(down);
             let d = exceeds(
                 Span::at(second, 1),
                 text!(
@@ -569,10 +565,7 @@ pub(crate) fn dispatches(m: &Module<Target>, f: FuncId) -> Option<Diag> {
 
 /// A place in a shader. Code without a place of its own is reported at the function.
 fn place(m: &Module<Target>, f: FuncId, at: Loc) -> Span {
-    match at.is_unknown() {
-        true => m.funcs[f].span,
-        false => Span::at(at, 1),
-    }
+    at.or(m.funcs[f].span)
 }
 
 /// Warns about the entry points and the exported functions of a file in HLSL that a compiler refuses for Direct3D.

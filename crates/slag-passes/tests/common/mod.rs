@@ -30,7 +30,8 @@ pub fn read(text: &str) -> (Module<Mono>, Names) {
     (m, names)
 }
 
-/// Says that all instructions come from this place, as the copies of one do. A text says nothing about places.
+/// Says that all instructions come from this place, as the copies of one do.
+/// A text says nothing about places.
 pub fn put_all_at(m: &mut Module<Mono>, place: Loc) {
     for (_, f) in m.funcs.iter_mut() {
         for (_, i) in f.body.insts.iter_mut() {

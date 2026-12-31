@@ -4,16 +4,25 @@
 //! So the numbers are the same for every target, and what is found to be needless later is counted too.
 
 use slag_base::{
-    Code, Diag, Diags, List, Loc, Map, Names, Severity, Sources, Span, Text, list, text,
+    Code, Diag, Diags, List, Loc, Map, Names, OncePerPlace, Severity, Sources, Span, Text, list,
+    text,
 };
 use slag_ir::*;
 
 /// One thing that a function keeps.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 struct Item {
     at: Loc,
     bytes: u64,
     ty: Text,
+}
+
+impl Item {
+    /// Whether the same code of the program keeps both.
+    fn is_same(&self, other: &Item) -> bool {
+        let is_there = Span::from(self.at).is_same(other.at.into());
+        is_there && (self.bytes, &self.ty) == (other.bytes, &other.ty)
+    }
 }
 
 /// Adds a note for each function that keeps something, or one that says that there is none.
@@ -24,6 +33,7 @@ pub fn report<P: Expanded>(
     diags: &mut Diags,
 ) {
     let mut told: List<Diag> = List::new();
+    let mut once = OncePerPlace::new();
     let mut sizes = Sizes::default();
     for (_, f) in module.funcs.iter() {
         let items = kept_in(module, names, f, &mut sizes);
@@ -39,18 +49,19 @@ pub fn report<P: Expanded>(
         let what = text!("checkpointing context of {all} bytes associated with: '{name}'");
         let mut d = Diag::new(Severity::Note, Code::NONE, f.span, what);
         for (n, i) in items.iter().enumerate() {
-            if items[..n].contains(i) {
+            if items[..n].iter().any(|other| other.is_same(i)) {
                 continue;
             }
             let Item { bytes, ty, .. } = i;
-            let what = match items.iter().filter(|other| *other == i).count() {
+            let more = items[n + 1..].iter().filter(|other| other.is_same(i));
+            let what = match 1 + more.count() {
                 1 => text!("{bytes} bytes ({ty})"),
                 n => text!("{n} instances of {bytes} bytes ({ty})"),
             };
             d = d.label(sources.token(i.at), what);
         }
         // A function can have several copies that differ in nothing that is told here.
-        if !told.contains(&d) {
+        if once.is_first(f.span, d.clone()) {
             told.push(d);
         }
     }

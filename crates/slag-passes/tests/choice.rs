@@ -1,7 +1,7 @@
 //! Resources that a program chooses while it runs.
 
 use crate::common::*;
-use slag_base::Diags;
+use slag_base::{Diags, Loc, Names};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -10,16 +10,27 @@ fn chosen(lang: Lang, text: &str) -> Result<String, String> {
     chosen_with(lang, text, &mut Diags::new())
 }
 
-/// The numbers of the warnings that a program gets.
-fn warnings(lang: Lang, text: &str) -> String {
+/// The numbers of the warnings that a program gets when all its instructions come from this place.
+fn warnings(lang: Lang, text: &str, place: Loc) -> String {
     let mut diags = Diags::new();
-    chosen_with(lang, text, &mut diags).unwrap();
+    let (mut m, names) = read(text);
+    put_all_at(&mut m, place);
+    choose(lang, m, names, &mut diags).unwrap();
     let all: Vec<String> = diags.iter().map(|d| d.code.to_string()).collect();
     all.join(" ")
 }
 
 fn chosen_with(lang: Lang, text: &str, diags: &mut Diags) -> Result<String, String> {
-    let (mut m, mut names) = read(text);
+    let (m, names) = read(text);
+    choose(lang, m, names, diags)
+}
+
+fn choose(
+    lang: Lang,
+    mut m: Module<Mono>,
+    mut names: Names,
+    diags: &mut Diags,
+) -> Result<String, String> {
     let platform = Platform::new(lang);
     let layouts = slag_layout::assign(&mut m, &platform, &names, diags);
     let clean_all = |m: &mut Module<Mono>| {
@@ -645,7 +656,6 @@ fn main(%0/c: bool, %1/uv: float2) -> float4 {{
 
 #[test]
 fn what_needs_other_threads_is_named_once() {
-    // The text has no places, so both calls count as the same one.
     let ways = [
         ("%2 = ddx %1 : float2", "E56020"),
         ("%2 = wave.sum %1 : float2", "E56021"),
@@ -666,7 +676,11 @@ fn use(%0/t: tex<2d, float4>, %1/uv: float2) -> float4 {{
 }}"
         );
         for lang in [Lang::Spirv, Lang::Glsl, Lang::Wgsl, Lang::Metal, Lang::Hlsl] {
-            assert_eq!(warnings(lang, &gives_one_to(&function)), expected, "{way}");
+            let text = gives_one_to(&function);
+            assert_eq!(warnings(lang, &text, Loc(1)), expected, "{way}");
+            // Without places nobody knows that both calls are the same mistake.
+            let each = format!("{expected} {expected}");
+            assert_eq!(warnings(lang, &text, Loc::NONE), each.trim(), "{way}");
         }
     }
 }
@@ -690,6 +704,6 @@ fn use(%0/t: tex<2d, float4>, %1/uv: float2) -> float4 {{
 }}"
         );
         let text = gives_one_to(&function);
-        assert_eq!(warnings(Lang::Spirv, &text), expected, "{block}");
+        assert_eq!(warnings(Lang::Spirv, &text, Loc(1)), expected, "{block}");
     }
 }

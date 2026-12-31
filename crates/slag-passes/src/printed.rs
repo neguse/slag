@@ -3,7 +3,7 @@
 //! Whoever writes the text reads the bits of each value as the format says.
 //! So a format that does not fit makes nonsense of that value and of those behind it, and the compiler of Metal refuses it.
 
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, OncePerPlace, Severity, Span, Text, text};
 use slag_ir::printf::{Conversion, Piece, pieces};
 use slag_ir::*;
 
@@ -48,7 +48,7 @@ pub fn check(
     diags: &mut Diags,
 ) {
     // A function that stands in the place of several calls is one mistake.
-    let mut seen: Set<Loc> = Set::new();
+    let mut once = OncePerPlace::new();
     for f in used {
         let body = &m.funcs[f].body;
         for id in printed(body) {
@@ -64,7 +64,7 @@ pub fn check(
             let Some(found) = lost.or_else(|| mistake(m, names, format, &types)) else {
                 continue;
             };
-            if seen.insert(at) {
+            if once.is_first(at, ()) {
                 let severity = match lang == Lang::Metal || is_lost {
                     true => Severity::Error,
                     false => Severity::Warning,

@@ -109,7 +109,7 @@ impl Exported {
                     let is_form = |o: &StructId| {
                         let o = &m.structs[*o];
                         let is_stored = o.memory.is_some() || s.memory.is_some();
-                        is_stored && (o.name, o.span) == (s.name, s.span)
+                        is_stored && (o.name, o.declared) == (s.name, s.declared)
                     };
                     let has_form =
                         (self.structs.iter()).any(|(o, name)| *name == own && is_form(o));
@@ -186,7 +186,7 @@ pub fn check_entries(
         let help = "rename one of them, or ask for a code of its own for each entry point";
         let mut d = Diag::error(BEYOND, span, what).help(help);
         // Two forms of one generic function are at the same place.
-        if first != span {
+        if let Some(first) = first.apart_from(span) {
             d = d.note(first, "the other one is here");
         }
         diags.push(d);
@@ -240,7 +240,7 @@ fn is_same(m: &Module<Target>, lang: Lang, a: TypeId, b: TypeId) -> bool {
             let place = |s: StructId| {
                 m.structs[s]
                     .memory
-                    .map(|_| (m.structs[s].name, m.structs[s].span))
+                    .map(|_| (m.structs[s].name, m.structs[s].declared))
             };
             a == b || place(a).is_some() && place(a) == place(b)
         }

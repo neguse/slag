@@ -4,7 +4,9 @@
 //! Targets want it at each instruction that has a part in the value, so this pass follows the values back.
 
 use crate::facts::split;
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Span, Table, text};
+use slag_base::{
+    Code, Diag, Diags, List, Loc, Map, OncePerPlace, Set, Severity, Span, Table, text,
+};
 use slag_ir::*;
 
 /// Upstream drops the word `invariant` for these languages and does not tell.
@@ -30,13 +32,13 @@ pub fn mark_all(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
 /// and everything that is written to a variable that is read on the way.
 pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
     let mut found: List<(FuncId, InstId)> = List::new();
-    let mut said: Set<Loc> = Set::new();
+    let mut once = OncePerPlace::new();
     for (f, func) in m.funcs.iter() {
         for &i in func.body.order.as_slice() {
             let inst = &func.body.insts[i];
             if inst.op == Op::Store && inst.flags & flags::EXACT != 0 {
                 found.push((f, i));
-                if said.insert(inst.loc) {
+                if once.is_first(inst.loc, ()) {
                     let last = || {
                         let value = func.body.args(i)[1].as_value()?;
                         let made = func.body.definitions()[value]?;
@@ -137,11 +139,11 @@ fn warn(at: Span, last: impl Fn() -> Option<Loc>, lang: Lang, diags: &mut Diags)
         ),
         _ => return,
     };
-    let mut d = Diag::warning(56005, at, what).help(help);
-    if let Some(last) = last().filter(|&last| last != at.start) {
-        d = d.label(Span::at(last, 1), "this gives the value");
-    }
-    diags.push(d);
+    let d = Diag::warning(56005, at, what).help(help);
+    diags.push(match last() {
+        Some(last) => d.elsewhere(last.into(), "this gives the value"),
+        None => d,
+    });
 }
 
 /// Says of an `invariant` output that shaders can get different values for it, when nothing in the language forbids that.

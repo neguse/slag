@@ -31,7 +31,9 @@ use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::pairs;
 use crate::reduce;
-use slag_base::{Diag, Diags, List, Loc, Map, Name, Names, Set, Span, Table, Text, text};
+use slag_base::{
+    Diag, Diags, List, Loc, Map, Name, Names, OncePerPlace, Set, Span, Table, Text, text,
+};
 use slag_ir::*;
 
 /// Where a resource is.
@@ -112,7 +114,7 @@ pub fn split_resources(
         hollow: Set::new(),
         size: 0,
         needs: peers::Needs::default(),
-        warned: Set::new(),
+        warned: OncePerPlace::new(),
     };
     s.declare(m, bindings);
     let mut roots: List<FuncId> = m.roots();
@@ -283,7 +285,7 @@ struct Splitter<'a> {
     size: usize,
     needs: peers::Needs,
     /// The places and numbers of the warnings so far.
-    warned: Set<(Loc, u32)>,
+    warned: OncePerPlace<u32>,
 }
 
 /// The resources that one parameter may contain. Structs that contain the same struct twice double the number at each level.
@@ -441,9 +443,9 @@ impl Splitter<'_> {
                 memory: None,
                 outside: None,
                 keeps: false,
+                declared: None,
                 span: Span::NONE,
                 note: None,
-                declared: None,
             });
             let mut calls = data.iter().map(|(g, _)| m.globals[*g].called);
             let called = calls.find_map(|c| c);
@@ -463,9 +465,9 @@ impl Splitter<'_> {
                 is_kept: false,
                 called,
                 semantic: None,
+                made: true,
                 name: self.names.add(var),
                 ty,
-                made: true,
                 kind: GlobalKind::Param,
                 space: Space::Handle,
                 init: None,
@@ -532,7 +534,7 @@ impl Splitter<'_> {
                     let (own, ty) = (self.names.get(f.name), f.ty);
                     let around = core::mem::replace(&mut w.format, f.format);
                     let around_it = (w.coherent, w.memory_words, w.declared);
-                    if f.loc != Loc::NONE {
+                    if !f.made {
                         w.declared = (f.name, Span::at(f.loc, own.len()));
                     }
                     w.coherent |= f.coherent;
@@ -1356,7 +1358,7 @@ impl Rewrite<'_, '_, '_> {
             };
             let field = &self.t.structs[s].fields[k as usize];
             if matches!(self.t.types.get(field.ty), Type::ConstantBuffer { .. }) {
-                return (!field.loc.is_unknown()).then(|| Span::at(field.loc, 1));
+                return Some(field.loc.into());
             }
             ty = field.ty;
         }
@@ -1384,11 +1386,10 @@ impl Rewrite<'_, '_, '_> {
                     Lang::Metal if is_nested => {
                         let what = "a parameter block on Metal cannot have a constant buffer that contains resources";
                         let help = "write 'ParameterBlock' instead of 'ConstantBuffer'";
-                        match self.nested_buffer(ty, steps) {
-                            Some(at) => Diag::error(56101, at, what).label(span, "this block has it"),
-                            None => Diag::error(56101, span, what),
-                        }
-                        .help(help)
+                        let member = self.nested_buffer(ty, steps).unwrap_or(span);
+                        Diag::error(56101, member.or(span), what)
+                            .elsewhere(span, "this block has it")
+                            .help(help)
                     }
                     _ => Diag::unsupported(span, what, "declare it outside of the type"),
                 });
@@ -2049,9 +2050,10 @@ impl Rewrite<'_, '_, '_> {
             && !self.failed
             && !self.of_static(a)
         {
-            match self.has_counter_beside(src, a) {
-                true => self.report_unset(i.loc, 1),
-                false => self.report_none(i.loc, a),
+            if self.has_counter_beside(src, a) {
+                self.report_unset(i.loc, 1);
+            } else if !self.report_none(i.loc, a) {
+                self.warn_unset(src, id);
             }
             return self.leave_out(c, id);
         }

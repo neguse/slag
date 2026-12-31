@@ -3,7 +3,7 @@
 //! Where a target or its host finds a value by its semantic, no other value that goes the same way may have it.
 //! The source can still ask for that by accident, because a struct with a semantic numbers all values in it.
 
-use slag_base::{List, Loc, Map, Name, Names, Set, Span, Text, text};
+use slag_base::{List, Map, Name, Names, Set, Span, Text, text};
 use slag_ir::*;
 
 /// A value that goes from one stage to another, as messages show it.
@@ -46,14 +46,6 @@ pub struct Clash {
     pub range: (u32, u32),
 }
 
-/// The place of a declaration that may have none.
-pub fn declared(loc: Loc) -> Span {
-    match loc {
-        Loc::NONE => Span::NONE,
-        loc => Span::at(loc, 1),
-    }
-}
-
 /// Semantics are the same whether their letters are large or small.
 ///
 /// Metal does tell letters apart, so all stages have to spell a name in one way. This is the way of upstream.
@@ -94,7 +86,7 @@ impl Numbers {
                     let fields = m.structs[d].fields.iter().rev();
                     let part = |f: &Field| {
                         let name = text!("{}.{}", value.name, names.get(f.name));
-                        Passed::new(&name, declared(f.loc))
+                        Passed::new(&name, Span::from(f.loc))
                     };
                     open.extend(fields.map(|f| (part(f), f.ty, f.io)));
                 }

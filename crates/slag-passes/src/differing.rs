@@ -201,7 +201,7 @@ pub fn find(
     let in_groups = m.entries.iter().filter(|(_, e)| e.stage.has_groups());
     for (_, e) in in_groups.filter(|_| !is_doubtful) {
         for (one, n) in alone[e.func].iter_mut().zip(&e.threads) {
-            *one |= *n == Count::Known(1);
+            *one |= matches!(n, Count::Known(1));
         }
     }
     let roots = m.roots();

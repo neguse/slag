@@ -396,10 +396,7 @@ impl<'a> Emitter<'a> {
             let packed = end.div_ceil(a).saturating_mul(a);
             let offset = f.offset.unwrap_or(packed);
             let name = self.names.get(f.name);
-            let at = match f.loc {
-                Loc::NONE => place,
-                loc => self.place_words(loc),
-            };
+            let at = self.place_words(f.loc.or(def.span).start);
             members.push(self.member(name, ty, at, offset, size));
             end = end.max(offset.saturating_add(size));
             align = align.max(a);
@@ -515,7 +512,8 @@ impl Body<'_, '_> {
         }
         let name = Name(i.data);
         let params = &self.e.m.funcs[self.f].params;
-        let is_it = |p: &Param| !p.loc.is_unknown() && (p.loc, p.name) == (i.loc, name);
+        // Another variable of the function can have the same name, so without places nobody knows which one is the parameter.
+        let is_it = |p: &Param| p.name == name && Span::from(p.loc).is_same(i.loc.into());
         let argument = params.iter().position(is_it);
         let described = self.e.described(ty).0;
         let string = self.e.w.string(self.e.names.get(name));

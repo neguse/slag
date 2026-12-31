@@ -2,7 +2,7 @@
 //!
 //! The hardware compares the four threads of a quad. Fragment shaders have quads, and compute shaders have to say which threads form one.
 
-use slag_base::{Diag, Diags, Loc, Span, Table};
+use slag_base::{Diag, Diags, Loc, Table};
 use slag_ir::*;
 
 /// What a function does itself or through what it calls.
@@ -101,9 +101,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
             e.setup.fours = Some(natural);
             // Nobody wrote that the group is divided, so this shows what needs it.
-            if !looks.slope.is_unknown() {
-                place = Span::at(looks.slope, 1);
-            }
+            place = looks.slope.or(place);
         }
         let misfit = e.setup.fours.and_then(|f| f.misfit([x, y, z], place));
         // The emitter of HLSL only warns about the numbers, because the compiler that gets the text checks them itself.

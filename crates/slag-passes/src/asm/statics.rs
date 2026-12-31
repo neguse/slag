@@ -34,7 +34,7 @@ pub fn refuse(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
     let mut changed: Set<GlobalId> = Set::new();
     for (f, defs) in &bodies {
         let b = &funcs[*f].body;
-        for (id, _) in b.insts.iter().filter(|(_, i)| i.op == Op::Store) {
+        for (id, i) in b.insts.iter().filter(|(_, i)| i.op == Op::Store) {
             let &[place, value] = b.args(id) else {
                 continue;
             };
@@ -44,8 +44,7 @@ pub fn refuse(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
             let made = value.as_value().and_then(|v| defs[v]);
             let made = made.filter(|&d| b.insts[d].op == Op::Call);
             let made = made.map(|d| FuncId(b.insts[d].data));
-            // The function that computes an initial value stands where the variable does.
-            let Some(made) = made.filter(|&f| funcs[f].span == t.globals[g].span) else {
+            let Some(made) = made.filter(|_| i.flags & flags::INITIAL != 0) else {
                 changed.insert(g);
                 continue;
             };

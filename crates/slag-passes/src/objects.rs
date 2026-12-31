@@ -553,11 +553,7 @@ fn check(m: &Module<Mono>, f: &Func<Mono>, diags: &mut Diags) {
         }
     }
     if let Some((loc, (what, help))) = found {
-        let span = match loc {
-            slag_base::Loc::NONE => f.span,
-            loc => Span::at(loc, 1),
-        };
-        diags.push(Diag::unsupported(span, what, help));
+        diags.push(Diag::unsupported(loc.or(f.span), what, help));
     }
 }
 

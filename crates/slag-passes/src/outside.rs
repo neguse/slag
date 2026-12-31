@@ -9,7 +9,9 @@ use crate::entry::type_name;
 use crate::facts::{Facts, Tables, split};
 use crate::legalize::drop_unused;
 use crate::unroll::unroll_known;
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Table, Text, text};
+use slag_base::{
+    Code, Diag, Diags, List, Loc, Map, Names, OncePerPlace, Set, Severity, Span, Table, Text, text,
+};
 use slag_ir::index::Parts;
 use slag_ir::*;
 
@@ -35,7 +37,7 @@ impl Choice {
 /// The bodies have to be clean, so that what never runs is gone, and `order` has only the functions that something still calls.
 pub fn report(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut Diags) {
     let (mut t, funcs) = split(m);
-    let mut seen = Set::new();
+    let mut once = OncePerPlace::new();
     for &f in order {
         let b = &funcs[f].body;
         for &id in b.order.as_slice() {
@@ -44,7 +46,7 @@ pub fn report(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
             };
             // The others get a warning later.
             let at = b.insts[id].loc;
-            if choice.is_refused() && seen.insert((at, choice.parts.count)) {
+            if choice.is_refused() && once.is_first(at, choice.parts.count) {
                 diags.push(
                     choice
                         .parts
@@ -162,7 +164,7 @@ pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &
         .map(|(_, e)| (e.func, [e.setup.vertices, e.setup.primitives]))
         .collect();
     let (mut t, funcs) = split(m);
-    let mut seen = Set::new();
+    let mut once = OncePerPlace::new();
     let mut any = false;
     for &f in order {
         let b = &funcs[f].body;
@@ -185,7 +187,7 @@ pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &
                 continue;
             }
             wrong.insert(id);
-            if seen.insert(at) {
+            if once.is_first(at, ()) {
                 for d in found {
                     diags.push(d);
                 }

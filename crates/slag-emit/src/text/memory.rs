@@ -7,7 +7,7 @@
 use super::blocks::{Member, Shape};
 use super::{Emitter, Kind, Renamed};
 use crate::Length;
-use slag_base::{List, Loc, Set, Span, Text, list, text};
+use slag_base::{List, Set, Text, list, text};
 use slag_ir::*;
 
 /// The rules by which a language places what it declares.
@@ -705,10 +705,7 @@ impl Emitter<'_> {
             align = 8;
         }
         for (i, f) in fields.iter().enumerate() {
-            self.span = match f.loc {
-                Loc::NONE => m.structs[s].span,
-                loc => Span::at(loc, 1),
-            };
+            self.span = f.loc.or(m.structs[s].span);
             let at = f.offset.unwrap_or(end);
             let (before, after) = rest.split_at(rest.partition_point(|x| x.at < at));
             self.write_members(before, 0, &mut end, &mut body);

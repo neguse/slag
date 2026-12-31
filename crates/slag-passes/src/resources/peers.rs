@@ -134,7 +134,7 @@ impl Rewrite<'_, '_, '_> {
             ),
         };
         // Copies of a function, and the instructions of a copied one, come from the same place.
-        if self.failed || !self.s.warned.insert((i.loc, code)) {
+        if self.failed || !self.s.warned.is_first(i.loc, code) {
             return;
         }
         self.s.diags.push(

@@ -447,14 +447,14 @@ fn write_function(m: &Module, ids: &Ids, f: &Function, w: &mut Writer) {
     for &i in f.blocks.iter().flat_map(|(_, b)| b) {
         let inst = &f.insts[i];
         write_inst(m, f, &l, inst, w);
-        if let Some(loc) = inst.loc {
-            if last == Some(loc) {
+        if let Some(now) = inst.loc {
+            if last == Some(now) {
                 w.record(33, &[]);
             } else {
                 let node = |n: Option<MdId>| n.map_or(0, |n| u64::from(n.0) + 1);
-                let (line, column) = (u64::from(loc.line), u64::from(loc.column));
-                w.record(35, &[line, column, node(loc.scope), node(loc.inlined_at)]);
-                last = Some(loc);
+                let (line, column) = (u64::from(now.line), u64::from(now.column));
+                w.record(35, &[line, column, node(now.scope), node(now.inlined_at)]);
+                last = Some(now);
             }
         }
         l.now += u32::from(!is_void(inst.ty));

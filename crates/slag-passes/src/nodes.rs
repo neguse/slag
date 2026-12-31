@@ -172,11 +172,11 @@ fn check_chosen(m: &Module<Target>, names: &Names, diags: &mut Diags) {
             let [at, there] = [used, sent].map(|i| Span::at(b.insts[i].loc, 1));
             let what =
                 "these records may be on their way already, so nothing can use them any more";
-            let mut d = error(NO_NODE, at, what.into());
-            if at != there {
-                d = d.label(there, "this sends them");
-            }
-            diags.push(d.help("move this before 'OutputComplete', or get new records for it"));
+            diags.push(
+                error(NO_NODE, at, what.into())
+                    .elsewhere(there, "this sends them")
+                    .help("move this before 'OutputComplete', or get new records for it"),
+            );
         }
     }
 }

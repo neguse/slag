@@ -1,6 +1,6 @@
 //! Memory that its declaration calls `writeonly`, although the shader reads it.
 
-use slag_base::{Diag, Diags, Loc, Map, Names, Set, Span, text};
+use slag_base::{Diag, Diags, Loc, Map, Names, OncePerPlace, Span, text};
 use slag_ir::*;
 
 /// Upstream's number for the same mistake in an assignment, where it is an error.
@@ -28,7 +28,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
         reads(m, &m.funcs[f].body, &mut found);
     }
     // One declaration can have become several globals.
-    let mut told = Set::new();
+    let mut once = OncePerPlace::new();
     for (&said, &loc) in found.iter() {
         let (name, words, declared) = match said {
             Said::Global(g) => {
@@ -41,7 +41,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
             }
         };
         words.is_write_only = false;
-        if told.insert((name, declared)) {
+        if once.is_first(declared, name) {
             let name = names.get(name);
             let what =
                 text!("'{name}' is 'writeonly', but this reads it, so the word has no effect");

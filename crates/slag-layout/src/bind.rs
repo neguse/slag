@@ -445,7 +445,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
         let places = module.globals[global]
             .note
             .map_or(&[][..], |n| &module.notes[n].places);
-        let mut words = places.iter().filter(|p| p.span == span).map(|p| p.word);
+        let mut words = places
+            .iter()
+            .filter(|p| p.span.is_same(span))
+            .map(|p| p.word);
         words.next().unwrap_or(span)
     }
     fn name(&self, global: GlobalId) -> &'a str {

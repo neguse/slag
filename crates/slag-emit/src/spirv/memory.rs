@@ -65,13 +65,8 @@ impl Emitter<'_> {
             });
             let mut places = users.map(|i| i.loc);
             let first = places.next()?;
-            let known = |at: &Loc| *at != Loc::NONE;
-            Some(
-                iter::once(first)
-                    .chain(places)
-                    .find(known)
-                    .unwrap_or(f.span.start),
-            )
+            let known = Span::first(iter::once(first).chain(places));
+            Some(known.unwrap_or(f.span).start)
         });
         if used.is_some() || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
             self.has_vulkan_memory = true;

@@ -9,7 +9,7 @@ use super::ir::{Function, InstId as LlInst, MdId, Value};
 use super::signature::{Element, STREAMS, Side, meaning};
 
 use super::table::op;
-use slag_base::{List, Loc, Map, Set, Text, list, text};
+use slag_base::{List, Map, Set, Text, list, text};
 use slag_ir::*;
 
 const FEWER_POINTS: &str = "use fewer points, and say how many with '[outputcontrolpoints]'";
@@ -102,8 +102,8 @@ impl Emitter<'_> {
         if len > POINTS {
             let mut params = self.b.params().iter().zip(&self.func.params);
             self.loc = match params.find(|(p, _)| *p == v) {
-                Some((_, p)) if p.loc != Loc::NONE => p.loc,
-                _ => self.func.span.start,
+                Some((_, p)) => p.loc.or(self.func.span).start,
+                None => self.func.span.start,
             };
             // The source chooses the length, so nothing may be done for each of them.
             if self.stage() == Some(Stage::Geometry) {

@@ -159,9 +159,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
                     output: matches!(p.mode, Mode::Out | Mode::InOut) || is_mesh,
                     span: p
                         .note
-                        .map(|n| module.notes[n].span)
-                        .filter(|s| *s != Span::NONE)
-                        .unwrap_or(func.span),
+                        .map_or(func.span, |n| module.notes[n].span.or(func.span)),
                     ..start
                 };
                 let var = Var::Param(id, i);
@@ -869,10 +867,10 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         for (i, f) in module.structs[id].fields.iter().enumerate() {
             let note = f.note.map(|n| &module.notes[n]);
             let origin = note.map_or(Origin::Same, |n| n.origin);
-            let span = note.map(|n| n.span).filter(|s| *s != Span::NONE);
+            let span = note.map_or(Span::NONE, |n| n.span);
             let var = Var::Field(id, i as u32);
             let Some(mut v) = self.declared(var, f.ty, origin, f.io.as_ref(), f.note, state) else {
-                self.invalid(f.name, span.unwrap_or(state.span));
+                self.invalid(f.name, span.or(state.span));
                 let layout = self.add(f.ty, origin, List::new(), Shape::Leaf);
                 fields.push(VarLayout {
                     var,
@@ -908,15 +906,13 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         }
         if let (Some((chosen, at)), Some((counted, span))) = (chosen, counted) {
             let (a, b) = (self.b.names.get(counted), self.b.names.get(chosen));
-            let mut d = Diag::error(
+            let d = Diag::error(
                 39023,
-                span.unwrap_or(state.span),
+                span.or(state.span),
                 text!("'{a}' has no location, but '{b}' in the same struct has one"),
             )
+            .elsewhere(at, text!("'{b}' has a location"))
             .help("give a location to all members or to none");
-            if let Some(at) = at {
-                d = d.label(at, text!("'{b}' has a location"));
-            }
             self.b.types.diags.push(d);
         }
         self.add(ty, Origin::Same, uses, Shape::Struct(fields))
