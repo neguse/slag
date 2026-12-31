@@ -22,3 +22,11 @@ error[E30701]: 'SV_TessFactor' has the type 'float' or 'float[]', and not 'Names
   |
 help: write an array of 'float' with one number for each part of the patch
 
+error[E30701]: 'SV_TessFactor' has the type 'float' or 'float[]', and not 'float1x4'
+ --> factors_of_patches.slang:7:25
+  |
+7 | struct Given { float1x4 edges : SV_TessFactor; float inside[2] : SV_InsideTessFactor; }
+  |                         ^^^^^
+  |
+help: write an array of 'float' with one number for each part of the patch
+

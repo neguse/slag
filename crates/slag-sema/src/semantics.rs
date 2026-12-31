@@ -139,7 +139,22 @@ impl World {
             of_patch: true,
             ..self.result_of(sym, &sig)
         };
-        self.check_exchanged(Stage::Hull, result, found)
+        self.check_exchanged(Stage::Hull, result, found)?;
+        // It can also give its values through parameters.
+        for p in sig.params.iter() {
+            let is_given = matches!(p.pass, Pass::Out | Pass::InOut | Pass::Ref);
+            let Some(decl) = p.decl.filter(|_| is_given) else {
+                continue;
+            };
+            let value = Value {
+                decl,
+                at: p.span,
+                ty: p.ty,
+                ..result
+            };
+            self.check_exchanged(Stage::Hull, value, found)?;
+        }
+        Ok(())
     }
     fn check_exchanged(&mut self, stage: Stage, v: Value, found: &mut Found) -> Res<()> {
         let mut todo = List::from([Step::Open(v)]);
