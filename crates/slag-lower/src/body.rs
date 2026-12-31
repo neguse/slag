@@ -2455,7 +2455,11 @@ impl Lower<'_> {
                 times,
                 counted,
             } => {
-                let bound = times.or(counted.map(|c| c.times));
+                let mut bound = times.or(counted.map(|c| c.times));
+                // `do { ... } while (false)` is no loop, only a block that `break` can leave, so nobody has to say how often it runs.
+                if bound.is_none() && cond.is_some_and(|c| self.known(c) == Some(false)) {
+                    bound = Some(self.w.terms.int(i64::from(after)));
+                }
                 let l = self
                     .b
                     .begin(Op::Loop, bound.map_or(0, |t| t.0), &[], 2, &[]);
