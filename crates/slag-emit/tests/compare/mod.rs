@@ -65,7 +65,9 @@ pub struct Shader<'a> {
     pub new: Module<Target>,
     /// What it writes in the interpreter.
     pub wanted: Written,
-    seed: u64,
+    /// The random shader before anything else.
+    first: Module<Mono>,
+    first_names: Names,
     pub kind: Kind,
     groups: [u32; 3],
 }
@@ -84,8 +86,7 @@ impl Shader<'_> {
     }
     /// What it writes when arithmetic takes denormal numbers for zero, as many devices do.
     pub fn flushed(&self) -> Written {
-        let mut names = Names::new();
-        let mut m = module(self.seed, self.kind, &mut names);
+        let (mut m, mut names) = (self.first.clone(), self.first_names.clone());
         let denormals = Denormals {
             f16: Denormal::Flush,
             f32: Denormal::Flush,
@@ -130,6 +131,7 @@ pub fn shader(
 ) -> Result<Outcome, String> {
     let mut names = Names::new();
     let mut m = module(seed, kind, &mut names);
+    let (first, first_names) = (m.clone(), names.clone());
     let mut diags = Diags::new();
     let made = prepared(m.clone(), platform, &mut names, &mut diags);
     let Some(Prepared { module: new, .. }) = made else {
@@ -155,7 +157,8 @@ pub fn shader(
         source: &source,
         new,
         wanted: bound.written(),
-        seed,
+        first,
+        first_names,
         kind,
         groups,
     })

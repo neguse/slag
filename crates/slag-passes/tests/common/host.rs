@@ -44,7 +44,7 @@ impl Leaf {
     }
 }
 
-fn hash(name: &str, index: u64) -> u64 {
+pub fn hash(name: &str, index: u64) -> u64 {
     let mut h = 14695981039346656037u64 ^ index.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     for b in name.bytes() {
         h = (h ^ b as u64).wrapping_mul(1099511628211);

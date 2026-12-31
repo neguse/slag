@@ -9,7 +9,7 @@ use slag_base::Names;
 use slag_ir::*;
 
 pub fn module(seed: u64, names: &mut Names) -> Module<Mono> {
-    Edges::module(seed, names)
+    super::chosen(names, |names| Edges::module(seed, names))
 }
 
 /// How often a shader calls its function.
@@ -17,7 +17,11 @@ const RUNS: usize = 8;
 
 /// A compute shader that calls such a function a few times. The compilers know some of the arguments, and only the host knows the others.
 pub fn shader(seed: u64, names: &mut Names) -> Module<Mono> {
-    let m = module(seed, names);
+    super::chosen(names, |names| with_runs(seed, names))
+}
+
+fn with_runs(seed: u64, names: &mut Names) -> Module<Mono> {
+    let m = Edges::module(seed, names);
     let f = FuncId(m.funcs.len() as u32 - 1);
     let mut r = Rng::new(seed ^ 0x5555);
     let mut runs: Vec<Run> = Vec::new();

@@ -126,6 +126,10 @@ const DEPTH: usize = 5;
 
 /// A module with an entry function, which comes last.
 pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
+    super::chosen(names, |names| made(seed, o, names))
+}
+
+fn made(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
     let mut m: Module<Mono> = Module::new();
     let int = m.types.scalar(Scalar::I32);
     let uint = m.types.scalar(Scalar::U32);

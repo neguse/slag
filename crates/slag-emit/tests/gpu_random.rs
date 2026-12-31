@@ -4,7 +4,7 @@
 
 use crate::compare::passes::{host::Bound, random};
 use crate::compare::{
-    Kind, Outcome, Place, Shader, compare_all, differences, errors, is_known, places,
+    Kind, Outcome, Place, Shader, compare_all, differences, errors, folder, is_known, places,
 };
 use slag_base::Diags;
 use slag_emit::{spirv, text};
@@ -88,8 +88,7 @@ impl Machine {
         let platform = Platform::new(self.lang);
         // All threads of a random shader write to the same places. The interpreter runs one after the other, but a GPU does not.
         crate::compare::shader(seed, kind, &platform, [1, 1, 1], |shader| {
-            let file = Path::new(env!("CARGO_TARGET_TMPDIR"));
-            let file = file.join(format!("{}-{}-{seed}", kind.name(), self.name));
+            let file = folder().join(format!("{}-{}-{seed}", kind.name(), self.name));
             self.run(&file, &platform, &shader).map_err(|why| {
                 let file = file.display();
                 format!("{file}: {why}\n{}", shader.print())

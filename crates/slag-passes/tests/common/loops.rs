@@ -15,11 +15,15 @@ const RUNS: usize = 2;
 
 /// A module with one function.
 pub fn module(seed: u64, names: &mut Names) -> Module<Mono> {
-    functions(seed, 1, names)
+    super::chosen(names, |names| functions(seed, 1, names))
 }
 
 /// A compute shader that calls a few such functions. Only the host knows the arguments.
 pub fn shader(seed: u64, names: &mut Names) -> Module<Mono> {
+    super::chosen(names, |names| with_runs(seed, names))
+}
+
+fn with_runs(seed: u64, names: &mut Names) -> Module<Mono> {
     let m = functions(seed, FUNCTIONS, names);
     let mut r = Rng::new(seed ^ 0x5555);
     let mut runs = Vec::new();

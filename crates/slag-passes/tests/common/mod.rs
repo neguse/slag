@@ -22,6 +22,30 @@ pub fn programs() -> u64 {
         .unwrap_or(400)
 }
 
+/// The random program that `make` makes, or another one that `tools/shrink.py` asks for.
+///
+/// `SLAG_PROGRAM` names a file with a program in the text of the IR, which takes the place of every random one.
+/// `SLAG_PROGRAMS_TO` names a folder for the texts of all random ones.
+pub fn chosen(names: &mut Names, make: impl FnOnce(&mut Names) -> Module<Mono>) -> Module<Mono> {
+    if let Some(file) = std::env::var_os("SLAG_PROGRAM") {
+        let text = std::fs::read_to_string(file).unwrap();
+        let read = parse(&text, names).ok();
+        return read
+            .filter(|m| verify(m, names).is_empty())
+            .unwrap_or_else(|| {
+                println!("SLAG_PROGRAM holds no program");
+                std::process::exit(3)
+            });
+    }
+    let m = make(names);
+    if let Some(folder) = std::env::var_os("SLAG_PROGRAMS_TO") {
+        let text = print(&m, names).to_string();
+        let file = format!("{:016x}.ir", host::hash(&text, 0));
+        std::fs::write(std::path::Path::new(&folder).join(file), text).unwrap();
+    }
+    m
+}
+
 pub fn read(text: &str) -> (Module<Mono>, Names) {
     let mut names = Names::new();
     let m = parse(text, &mut names).unwrap();

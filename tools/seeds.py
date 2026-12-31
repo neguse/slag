@@ -93,15 +93,16 @@ def cause(said):
         caller = CALLER.search(said)
         where = re.sub(r"::h[0-9a-f]{16}$", "", caller[1]) if caller else panic[1]
         return f"panic in {where}: {plain(panic[2])}"
-    # A test names the program first. What is wrong with it follows on the same line or on the next ones.
+    # A test names the program first. What is wrong with it follows on the same line or on the next ones, and then the program itself.
     start = SEED.search(said)
     rest = said[start.end() :] if start else said
-    words = [line.strip(' :,|[]"') for line in rest.splitlines()]
+    words = [line.strip(' :,|[]"') for line in re.split(r"\n| \| ", rest)]
     return plain(next((w for w in words if len(w) > 9), "it says nothing"))
 
 
 def plain(text):
-    """A message without what is different in every program."""
+    """A message without what is different in every program, and without the folders of files."""
+    text = re.sub(r"(?:/[^\s/:]+)+/", "", text)
     text = re.sub(r"0x[0-9a-f]+|(?<![A-Za-z])-?\d+(\.\d+)?(e-?\d+)?", "N", text)
     return re.sub(r"[%$]?\b[a-z]{1,2}N\b", "X", text)[:200]
 
