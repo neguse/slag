@@ -13,8 +13,8 @@ use slag_base::{
 };
 use slag_ir::spirv::{self, Block};
 use slag_ir::{
-    Const, EntryParam, Global, GlobalKind, Mode, Module, Mono, Offer, Op, Room, Rule, Scalar,
-    Space, Type,
+    Const, Divided, EntryParam, Global, GlobalKind, Mode, Module, Mono, Offer, Op, Room, Rule,
+    Scalar, Space, Type,
 };
 
 /// The text is no program.
@@ -359,6 +359,13 @@ fn only_before_the_back_half(m: &Module<Mono>, names: &Names) -> List<Text> {
         }
     }
     for (_, e) in m.entries.iter() {
+        // In a stage whose groups no pass divides, it would stay until the check behind the passes, which takes it for a mistake of slag.
+        if e.setup.fours == Divided::ByModel {
+            let name = names.get(e.name);
+            problems.push(text!(
+                "entry point {name}: 'fours by_model' leaves the quads to the shader model, which the front half never writes"
+            ));
+        }
         let count = m.funcs.get(e.func).map_or(0, |f| f.params.len());
         let mut seen = Set::new();
         let is_own = |p: &EntryParam| match *p {

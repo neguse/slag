@@ -364,6 +364,11 @@ struct Two { a: float[0], a: float }",
             "float4, bool",
             "function main: 'tex_sample' gives its status as a 'bool', which the front half never writes",
         ),
+        (
+            "entry fragment \"main\" main",
+            "entry fragment \"main\" main setup(fours by_model)",
+            "entry point main: 'fours by_model' leaves the quads to the shader model, which the front half never writes",
+        ),
     ] {
         let said = refused(old, new);
         assert!(
