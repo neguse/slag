@@ -192,6 +192,23 @@ fn the_options_for_the_code_count_for_the_run() {
     }
 }
 
+/// A host that asks only for the places of the parameters gets no code, but a run in the place of the target needs its verdict all the same.
+#[test]
+fn a_run_without_code_is_judged_too() {
+    let target = CodeTarget {
+        only_layout: true,
+        ..usual(Lang::Spirv)
+    };
+    let refused = program("", "3, 2, 1", SLOPE);
+    let code = asked(&refused, Target::Code(target.clone()));
+    assert_eq!(code.status, Status::Ok);
+    let run = asked(&refused, Target::Interpreter(target.clone()));
+    assert_eq!(codes(&run), ["E31210"]);
+    let taken = program("", "4, 4, 1", PLAIN);
+    let run = asked(&taken, Target::Interpreter(target));
+    assert_eq!(written(&run, |_| ()).unwrap()[..3], [0.0, 1.0, 2.0]);
+}
+
 /// A run starts one entry point, so it does not matter that the code for all of them does not fit into one file.
 #[test]
 fn a_run_needs_no_file_for_all_entry_points() {
