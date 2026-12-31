@@ -403,6 +403,24 @@ fn instructions_look_again_at_what_changes() {
     assert_eq!(with(Some("vk_mem_model")), [false, true, true, false]);
 }
 
+/// Only the instructions that use such a constant change. The types that a block names are no values, and stay what they are.
+#[test]
+fn a_block_can_name_types_beside_a_constant_that_is_computed() {
+    let source = "RWStructuredBuffer<float> b;
+        interface IRows { static const int count; }
+        int asked() { return int(b[2]); }
+        struct Computed : IRows { static const int count = asked(); }
+        float twice<R : IRows>(float x)
+        {
+            return spirv_asm { result:$$float = OpExtInst glsl450 Ldexp $x $(R.count) };
+        }
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void run() { b[0] = twice<Computed>(b[1]); }";
+    let r = request_for("main.slang", &[("run", Stage::Compute)], &[Lang::Spirv]);
+    let a = session(&[("main.slang", source)]).compile(&r);
+    assert_eq!(pages(&a), "");
+    assert!(code_of(&a, 0).contains("Ldexp"));
+}
+
 #[test]
 fn numbers_of_a_newer_spirv_can_ask_for_anything() {
     // The grammar has no decoration with this number, and no way to read memory with this bit.

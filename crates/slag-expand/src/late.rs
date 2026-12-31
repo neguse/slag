@@ -150,21 +150,29 @@ fn is_computed(w: &World, t: TermId) -> bool {
 impl Replace<'_> {
     /// Computes the constants of an instruction that follow from variables.
     pub(crate) fn read_constants(&mut self, c: &mut Copying<'_>, id: InstId) {
-        for a in List::from(c.src.args(id)) {
-            if let Operand::Const(t) = a.operand::<TermId>() {
-                let t = self.fill(t);
+        for n in 0..c.src.args(id).len() {
+            let Operand::Const(t) = c.src.args(id)[n].operand::<TermId>() else {
+                continue;
+            };
+            let terms = &self.w.terms;
+            if !terms.is_open(t) && !terms.has_proj(t) && !terms.is_read(t) {
+                continue;
+            }
+            let t = self.fill(t);
+            // The operand of a block of code can also be a type.
+            let is_value = matches!(
+                self.w.terms.get(t),
+                Term::Calc { .. } | Term::Composite { .. }
+            );
+            if is_value && self.w.terms.is_read(t) {
                 self.read(c, t);
             }
         }
     }
     /// The value of a constant. One that has to be computed is in [`Replace::chosen`] afterwards.
     fn read(&mut self, c: &mut Copying<'_>, t: TermId) -> Val {
-        if !self.w.terms.is_specialized(t) || self.chosen.contains_key(&t) {
+        if !self.w.terms.is_read(t) || self.chosen.contains_key(&t) {
             return self.constant(t);
-        }
-        let late = self.x.late_constant(self.w, t);
-        if let Some(Some(k)) = self.caught(late) {
-            return Val::constant(k);
         }
         let (op, ty, parts) = match self.w.terms.get(t) {
             Term::Calc { op, ty, args } => (instruction(op), ty, args),

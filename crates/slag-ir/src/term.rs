@@ -341,6 +341,8 @@ struct Info {
     late: bool,
     /// There is a [`Calc::Specialized`] or a [`Calc::Read`].
     specialized: bool,
+    /// There is a [`Calc::Read`].
+    read: bool,
     /// There is a [`Term::Shape`].
     shape: bool,
     /// How many expansions have to lie around the term, so that each [`Term::Each`] in it has its own.
@@ -362,7 +364,6 @@ pub struct Terms {
     /// Declarations that only the finished program gives a meaning, such as `extern` constants.
     late: Set<Sym>,
     was_too_long: bool,
-    has_reads: bool,
 }
 
 impl Default for Terms {
@@ -391,7 +392,6 @@ impl Terms {
             was_too_high: false,
             late: Set::new(),
             was_too_long: false,
-            has_reads: false,
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -441,7 +441,6 @@ impl Terms {
             was_too_high: _,
             late,
             was_too_long: _,
-            has_reads: _,
         } = self;
         terms.bytes()
             + lists.items.bytes()
@@ -467,6 +466,7 @@ impl Terms {
                     ..
                 }
             ),
+            read: matches!(t, Term::Calc { op: Calc::Read, .. }),
             proj: matches!(
                 t,
                 Term::Proj { .. }
@@ -490,6 +490,7 @@ impl Terms {
             i.opened |= x.opened;
             i.late |= x.late;
             i.specialized |= x.specialized;
+            i.read |= x.read;
             i.shape |= x.shape;
             i.each = i.each.max(x.each);
             i.height = i.height.max(x.height + 1);
@@ -648,9 +649,9 @@ impl Terms {
     pub fn is_specialized(&self, t: TermId) -> bool {
         self.info(t).specialized
     }
-    /// Whether there is any [`Calc::Read`].
-    pub fn has_reads(&self) -> bool {
-        self.has_reads
+    /// Whether the term needs a number that the running program computes.
+    pub fn is_read(&self, t: TermId) -> bool {
+        self.info(t).read
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error
@@ -737,7 +738,6 @@ impl Terms {
             (Calc::Add | Calc::Sub | Calc::Mul | Calc::Neg, _) => return self.sum(op, ty, args),
             _ => {}
         }
-        self.has_reads |= op == Calc::Read;
         let args = self.add_list(args);
         self.add(Term::Calc { op, ty, args })
     }

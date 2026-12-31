@@ -72,9 +72,14 @@ fn check(name: &str) {
     follow_all(&sources, &request, &answer.messages);
 }
 
-/// Asks for the same again, and for each target by itself. A session remembers a lot, and none of that may show.
+/// Asks for the same again, also when the checks of the modules are known, and for each target by itself.
+///
+/// A session remembers a lot, and none of that may show.
 fn says_the_same(s: &mut Session, sources: &[(String, String)], request: &Request, a: &Answer) {
     assert_same(&s.compile(request), a, "the second time");
+    let mut other = crate::common::session(sources);
+    assert!(other.provide_checks(&s.checks()));
+    assert_same(&other.compile(request), a, "with known checks");
     for (i, t) in request.targets.iter().enumerate().skip(1) {
         let mut one = request.clone();
         one.targets = slag::base::List::from([t.clone()]);

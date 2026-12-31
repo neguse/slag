@@ -141,6 +141,28 @@ fn long_chains_in_a_known_module_change_nothing() {
     }
 }
 
+/// The check of the module finds out that the shader computes its constants. A program that leaves the check out has to compute them all the same.
+#[test]
+fn a_known_module_can_have_constants_that_are_computed() {
+    let module = "public interface IRows { static const int count; }
+        public int asked() { return 3; }
+        public struct Computed : IRows { public static const int count = asked(); }
+        public int from<R : IRows>(int i) { return R.count + i; }";
+    let program = |value: &str| format!("import m; void main() {{ printf(\"%d\\n\", {value}); }}");
+    let mut host = Host::new(&[
+        ("m.slang", module),
+        ("one.slang", &program("from<Computed>(4)")),
+        ("two.slang", &program("from<Computed>(5)")),
+    ]);
+    for (file, printed) in [
+        ("one.slang", "7\n"),
+        ("two.slang", "8\n"),
+        ("one.slang", "7\n"),
+    ] {
+        assert_eq!(run(&host.ask(&request_to_run(file))), printed);
+    }
+}
+
 /// Whether the module is checked decides what is read of the library. Only the variables that the program uses belong to it.
 #[test]
 fn a_program_has_the_built_in_variables_that_it_uses() {

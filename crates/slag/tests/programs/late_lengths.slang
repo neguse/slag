@@ -54,6 +54,12 @@ float defaults<let N : int>(int i)
     return some[i].y + some[N - 1].x;
 }
 
+// What the program computes when it starts decides nothing about the numbers of the host.
+interface IRows { static const int rows; }
+int asked() { return 3; }
+struct Asked : IRows { static const int rows = asked(); }
+int rows_of<R : IRows>(int more) { return R.rows * COUNT + more; }
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -104,4 +110,5 @@ void main(uint3 id : SV_DispatchThreadID)
     Mark own[COUNT] = {};
     Marks inside = {};
     printf("%f %d %f %d %d %f\n", own[zero + 3].y, own[1].x, marks[zero + 2].y, inside.all[zero + 2].x, inside.number, defaults<3>(zero));
+    printf("%d\n", rows_of<Asked>(zero + 1));
 }

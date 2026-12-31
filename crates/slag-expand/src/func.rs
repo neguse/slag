@@ -579,9 +579,7 @@ impl Replace<'_> {
         let i = c.src.insts[id];
         self.check_choice(c, id);
         self.chosen.clear();
-        if self.w.terms.has_reads() {
-            self.read_constants(c, id);
-        }
+        self.read_constants(c, id);
         if i.op == Op::Asm {
             let code = Block::read(self.w.names.get(Name(i.data))).unwrap_or_default();
             self.copy_code(c, id, i.data, |n| match code.location(n) {
