@@ -71,18 +71,20 @@ def program(number, target):
         # The GPU of a virtual Mac cannot take a program that copies many hundreds of values.
         if structs.get(ty, 1) * math.prod(sizes) > MOST_VALUES:
             sizes = []
-        # Metal does not tell how far the pointers of an array lie apart.
-        if ty == POINTER and target == "metal":
+        # Metal does not tell how far the elements of an array lie apart that are pointers or hold some.
+        if ty in pointers and target == "metal":
             sizes = []
         return f"    {ty} f{i}{''.join(f'[{n}]' for n in sizes)};", structs.get(ty, 1) * math.prod(sizes)
 
-    # How many numbers, vectors and matrices each struct holds.
-    structs, lines = {}, ["struct Far { float x; };"]
+    # How many numbers, vectors and matrices each struct holds, and the types that are pointers or hold some.
+    structs, pointers, lines = {}, {POINTER}, ["struct Far { float x; };"]
     for _ in range(r.randint(1, 4)):
         whole = f"T{len(structs)}"
         fields = [field(i) for i in range(r.randint(1, 5))]
         lines += [f"struct {whole}", "{", *(line for line, _ in fields), "};"]
         structs[whole] = sum(count for _, count in fields)
+        if any(line.split()[0] in pointers for line, _ in fields):
+            pointers.add(whole)
     lines += [f"ConstantBuffer<{whole}> block;", f"StructuredBuffer<{whole}> from;", f"RWStructuredBuffer<{whole}> first, second;"]
     registers, copies = [], []
     if target in HAS_REGISTERS:
@@ -237,7 +239,7 @@ def run(*command):
     if done.returncode:
         first = re.search(r"(?im)^.*error.*$", done.stdout + done.stderr)
         raise RuntimeError(f"{pathlib.Path(command[0]).name}: {first[0] if first else done.stderr or done.returncode}")
-    return done.stdout
+    return done.stdout + done.stderr
 
 
 def read(target, code):
@@ -295,7 +297,10 @@ def judge(options, folder, target, rules, number):
     code, reflection = source.with_suffix(f".{TARGETS[target][0]}"), source.with_suffix(".json")
     words = [source, "-target", target, *([rules] if rules else [])]
     try:
-        run(options.slagc, *words, "-reflection-json", reflection, "-o", code)
+        said = run(options.slagc, *words, "-reflection-json", reflection, "-o", code)
+        # Direct3D does not take elements as large as these, so its compiler tells nothing about them.
+        if "[E55204]" in said:
+            return [], 0
         ours = json.loads(reflection.read_text())
         wrong, same = compare(told(ours), read(target, code), target != "hlsl")
         # Direct3D has no pointers, so upstream's reflection gives them no room by its rules, although its code does.
