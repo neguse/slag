@@ -55,6 +55,25 @@ fn model(assembly: &str) -> &str {
     line.unwrap().split(" = ").nth(1).unwrap()
 }
 
+/// The first shader models do not say which threads of a group form a quad.
+#[test]
+fn quads_with_names_need_a_shader_model_that_keeps_them() {
+    let model_of = |fours: &str| {
+        let source = format!(
+            "RWStructuredBuffer<float> o;
+[numthreads(4, 4, 1)] {fours}
+void main(uint i : SV_GroupIndex) {{ o[i] = QuadReadAcrossY(float(i)); }}
+"
+        );
+        model(&accepted(&source, Stage::Compute, None).0).to_string()
+    };
+    assert_eq!(model_of(""), "!{!\"cs\", i32 6, i32 0}");
+    assert_eq!(
+        model_of("[DerivativeGroupQuad]"),
+        "!{!\"cs\", i32 6, i32 6}"
+    );
+}
+
 const HEAPS: &str = "
 RWStructuredBuffer<float4> colors;
 [numthreads(4, 1, 1)]

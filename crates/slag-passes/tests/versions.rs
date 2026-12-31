@@ -190,6 +190,16 @@ store @x, %2"
         (
             (6, 6),
             D3D,
+            "choosing the threads of a quad in a compute shader",
+            compute(
+                "static @x: float in private",
+                "%0 = wave.quad_read_x float(1.0) : float\nstore @x, %0",
+                "setup(fours quads)",
+            ),
+        ),
+        (
+            (6, 6),
+            D3D,
             "finding the level of a texture in a compute shader",
             compute(
                 &format!("{texture}\nstatic @x: float4 in private"),

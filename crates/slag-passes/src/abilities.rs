@@ -265,8 +265,6 @@ fn is_partly_shared(b: Barrier) -> bool {
 /// Refuses what the stages of the entry points cannot do. `order` has callees first.
 pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mut Diags) {
     let lang = platform.lang;
-    let since =
-        |a: Ability, stage| versions::of_neighbours(lang, stage).filter(|_| a.is_of_neighbours());
     forget_shared_memory(m, order);
     let mut all: Table<FuncId, List<Needed>> = m.funcs.iter().map(|_| List::new()).collect();
     for &f in order {
@@ -307,7 +305,11 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     // That these are missing says it already, and only memory that shaders can write to has them.
                     continue;
                 }
-                let version = since(n.ability, e.stage).filter(|v| !platform.allows(*v));
+                // Before that version any four threads can form a quad, which matters only to a program that names them.
+                let names_fours = n.ability == Ability::Quads && e.setup.fours.is_some();
+                let is_meant = n.ability.is_of_neighbours() || names_fours;
+                let version = versions::of_neighbours(lang, e.stage)
+                    .filter(|v| is_meant && !platform.allows(*v));
                 if is_there && version.is_none() || !told.insert((n.at, n.ability, e.stage)) {
                     continue;
                 }
@@ -317,6 +319,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     Some(version) => {
                         let what = match n.ability {
                             Ability::Slopes => "a derivative",
+                            Ability::Quads => "choosing the threads of a quad",
                             _ => "finding the level of a texture",
                         };
                         let what = text!("{what} in {}", e.stage.title());
