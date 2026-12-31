@@ -276,3 +276,17 @@ fn direct3d_divides_a_group_by_its_shape() {
     let printed = run_for(Lang::Interp, &rows);
     assert_eq!(printed.as_deref(), Ok(&*"1 2\n".repeat(16)));
 }
+
+#[test]
+fn a_host_that_asks_for_the_code_of_the_interpreter_is_told_what_to_ask_for() {
+    let mut request = request_to_run("main.slang");
+    let target = CodeTarget::new(Platform::new(Lang::Interp));
+    request.targets = List::from([Target::Code(target)]);
+    let answer = session(&[("main.slang", program("", "4, 4, 1", ""))]).compile(&request);
+    assert_eq!(answer.status, Status::Failed);
+    let page = pages(&answer);
+    assert!(
+        page.contains("help: ask for a program that the interpreter runs"),
+        "{page}"
+    );
+}

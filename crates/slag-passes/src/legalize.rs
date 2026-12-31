@@ -85,6 +85,13 @@ pub fn legalize(
     names: &mut Names,
     diags: &mut Diags,
 ) -> Option<Module<Target>> {
+    if platform.lang == Lang::Interp {
+        // It runs the program as it is before these steps, so nothing could take what they would make.
+        let help = "ask for a program that the interpreter runs, which is another kind of target";
+        let what = "the interpreter as a target for code";
+        diags.push(Diag::unsupported(Span::NONE, what, help));
+        return None;
+    }
     let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, wishes.calls);
     let before = diags.errors();
     check_types(&m, diags)?;
@@ -96,38 +103,29 @@ pub fn legalize(
     // The steps from the texel that is read to the one that is written are still as the source has them.
     partial::settle(&mut m, platform);
     assert_valid(&m, names, "writing parts of texels");
-    if platform.lang != Lang::Interp {
-        name_bases(&mut m, names);
-        taken::take(&mut m, platform, names, diags)?;
-        assert_valid(&m, names, "taking resources");
-        exchange::settle(&mut m, platform, shown, room, names, diags)?;
-        precise::mark(&mut m, platform, diags);
-        objects::settle(&mut m, room, names, diags)?;
-        rays::legalize_stages(&mut m, platform, names, diags)?;
-        if platform.lang == Lang::Spirv {
-            crate::carriers::give_carriers(&mut m, names);
-        }
-        pieces::inline_users(&mut m, room, names, diags)?;
-        if platform.lang.is_khronos() {
-            payload::move_payloads(&mut m);
-        } else if platform.lang.is_d3d() {
-            payload::wrap_payloads(&mut m, names);
-        }
-        entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
+    name_bases(&mut m, names);
+    taken::take(&mut m, platform, names, diags)?;
+    assert_valid(&m, names, "taking resources");
+    exchange::settle(&mut m, platform, shown, room, names, diags)?;
+    precise::mark(&mut m, platform, diags);
+    objects::settle(&mut m, room, names, diags)?;
+    rays::legalize_stages(&mut m, platform, names, diags)?;
+    if platform.lang == Lang::Spirv {
+        crate::carriers::give_carriers(&mut m, names);
     }
+    pieces::inline_users(&mut m, room, names, diags)?;
+    if platform.lang.is_khronos() {
+        payload::move_payloads(&mut m);
+    } else if platform.lang.is_d3d() {
+        payload::wrap_payloads(&mut m, names);
+    }
+    entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     let order = calls::callees_first(&m, names, diags)?;
     let report = |m: &Module<Mono>, names: &Names, diags: &mut Diags| {
         if let Some(sources) = wishes.reports_kept {
             kept::report(m, names, sources, diags);
         }
     };
-    if platform.lang == Lang::Interp {
-        clean_all(&mut m, &order);
-        report(&m, names, diags);
-        sampling::check(&mut m, &order, platform, diags);
-        neighbours::ask(&mut m, &order, platform, diags);
-        return (diags.errors() == before).then(|| compact::compact(&m, &order));
-    }
     crate::untyped::settle(&mut m, platform.lang, diags);
     let has_no_pairs = !matches!(platform.lang, Lang::Spirv | Lang::Glsl);
     if has_no_pairs {
