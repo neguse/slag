@@ -206,7 +206,8 @@ impl Expansion {
             Type::Ptr { .. } => address,
             Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => {
                 // On a CPU a buffer is a pointer and a length.
-                match self.is_for_cpu() {
+                // A type can have a length that is such a size, so a run in the place of another target needs the answer of that target.
+                match self.is_for_cpu() && self.program.target.stands_for.is_none() {
                     true => Size {
                         bytes: 16,
                         align: 8,

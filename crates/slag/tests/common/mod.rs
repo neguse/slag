@@ -174,7 +174,7 @@ pub fn run(a: &Answer) -> String {
         .as_ref()
         .expect("a program was asked for");
     let mut host = slag::interp::Host::new();
-    let special = p.specialize(&host);
+    let special = p.specialize(&host).unwrap();
     let p = special.as_ref().unwrap_or(p);
     let program = slag::interp::Program::new(&p.module, &p.names)
         .unwrap_or_else(|f| panic!("{:?}", p.explain(&f)));

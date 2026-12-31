@@ -1,6 +1,6 @@
 //! Runs shaders written as IR text and compares what they leave in their buffers.
 
-use slag_base::{List, Meter, Names};
+use slag_base::{List, Meter, Names, Shared};
 use slag_interp::*;
 use slag_ir::{Expanded, Mono, Scalar, parse_ok};
 
@@ -135,7 +135,13 @@ pub fn run_as<P: Expanded>(
     let mut names = Names::new();
     let module = parse_ok::<P>(ir, &mut names);
     let division = Division::own(&module);
-    let program = Program::for_waves(&module, &names, Memory::default(), division, options.wave)?;
+    let program = Program::for_waves(
+        &module,
+        &names,
+        Shared::new(Memory::own(&module)?),
+        division,
+        options.wave,
+    )?;
     let entry = program.entry("main").expect("an entry point 'main'");
     let (mut host, handles) = set_up(&program, binds);
     let mut meter = Meter::unlimited();

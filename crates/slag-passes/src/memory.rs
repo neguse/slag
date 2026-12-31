@@ -50,8 +50,8 @@ pub fn legalize_memory(
         elements: Map::new(),
         numbered: Map::new(),
         empty: Set::new(),
-        starts: Map::new(),
-        alignments: Map::new(),
+        places: Map::new(),
+        starts: layout::Starts::default(),
         taken: m.taken(),
     };
     c.without_a_global(m);
@@ -123,9 +123,8 @@ struct Context<'a> {
     /// Buffers without any data, which a target cannot declare. Nothing is read or written there, so they vanish.
     empty: Set<GlobalId>,
     /// Where the fields of a struct begin, also those without data.
-    starts: Map<(StructId, LayoutId), List<u64>>,
-    /// The alignments of types without data and of what is in them.
-    alignments: Map<LayoutId, u32>,
+    places: Map<(StructId, LayoutId), List<u64>>,
+    starts: layout::Starts,
     /// The resources that come in through parameters of exported functions.
     taken: Set<GlobalId>,
 }
@@ -148,12 +147,6 @@ impl Context<'_> {
             let id = self.layouts.of_pointee(m, t, space, self.diags);
             self.pointees.insert((t, space), id);
         }
-        let platform = self.layouts.options.platform;
-        // The other rules are only for Khronos, but the one option for raw buffers holds everywhere.
-        let of_raw = match platform.storage_rules {
-            Some(r) if platform.lang.is_khronos() || r == Rules::Std430 => r,
-            _ => Rules::Scalar,
-        };
         let (mut t, funcs) = split(m);
         for (_, f) in funcs.iter() {
             let b = &f.body;
@@ -187,7 +180,7 @@ impl Context<'_> {
         }
         for t in wanted {
             if !self.raw.contains_key(&t) {
-                let id = self.layouts.of(m, t, of_raw, self.diags);
+                let id = self.layouts.raw(m, t, self.diags);
                 self.raw.insert(t, id);
             }
         }
@@ -335,9 +328,7 @@ impl Context<'_> {
     }
     /// The bytes from one element of a structured buffer to the next, if a `uint` can say it.
     fn stride(&self, at: LayoutId) -> Option<u32> {
-        let t = &self.layouts.types[at];
-        let align = t.align.max(Style::of(t.rules).array_align as u32);
-        t.size().round_up(align as u64).small()
+        self.layouts.types[at].step().small()
     }
     /// The layout of a field and its offset. The struct may have lost fields since the layout was made.
     fn field(&self, s: StructId, k: u32, at: LayoutId) -> Option<(LayoutId, u32)> {
@@ -349,47 +340,17 @@ impl Context<'_> {
         Some((var.layout, var.bytes().small()?))
     }
     /// Where a field without data begins, which its layout does not say because no byte is there.
-    ///
-    /// This is the place that C gives an array without elements at the end of a struct.
     fn start(&mut self, s: StructId, fields: u32, k: u32, at: LayoutId) -> Option<u64> {
-        if !self.starts.contains_key(&(s, at)) {
-            let mut end = 0;
+        if !self.places.contains_key(&(s, at)) {
             let mut all = List::new();
             for k in 0..fields {
                 let (inner, offset) = self.field(s, k, at)?;
-                let size = match self.layouts.types[inner].size() {
-                    // Nothing comes after it.
-                    Size::UNBOUNDED => 1,
-                    size => size.finite()?,
-                };
-                let start = match size {
-                    0 => u64::next_multiple_of(end, self.alignment(inner).max(1) as u64),
-                    _ => offset as u64,
-                };
-                all.push(start);
-                end = end.max(start + size);
+                all.push((inner, Size::from(offset)));
             }
-            self.starts.insert((s, at), all);
+            let all = self.starts.of(&self.layouts, &all)?;
+            self.places.insert((s, at), all);
         }
-        self.starts[&(s, at)].get(k as usize).copied()
-    }
-    /// The alignment of a type without data. A layout does not count that of fields without data.
-    fn alignment(&mut self, at: LayoutId) -> u32 {
-        if let Some(&a) = self.alignments.get(&at) {
-            return a;
-        }
-        let t = &self.layouts.types[at];
-        let mut align = t.align;
-        let inner: List<LayoutId> = match &t.shape {
-            layout::Shape::Array { elem, .. } => list![*elem],
-            layout::Shape::Struct(fields) => fields.iter().map(|f| f.layout).collect(),
-            _ => List::new(),
-        };
-        for at in inner.iter() {
-            align = align.max(self.alignment(*at));
-        }
-        self.alignments.insert(at, align);
-        align
+        self.places[&(s, at)].get(k as usize).copied()
     }
     /// The layout of the elements of an array.
     fn element(&self, at: LayoutId) -> Option<(LayoutId, u32)> {

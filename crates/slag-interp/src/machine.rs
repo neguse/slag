@@ -299,7 +299,7 @@ impl Strand {
         }
         // The result of the entry point lies between the constants and the first frame.
         self.result = program.const_data.len();
-        let result = program.own.types[program.module.funcs[func].result].slots;
+        let result = program.values.slots[program.module.funcs[func].result];
         self.grow_regs(w, result)?;
         self.state = State::Running;
         self.push_frame(w, func, self.result)
@@ -459,7 +459,7 @@ impl Strand {
         let slots = i
             .results
             .iter()
-            .map(|v| c.program.own.types[c.body.values[v]].slots as usize)
+            .map(|v| c.program.values.slots[c.body.values[v]] as usize)
             .sum::<usize>();
         w.meter.work(self.active.len() * slots);
         match i.op {
@@ -517,7 +517,9 @@ impl Strand {
                     if p.mode == Mode::Out {
                         let slot = self.slot(c, a);
                         let leaves = c.program.pointee_leaves(c.body, a);
-                        self.disown(&mut w.regions, leaves, slot);
+                        let behind = c.program.memory.behind(c.program.type_of(c.body, a));
+                        let at = |p| c.program.leaves_at(p, behind, leaves);
+                        self.disown(&mut w.regions, at, slot)?;
                     }
                 }
                 self.push_frame(w, func, result)?;
@@ -544,7 +546,9 @@ impl Strand {
     }
 
     /// Makes the variable that a pointer points to undefined. `slot` holds the pointer.
-    pub fn forget(&mut self, regions: &mut Regions, leaves: &[Leaf], slot: usize) {
+    ///
+    /// `leaves` are its components, and `own` the same in bytes, if its address goes elsewhere.
+    pub fn forget(&mut self, regions: &mut Regions, leaves: &[Leaf], own: &[Leaf], slot: usize) {
         for i in self.active.start..self.active.end {
             let t = self.lanes[i] as usize;
             let p = self.pointer(slot, t);
@@ -554,7 +558,7 @@ impl Strand {
                     self.locals.try_put(at, undefined(leaf.kind), false);
                 }
             } else {
-                regions.forget(p, leaves);
+                regions.forget(p, own);
             }
         }
     }
@@ -563,21 +567,28 @@ impl Strand {
     ///
     /// The values stay.
     /// Targets give the function the address of the variable, so what a function leaves out is what was there before.
-    fn disown(&mut self, regions: &mut Regions, leaves: &[Leaf], slot: usize) {
+    /// `at` gives the components of the variable where a pointer points to.
+    fn disown<'l>(
+        &mut self,
+        regions: &mut Regions,
+        at: impl Fn(Pointer) -> Result<&'l [Leaf], Fault>,
+        slot: usize,
+    ) -> Result<(), Fault> {
         for i in self.active.start..self.active.end {
             let t = self.lanes[i] as usize;
             let p = self.pointer(slot, t);
-            for (k, leaf) in leaves.iter().enumerate() {
+            for (k, leaf) in at(p)?.iter().enumerate() {
                 if p.tag == Tag::Local {
-                    let at = slot_index(p, k, self.width, t);
-                    if let Some(defined) = self.locals.defined.get_mut(at) {
+                    let place = slot_index(p, k, self.width, t);
+                    if let Some(defined) = self.locals.defined.get_mut(place) {
                         *defined = false;
                     }
                 } else if is_on_stack(p) {
-                    regions.define(p, *leaf, k, false);
+                    regions.define(p, *leaf, false);
                 }
             }
         }
+        Ok(())
     }
 
     /// Gives values to the results of an instruction or the parameters of a region.

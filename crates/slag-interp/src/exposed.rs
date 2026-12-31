@@ -23,6 +23,14 @@ enum Root {
 }
 
 impl Exposed {
+    pub fn bytes(&self) -> usize {
+        let Exposed { vars, globals } = self;
+        vars.bytes() + globals.bytes()
+    }
+    /// Whether no variable has an address, so that no pointer leads to the memory of the program itself.
+    pub fn is_empty(&self) -> bool {
+        self.vars.is_empty() && self.globals.is_empty()
+    }
     pub fn has_var(&self, f: FuncId, i: InstId) -> bool {
         self.vars.contains(&(f, i))
     }

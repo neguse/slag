@@ -2,19 +2,19 @@
 //!
 //! What a run in the place of a target promises is written in `docs/architecture.md`.
 //! The target takes the program: its code is made first, and what refuses the code refuses the run, with the same words.
-//! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies by the rules of the target, and its groups are divided as the code of the target divides them.
+//! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies where the code of the target finds it, and its groups are divided as the code of the target divides them.
+//! For the memory, this program gets its places from the function that places the parameters of the code, with the same options.
 //! The functions of the library are those for the interpreter, so nothing promises that they compute the same bits.
 //! After that, only what the interpreter itself cannot do ends a run.
 //!
 //! Nothing here may decide that a target refuses something.
 //! Only the passes and the emitter of the target know that, and a second list would soon say something else.
 
-use crate::output::{self, Output, Reflected};
+use crate::output::{Output, Reflected};
 use crate::{CodeTarget, Job, Runnable, Status, Target};
 use slag_base::{Diags, Names, Shared};
-use slag_interp::{self as interp, Memory};
-use slag_ir::{Lang, Module, Mono, Need, Platform, Room, Rules, Space};
-use slag_layout::rules::Family;
+use slag_interp as interp;
+use slag_ir::{Lang, Module, Mono, Need, Platform, Room, Rules};
 
 /// Makes the program that the interpreter runs, and says where the host finds its parameters.
 ///
@@ -31,8 +31,8 @@ pub(crate) fn ready(
         return Output::empty(Status::Failed);
     }
     let mut module = module.clone();
-    let platform = run.platform_to_run();
-    let reflection = output::describe(&mut module, &platform, &job.names, found);
+    let placed = slag_passes::place(&mut module, &run.layout, &job.names, found);
+    let platform = Platform::new(Lang::Interp);
     // A program that runs here has to run elsewhere too.
     slag_passes::outside::check(&module, &job.names, room, found);
     slag_passes::atomics::check(&module, module.funcs.ids(), &platform, found);
@@ -46,10 +46,19 @@ pub(crate) fn ready(
         interp::translate(&mut module, &needed, &mut own, found);
         names = Shared::new(own);
     }
-    if found.has_errors() {
+    let Some((layouts, reflection)) = placed.filter(|_| !found.has_errors()) else {
         return Output::empty(Status::Failed);
-    }
+    };
     slag_passes::flush(&mut module, &job.request.denormals);
+    let memory = match interp::Memory::new(&module, layouts) {
+        Ok(memory) => Shared::new(memory),
+        Err(fault) => {
+            if let interp::Fault::Diag(all) = fault {
+                all.iter().for_each(|d| found.push(d.clone()));
+            }
+            return Output::empty(Status::Failed);
+        }
+    };
     let division = match &job.judged {
         // Both programs have the entry points of the request in its order, so the same numbers mean the same ones.
         Some(fours) => interp::Division::of_code(run.layout.platform.lang, fours.clone()),
@@ -64,7 +73,8 @@ pub(crate) fn ready(
             division,
             module,
             names,
-            memory: run.memory(),
+            memory,
+            layout: run.layout.clone(),
             sources: job.sources.clone(),
         }),
         ..Output::empty(Status::Ok)
@@ -100,35 +110,5 @@ impl CodeTarget {
     /// What another target has for whom the interpreter runs the program.
     pub(crate) fn stands_for(&self) -> Option<Need> {
         (self.layout.platform.lang != Lang::Interp).then(|| self.offers())
-    }
-    /// How the program shares memory with the host.
-    pub(crate) fn memory(&self) -> Memory {
-        let platform = &self.layout.platform;
-        let usual = Memory {
-            raw: match platform.storage_rules {
-                Some(Rules::Std430) => Rules::Std430,
-                _ => Rules::Scalar,
-            },
-            ..Memory::default()
-        };
-        if platform.lang == Lang::Interp {
-            return usual;
-        }
-        let family = Family::of(platform.lang);
-        Memory {
-            constants: family.constant(Rules::Target, &self.layout).rules(),
-            elements: family.structured(Rules::Target, &self.layout).rules(),
-            pointees: family.pointee(Space::Device, &self.layout).rules(),
-            filler: platform.lang.filler(),
-            ..usual
-        }
-    }
-    /// The platform by which the host finds the places of the parameters.
-    pub(crate) fn platform_to_run(&self) -> Platform {
-        let memory = self.memory();
-        let mut platform = Platform::new(Lang::Interp);
-        platform.constant_rules = Some(memory.constants);
-        platform.storage_rules = Some(memory.elements);
-        platform
     }
 }

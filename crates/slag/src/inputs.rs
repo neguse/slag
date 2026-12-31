@@ -8,8 +8,7 @@ use slag_base::{List, Map, Meter, Text, text};
 use slag_interp::{self as interp, Buffer, Handle, Host, Image, Sampler, Scene};
 use slag_ir::{EntryId, EntryParam, Format, GlobalId, GlobalKind, Scalar, TexShape, Type, TypeId};
 use slag_layout::reflect::Reflection;
-use slag_layout::rules::Style;
-use slag_layout::{LayoutId, Shape, Var, VarLayout};
+use slag_layout::{Bound as Numbers, LayoutId, Layouts, Shape, Size, Var, VarLayout};
 
 /// The bytes of a value of an interface before those of the value inside. The second half has the number of the type.
 const HEADER: u64 = 16;
@@ -64,16 +63,21 @@ enum Base {
     Buffer(Handle),
 }
 
+/// Bytes and resources without bytes are counted apart, and something can start with either.
+type Key = (Base, u64, u64);
+
 #[derive(Clone, Copy, Debug)]
 struct Place {
     base: Base,
     offset: u64,
+    /// How many resources without bytes come before it.
+    number: u64,
     layout: LayoutId,
 }
 
 impl Place {
-    fn key(self) -> (Base, u64) {
-        (self.base, self.offset)
+    fn key(self) -> Key {
+        (self.base, self.offset, self.number)
     }
 }
 
@@ -82,6 +86,12 @@ enum Step<'a> {
     Name(&'a str),
     Position(usize),
     Element(u64),
+}
+
+impl Step<'_> {
+    fn is_name(self) -> bool {
+        matches!(self, Step::Name(_))
+    }
 }
 
 /// Reads a path such as `a.b[1].#2`.
@@ -109,12 +119,14 @@ pub struct Inputs<'a> {
     /// Everything that has been bound. After a run it has what the program wrote.
     pub host: Host,
     /// The buffers for the contents of constant buffers and parameter blocks, by the place that refers to them.
-    contents: Map<(Base, u64), Handle>,
+    contents: Map<Key, Handle>,
     /// The resources at a place. A texture and its sampler can share one.
-    bound: Map<(Base, u64), Handle>,
+    bound: Map<Key, Handle>,
     /// What is inside of the values of interfaces that have a type so far.
     /// A struct starts where its first member does, so the layout belongs to the key.
-    inside: Map<(Base, u64, LayoutId), LayoutId>,
+    inside: Map<(Key, LayoutId), LayoutId>,
+    /// Counts the resources that the target gives no bytes, as the interpreter does.
+    numbers: Numbers,
 }
 
 impl<'a> Inputs<'a> {
@@ -129,6 +141,7 @@ impl<'a> Inputs<'a> {
             contents: Map::new(),
             bound: Map::new(),
             inside: Map::new(),
+            numbers: Numbers::default(),
         })
     }
 
@@ -141,7 +154,8 @@ impl<'a> Inputs<'a> {
             let whole = Place {
                 base: Base::Param(g),
                 offset: 0,
-                layout: self.reflection().layouts.globals[g].layout,
+                number: 0,
+                layout: self.layouts().globals[g].layout,
             };
             let p = self.contents(whole)?;
             let is_data = self
@@ -149,7 +163,10 @@ impl<'a> Inputs<'a> {
                 .is_some_and(|t| !self.program.module.has_resource(t));
             if p.base == whole.base && is_data {
                 let size = self.reflection().layouts.types[p.layout].size();
-                extend(self.host.param_memory(g), size.finite())?;
+                // What ends with an array without a length is as long as what the host writes.
+                if let Some(size) = size.finite() {
+                    extend(self.host.param_memory(g), Some(size))?;
+                }
             }
         }
         Ok(())
@@ -162,7 +179,7 @@ impl<'a> Inputs<'a> {
         options: &interp::Options,
         meter: &mut Meter,
     ) -> core::result::Result<interp::Report, interp::Fault> {
-        let special = self.program.specialize(&self.host);
+        let special = self.program.specialize(&self.host)?;
         let program = special.as_ref().unwrap_or(self.program);
         let program = program.prepare_for(options.wave)?;
         interp::dispatch(&program, self.entry, groups, &mut self.host, options, meter)
@@ -225,7 +242,7 @@ impl<'a> Inputs<'a> {
             ..p
         };
         self.write(at, &number.to_le_bytes())?;
-        self.inside.insert((p.base, p.offset, p.layout), layout);
+        self.inside.insert((p.key(), p.layout), layout);
         Ok(())
     }
 
@@ -265,7 +282,7 @@ impl<'a> Inputs<'a> {
                 let address = self.host.address(handle);
                 self.write(p, &address.to_le_bytes())?;
             }
-            _ => self.write(p, &handle.0.to_le_bytes())?,
+            _ => self.put(p, handle)?,
         }
         self.contents.insert(p.key(), handle);
         self.bound.insert(p.key(), handle);
@@ -321,6 +338,7 @@ impl<'a> Inputs<'a> {
         let place = Place {
             base: Base::Buffer(from),
             offset,
+            number: 0,
             layout: LayoutId(0),
         };
         let address = self.host.address(to);
@@ -337,8 +355,16 @@ impl<'a> Inputs<'a> {
     fn reflection(&self) -> &'a Reflection {
         &self.reflected.reflection
     }
+    fn layouts(&self) -> &'a Layouts {
+        &self.reflection().layouts
+    }
     fn shape(&self, p: Place) -> &'a Shape {
         &self.reflection().layouts.types[p.layout].shape
+    }
+    /// How many resources without bytes something has.
+    fn count(&mut self, id: LayoutId) -> u64 {
+        let types = &self.program.module.types;
+        self.numbers.count(self.layouts(), types, id)
     }
     fn ty(&self, p: Place) -> Option<TypeId> {
         self.reflection().layouts.types[p.layout].ty
@@ -373,13 +399,33 @@ impl<'a> Inputs<'a> {
     }
     fn bind(&mut self, p: Place, h: Handle) -> Result<()> {
         self.bound.insert(p.key(), h);
-        self.write(p, &h.0.to_le_bytes())
+        self.put(p, h)
+    }
+    /// Puts the number of a resource where the program looks for it: into the bytes, or beside them where the target gives it none.
+    fn put(&mut self, p: Place, h: Handle) -> Result<()> {
+        if !Numbers::is_one(self.layouts(), p.layout) {
+            return self.write(p, &h.0.to_le_bytes());
+        }
+        let Ok(number) = u32::try_from(p.number) else {
+            return Err(Misfit::Unsupported(
+                "more than 2^32 resources in a parameter".into(),
+            ));
+        };
+        match p.base {
+            Base::Param(g) => self.host.bind_number(g, number, h),
+            Base::Buffer(b) => {
+                if let Some(b) = self.host.buffer_mut(b) {
+                    b.bound.insert(number, h);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Goes from a constant buffer, a parameter block or a value of an interface to what is in it.
     fn enter(&mut self, p: Place) -> Result<Place> {
         let p = self.contents(p)?;
-        Ok(match self.inside.get(&(p.base, p.offset, p.layout)) {
+        Ok(match self.inside.get(&(p.key(), p.layout)) {
             Some(&layout) => Place {
                 offset: p.offset + HEADER,
                 layout,
@@ -390,14 +436,15 @@ impl<'a> Inputs<'a> {
     }
     fn contents(&mut self, mut p: Place) -> Result<Place> {
         while let Shape::Container { contents, .. } = self.shape(p) {
+            let layout = self.layouts().in_bytes(contents.layout);
             let buffer = match self.contents.get(&p.key()) {
                 Some(&b) => b,
                 None => {
-                    let size = self.reflection().layouts.types[contents.layout].size();
+                    let size = self.layouts().types[layout].size();
                     let mut bytes = List::new();
                     extend(&mut bytes, Some(size.finite().unwrap_or(0)))?;
                     let h = self.host.add_buffer(&bytes);
-                    self.write(p, &h.0.to_le_bytes())?;
+                    self.put(p, h)?;
                     self.contents.insert(p.key(), h);
                     h
                 }
@@ -405,7 +452,8 @@ impl<'a> Inputs<'a> {
             p = Place {
                 base: Base::Buffer(buffer),
                 offset: 0,
-                layout: contents.layout,
+                number: 0,
+                layout,
             };
         }
         Ok(p)
@@ -416,29 +464,33 @@ impl<'a> Inputs<'a> {
         let Some(&handle) = self.contents.get(&p.key()) else {
             return Ok(None);
         };
-        let t = &self.reflection().layouts.types[elem];
-        let (Some(size), Some(buffer)) = (t.size().finite(), self.host.buffer_mut(handle)) else {
+        let stride = match self.reflection().layouts.types[elem].step() {
+            // What ends with an array without a length fills the whole buffer, so there is only the first one.
+            Size::UNBOUNDED => (i == 0).then_some(0),
+            size => size.finite(),
+        };
+        let (Some(stride), Some(buffer)) = (stride, self.host.buffer_mut(handle)) else {
             return Ok(None);
         };
-        let align = Style::of(t.rules).array_align.max(1) as u64;
-        let stride = size.checked_next_multiple_of(align.max(t.align as u64));
-        let offset = stride.and_then(|n| n.checked_mul(i));
-        let end = offset.and_then(|at| at.checked_add(stride?));
+        let end = i.checked_add(1).and_then(|n| stride.checked_mul(n));
         extend(&mut buffer.bytes, end)?;
-        Ok(offset.map(|offset| Place {
+        Ok(Some(Place {
             base: Base::Buffer(handle),
-            offset,
+            offset: stride * i,
+            number: self.count(elem).saturating_mul(i),
             layout: elem,
         }))
     }
 
-    fn array_element(&self, p: Place, i: u64, elem: LayoutId, stride: u64) -> Option<Place> {
+    fn array_element(&mut self, p: Place, i: u64, elem: LayoutId, stride: u64) -> Option<Place> {
         let len = match self.ty(p).map(|t| self.program.module.types.get(t)) {
             Some(Type::Array { len, .. } | Type::CoopVec { len, .. }) => len as u64,
             _ => MAX_ELEMENTS,
         };
+        let each = self.count(elem);
         (i < len).then_some(Place {
-            offset: p.offset + i * stride,
+            offset: p.offset.saturating_add(i.saturating_mul(stride)),
+            number: p.number.saturating_add(i.saturating_mul(each)),
             layout: elem,
             ..p
         })
@@ -454,32 +506,39 @@ impl<'a> Inputs<'a> {
     }
 
     /// The field with this name or position, also when a struct inherits it.
-    fn field(&self, p: Place, step: Step) -> Option<Place> {
+    fn field(&mut self, p: Place, step: Step) -> Option<Place> {
         let Shape::Struct(fields) = self.shape(p) else {
             return None;
         };
-        let name_of = |var: Var| match var {
-            Var::Field(s, i) => {
-                let name = self.reflection().structs[s].fields[i as usize].name;
-                name.map(|n| self.reflected.names.get(n))
-            }
+        let names = &self.reflected.names;
+        let structs = &self.reflection().structs;
+        let name_of = |v: &VarLayout| match v.var {
+            Var::Field(s, i) => structs[s].fields[i as usize].name.map(|n| names.get(n)),
             _ => None,
         };
-        let place = |v: &VarLayout| Place {
-            offset: p.offset + v.bytes().finite().unwrap_or(0),
-            layout: v.layout,
-            ..p
+        let at = match step {
+            Step::Position(n) => (n < fields.len()).then_some(n),
+            Step::Name(name) => fields.iter().position(|v| name_of(v) == Some(name)),
+            Step::Element(_) => return None,
         };
-        match step {
-            Step::Position(n) => fields.get(n).map(place),
-            Step::Name(name) => {
-                let own = fields.iter().find(|v| name_of(v.var) == Some(name));
-                own.map(place).or_else(|| {
-                    let bases = fields.iter().filter(|v| name_of(v.var) == Some("$base"));
-                    bases.map(place).find_map(|b| self.field(b, step))
-                })
-            }
-            Step::Element(_) => None,
+        if let Some(at) = at {
+            return Some(self.nth_field(p, fields, at));
+        }
+        let bases = fields.iter().enumerate();
+        let bases = bases.filter(|(_, v)| name_of(v) == Some("$base") && step.is_name());
+        bases.map(|(k, _)| k).find_map(|k| {
+            let base = self.nth_field(p, fields, k);
+            self.field(base, step)
+        })
+    }
+    fn nth_field(&mut self, p: Place, fields: &[VarLayout], k: usize) -> Place {
+        let types = &self.program.module.types;
+        let before = self.numbers.before(self.layouts(), types, &fields[..k]);
+        Place {
+            offset: p.offset + fields[k].bytes().finite().unwrap_or(0),
+            number: p.number.saturating_add(before),
+            layout: fields[k].layout,
+            ..p
         }
     }
 
@@ -503,7 +562,8 @@ impl<'a> Inputs<'a> {
         let mut p = Place {
             base: Base::Param(g),
             offset: 0,
-            layout: self.reflection().layouts.globals[g].layout,
+            number: 0,
+            layout: self.layouts().globals[g].layout,
         };
         for step in steps {
             p = self.enter(p)?;

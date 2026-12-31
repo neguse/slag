@@ -58,8 +58,8 @@ pub fn bind(
                 continue;
             };
             is_bound = true;
-            let offset = element as usize * room(one)?;
-            bound.host.bind(id, offset, handle);
+            // No target gives bytes to a resource that is a parameter itself, so the elements are only counted.
+            bound.host.bind_number(id, element, handle);
             if counted.contains(&id) {
                 let counter = counter(plan, g, element, &things, lang)?;
                 bound.count(plan, handle, counter, name)?;
@@ -239,19 +239,6 @@ fn one_of(m: &Module<Target>, mut ty: TypeId) -> (Type, Option<u32>) {
             }
             one => return (one, count),
         }
-    }
-}
-
-/// The bytes that the interpreter has for a resource in the memory of a parameter.
-fn room(ty: Type) -> Result<usize, Stop> {
-    match ty {
-        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => Ok(16),
-        Type::ConstantBuffer { .. }
-        | Type::ParameterBlock { .. }
-        | Type::Texture(_)
-        | Type::Sampler { .. }
-        | Type::AccelerationStructure => Ok(8),
-        _ => Err(lacking("a parameter of this type")),
     }
 }
 

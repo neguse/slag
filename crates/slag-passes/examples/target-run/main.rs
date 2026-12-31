@@ -24,9 +24,10 @@ mod plan;
 #[cfg(test)]
 mod tests;
 
-use slag_base::{Code, Diag, Diags, List, Meter, Names, Severity};
+use slag_base::{Code, Diag, Diags, List, Meter, Names, Severity, Shared};
 use slag_interp::{Division, Event, Fault, Memory, Options, Program};
 use slag_ir::{EntryPoint, GlobalKind, Lang, Module, Mono, Platform, Room, Rules, Target};
+use slag_layout::Layouts;
 use slag_passes::Wishes;
 use std::fmt::Write;
 use std::process::ExitCode;
@@ -104,11 +105,9 @@ fn run(plan: &str, read: impl Fn(&str) -> Result<String, Stop>) -> Result<String
     }
     let special = slag_interp::specialize(&module, &bound.host);
     let module = special.as_ref().unwrap_or(&module);
-    // The types say how they lie in memory, so only what a texel gets is left to the target.
-    let memory = Memory {
-        filler: lang.filler(),
-        ..Memory::default()
-    };
+    // The passes have written most places into the types, and the emitter leaves the others to the rules of the target.
+    let layouts = Layouts::new(slag_layout::Options::new(platform));
+    let memory = Shared::new(Memory::new(module, layouts).map_err(fault)?);
     let options = Options::default();
     let program = Program::for_waves(module, &names, memory, division, options.wave);
     let program = program.map_err(fault)?;

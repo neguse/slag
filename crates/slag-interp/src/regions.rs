@@ -6,7 +6,7 @@
 
 use crate::host::Host;
 use crate::layout::Leaf;
-use crate::memory::{self, Pointer, Tag, leaf_offset};
+use crate::memory::{self, Pointer, Tag};
 use crate::program::undefined;
 use slag_base::{List, Text};
 use slag_ir::GlobalId;
@@ -132,13 +132,12 @@ pub fn param_of(p: Pointer) -> Option<GlobalId> {
 pub fn address_of(p: Pointer) -> Option<Pointer> {
     let region = match p.tag {
         Tag::Null => return Some(Pointer::device(0)),
-        Tag::Device => return Some(p),
+        Tag::Device => return Some(p.shaped(0)),
         Tag::Buffer => p.index,
         Tag::Param => PARAMS.checked_add(p.index)?,
         Tag::Local | Tag::Shared | Tag::Table => return None,
     };
-    let is_inside = p.offset <= u32::MAX as u64;
-    is_inside.then(|| Pointer::device((region as u64) << 32 | p.offset))
+    Some(Pointer::device((region as u64) << 32 | p.at()))
 }
 
 impl Regions {
@@ -196,18 +195,17 @@ impl Regions {
             return true;
         };
         let at = split(p).1;
-        leaves.iter().enumerate().any(|(k, leaf)| {
-            let at = at + leaf_offset(p, *leaf, k);
-            usize::try_from(at)
+        leaves.iter().any(|leaf| {
+            usize::try_from(at + leaf.offset)
                 .ok()
                 .and_then(|at| r.defined.get(at).copied())
                 .unwrap_or(false)
         })
     }
-    /// Notes whether component `k` of a value has a content that the program wrote.
-    pub fn define(&mut self, p: Pointer, leaf: Leaf, k: usize, defined: bool) {
+    /// Notes whether a component of a value has a content that the program wrote.
+    pub fn define(&mut self, p: Pointer, leaf: Leaf, defined: bool) {
         if let Some(r) = self.region_mut(p) {
-            r.mark(split(p).1 + leaf_offset(p, leaf, k), leaf, defined);
+            r.mark(split(p).1 + leaf.offset, leaf, defined);
         }
     }
     /// Makes a variable undefined.

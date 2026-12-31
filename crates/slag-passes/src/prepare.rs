@@ -71,7 +71,8 @@ pub fn reflect(
 /// Brings the parameters into the form that has places on the target, and gives each its own.
 ///
 /// The layouts are those of the module as it is now. The reflection has the types of the source.
-fn place(
+/// The interpreter asks here too, so a run in the place of a target finds its parameters where the code does.
+pub fn place(
     module: &mut Module<Mono>,
     options: &Options,
     names: &Names,

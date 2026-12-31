@@ -89,7 +89,7 @@ fn run(target: Target) -> Vec<Vec<u8>> {
     let made = front.expand(&mut job, &target).unwrap();
     let mut module = job.programs[made].module.take().unwrap();
     let platform = slag_ir::Platform::new(Lang::Interp);
-    output::describe(&mut module, &platform, &job.names, &mut Diags::new());
+    slag_layout::assign(&mut module, &platform, &job.names, &mut Diags::new());
     let program = interp::Program::new(&module, &job.names).unwrap();
     let mut host = interp::Host::new();
     // Small numbers, so that every sum of products is exact whatever it is calculated in.

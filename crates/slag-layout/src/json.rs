@@ -377,21 +377,12 @@ impl Writer<'_> {
             }
             w.comma()?;
             w.write_str("\"type\": ")?;
-            w.layout(w.in_bytes(v), stage)?;
+            w.layout(w.r.layouts.in_bytes(v.layout), stage)?;
             if let Some(d) = d {
                 w.modifiers(d)?;
             }
             w.binding(v, stage, None)
         })
-    }
-    /// The type of something. In a Metal argument buffer it is the one that counts bytes.
-    fn in_bytes(&self, v: &VarLayout) -> LayoutId {
-        let layouts = &self.r.layouts;
-        let t = &layouts.types[v.layout];
-        let bytes = t.ty.filter(|_| !t.count(Class::Slot).is_zero());
-        bytes
-            .and_then(|ty| layouts.argument_bytes(ty, t.origin))
-            .unwrap_or(v.layout)
     }
     fn modifiers(&mut self, d: &Declaration) -> fmt::Result {
         if d.shared {
@@ -686,7 +677,7 @@ impl Writer<'_> {
                 })?;
                 self.comma()?;
                 self.write_str("\"elementType\": ")?;
-                let bytes = self.in_bytes(contents);
+                let bytes = self.r.layouts.in_bytes(contents.layout);
                 let elem = if bytes == contents.layout {
                     *shifted
                 } else {

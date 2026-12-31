@@ -5,9 +5,10 @@
 
 use crate::common::*;
 use slag::base::{List, Meter};
-use slag::interp::{Event, Options};
-use slag::ir::{Lang, Platform};
+use slag::interp::{Event, Image, Options};
+use slag::ir::{Format, Lang, Platform, Rules, TexShape};
 use slag::{Answer, CodeTarget, EntryRequest, Inputs, Lines, Profile, Status, Target};
+use slag_layout::Shape;
 
 const TARGETS: [Lang; 6] = [
     Lang::Spirv,
@@ -567,5 +568,297 @@ fn a_run_in_pieces_and_beside_other_targets_gives_the_same_answer() {
             assert!(calls > 1);
             assert_same(&pieces, &all, size);
         }
+    }
+}
+
+/// A program that writes one number.
+fn shows(outside: &str, params: &str, value: &str) -> String {
+    format!(
+        "RWStructuredBuffer<float> all;
+{outside}
+[numthreads(1, 1, 1)] void main(uint3 id : SV_GroupID{params}) {{ all[0] = {value}; }}"
+    )
+}
+
+/// The byte at which the reflection of an answer has a field of a parameter.
+fn told(answer: &Answer, param: &str, field: &str) -> u64 {
+    let known = answer.outputs[0].reflection.as_ref().unwrap();
+    let (r, names) = (&known.reflection, &known.names);
+    let is = |name: Option<_>, wanted: &str| name.is_some_and(|n| names.get(n) == wanted);
+    let mut globals = r.globals.iter();
+    let (g, _) = globals.find(|(_, d)| is(d.name, param)).unwrap();
+    let mut layout = r.layouts.globals[g].layout;
+    loop {
+        layout = match &r.layouts.types[r.layouts.in_bytes(layout)].shape {
+            Shape::Container { contents, .. } => contents.layout,
+            Shape::Buffer { elem } => *elem,
+            Shape::Struct(fields) => {
+                let mut fields = fields.iter();
+                let found = fields.find(|f| match f.var {
+                    slag_layout::Var::Field(s, i) => {
+                        is(r.structs[s].fields[i as usize].name, field)
+                    }
+                    _ => false,
+                });
+                return found.unwrap().bytes().finite().unwrap();
+            }
+            _ => panic!("{param} has no fields"),
+        };
+    }
+}
+
+/// Bytes in which the number at each place says where it is.
+fn ruler() -> Vec<u8> {
+    (0..64)
+        .flat_map(|n| (n as f32 * 4.0).to_le_bytes())
+        .collect()
+}
+
+/// The host writes the bytes that it would upload for the code. The reflection of the run says the same places as that of the code, and the program reads there.
+#[test]
+fn shared_memory_lies_where_the_code_finds_it() {
+    let push = "[[vk::push_constant]] ConstantBuffer<S> p;";
+    let c_layout = |t: &mut CodeTarget| {
+        t.layout.platform.constant_rules = Some(Rules::C);
+        t.layout.platform.storage_rules = Some(Rules::C);
+    };
+    let plain = |_: &mut CodeTarget| {};
+    type Change<'a> = &'a dyn Fn(&mut CodeTarget);
+    let cases: [(&str, &str, Change); 10] = [
+        (
+            "struct S { float a; float3 e; };",
+            "ConstantBuffer<S> p;",
+            &plain,
+        ),
+        (
+            "struct S { Texture2D<float> t; float a; float e; };",
+            "ConstantBuffer<S> p;",
+            &plain,
+        ),
+        (
+            "struct S { StructuredBuffer<float> b[3]; float2 a; float e; };",
+            "ParameterBlock<S> p;",
+            &plain,
+        ),
+        ("struct S { float a[2]; float e; };", push, &plain),
+        (
+            "struct S { [[vk::offset(0)]] float a; [[vk::offset(32)]] float e; };",
+            "ConstantBuffer<S> p;",
+            &plain,
+        ),
+        (
+            "struct S { float a[2]; float e; };",
+            "ConstantBuffer<S, ScalarDataLayout> p;",
+            &plain,
+        ),
+        (
+            "struct S { float a; float3 e; };",
+            "StructuredBuffer<S, Std140DataLayout> p;",
+            &plain,
+        ),
+        (
+            "struct S { float a; float3 e; };",
+            "StructuredBuffer<S> p;",
+            &c_layout,
+        ),
+        (
+            "struct S { float a[sizeof(StructuredBuffer<float>)]; float e; };",
+            "StructuredBuffer<S> p;",
+            &plain,
+        ),
+        (
+            "struct S { bool a; bool b; float e; };",
+            "StructuredBuffer<S> p;",
+            &plain,
+        ),
+    ];
+    for lang in TARGETS {
+        for (s, p, change) in &cases {
+            let read = match p.contains("Structured") {
+                true => "p[0].e",
+                false => "p.e",
+            };
+            let is_wide = s.contains("float3 e");
+            let read = if is_wide {
+                format!("{read}.x")
+            } else {
+                read.into()
+            };
+            let source = shows(&format!("{s} {p}"), "", &read);
+            let mut target = usual(lang);
+            change(&mut target);
+            let what = format!("{lang:?} {s} {p}");
+            let code = asked(&source, Target::Code(target.clone()));
+            let run = asked(&source, Target::Interpreter(target));
+            assert_eq!(run.status, code.status, "{what} {:?}", pages(&run));
+            if code.status != Status::Ok {
+                continue;
+            }
+            let place = told(&code, "p", "e");
+            assert_eq!(told(&run, "p", "e"), place, "{what}");
+            let read = written(&run, |inputs| {
+                inputs.buffer("p", &ruler(), 0, None).unwrap();
+            });
+            assert_eq!(read.unwrap()[0], place as f32, "{what}");
+        }
+    }
+}
+
+/// The host writes each value of these where the reflection says, so the same reflection means the same bytes, and the program has to read what was written.
+#[test]
+fn parameters_of_the_entry_point_lie_where_the_code_finds_them() {
+    let s = "struct S { float a[2]; float3 b; float e; };";
+    let value = "p.a[1] + p.b.z + p.e";
+    // The two options are independent of each other for Khronos, and only a library user can set just this one.
+    for storage in [None, Some(Rules::C), Some(Rules::Scalar)] {
+        for param in ["uniform S p", "uniform ConstantBuffer<S> p"] {
+            let source = shows(s, &format!(", {param}"), value);
+            for lang in TARGETS {
+                let mut target = usual(lang);
+                target.layout.platform.storage_rules = storage;
+                let what = format!("{lang:?} {storage:?} {param}");
+                let code = asked(&source, Target::Code(target.clone()));
+                let run = asked(&source, Target::Interpreter(target));
+                assert_eq!(run.status, code.status, "{what} {:?}", pages(&run));
+                if code.status != Status::Ok {
+                    continue;
+                }
+                let json = |a: &Answer| {
+                    let mut known = a.outputs[0].reflection.clone().unwrap();
+                    // Only code can say which parameters it uses, and that moves none of them.
+                    known
+                        .reflection
+                        .entries
+                        .iter_mut()
+                        .for_each(|(_, e)| e.used = None);
+                    known.json().unwrap()
+                };
+                assert_eq!(json(&run).as_str(), json(&code).as_str(), "{what}");
+                let read = written(&run, |inputs| {
+                    for (path, n) in [("p.a[1]", 1.0f32), ("p.b[2]", 20.0), ("p.e", 300.0)] {
+                        inputs.set(path, &n.to_le_bytes()).unwrap();
+                    }
+                });
+                assert_eq!(read.unwrap()[0], 321.0, "{what}");
+            }
+        }
+    }
+}
+
+/// Raw buffers have no reflection, so the places are those that the code has in its text.
+#[test]
+fn raw_buffers_lie_as_the_options_for_the_code_say() {
+    let struct_ = "struct B { bool a; float3 e; }; ByteAddressBuffer p;";
+    let source = shows(struct_, "", "p.Load<B>(0).e.x");
+    for (rules, place) in [
+        (None, 4.0),
+        (Some(Rules::Std430), 16.0),
+        (Some(Rules::C), 4.0),
+    ] {
+        let mut target = usual(Lang::Spirv);
+        target.layout.platform.storage_rules = rules;
+        let run = asked(&source, Target::Interpreter(target));
+        let read = written(&run, |inputs| {
+            inputs.buffer("p", &ruler(), 0, None).unwrap();
+        });
+        assert_eq!(read.unwrap()[0], place, "{rules:?}");
+    }
+}
+
+/// No parameter leads to a pointer that comes from a number, so no reflection says what is behind it.
+/// SPIR-V states these places in its decorations, and the padding that C puts behind `Inner` tells the rules apart.
+#[test]
+fn pointers_from_numbers_lead_to_the_places_of_the_code() {
+    let outside = "struct Inner { bool a; uint64_t b; float3 c; };
+struct Item { Inner inner; float e; };
+StructuredBuffer<uint64_t> addresses;";
+    let source = shows(outside, "", "((Item*)addresses[0])->e");
+    for (rules, place) in [(None, 28.0), (Some(Rules::C), 32.0)] {
+        let mut target = usual(Lang::Spirv);
+        target.layout.platform.storage_rules = rules;
+        let run = asked(&source, Target::Interpreter(target));
+        let read = written(&run, |inputs| {
+            let item = inputs.host.add_buffer(&ruler());
+            let address = inputs.host.address(item).to_le_bytes();
+            inputs.buffer("addresses", &address, 0, None).unwrap();
+        });
+        assert_eq!(read.unwrap()[0], place, "{rules:?}");
+    }
+}
+
+/// A target gives resources no bytes, so the host names them. Each of them is found again, also one of an array and one inside of a buffer.
+#[test]
+fn resources_are_found_by_their_names() {
+    let outside =
+        "struct Inner { Texture2D<float> one; float scale; StructuredBuffer<float> many[2]; };
+struct S { float first; Inner inner[2]; Texture2D<float> last; };
+ParameterBlock<S> p;";
+    let value = "p.inner[1].one.Load(int3(0, 0, 0)) * p.inner[1].scale + p.inner[0].many[1][2] + p.last.Load(int3(0, 0, 0)) + p.first";
+    let texel = |n: f32| {
+        let mut image = Image::new(
+            TexShape::D2,
+            Format::from_name("r32f").unwrap(),
+            [1, 1, 1],
+            1,
+            1,
+            1,
+        )
+        .unwrap();
+        image.texels.copy_from_slice(&n.to_le_bytes());
+        image
+    };
+    for lang in TARGETS {
+        let (messages, run) = both(&shows(outside, "", value), &usual(lang));
+        if run.status != Status::Ok {
+            assert_ne!(messages, "", "{lang:?}");
+            continue;
+        }
+        let read = written(&run, |inputs| {
+            inputs.texture("p.last", texel(1000.0)).unwrap();
+            inputs.texture("p.inner[1].one", texel(3.0)).unwrap();
+            inputs.texture("p.inner[0].one", texel(5.0)).unwrap();
+            inputs
+                .set("p.inner[1].scale", &7.0f32.to_le_bytes())
+                .unwrap();
+            inputs.set("p.first", &0.5f32.to_le_bytes()).unwrap();
+            let words: Vec<u8> = [1.0f32, 2.0, 100.0]
+                .iter()
+                .flat_map(|n| n.to_le_bytes())
+                .collect();
+            inputs
+                .buffer("p.inner[0].many[1]", &words, 0, None)
+                .unwrap();
+        });
+        assert_eq!(read.unwrap()[0], 1121.5, "{lang:?}");
+    }
+}
+
+/// Such a pointer is only an address once it has been moved or kept, so nothing but its type says what is there.
+#[test]
+fn pointers_into_the_memory_of_a_group_can_be_moved_and_kept() {
+    let outside = "groupshared float row[4]; groupshared float2 pairs[2];
+typealias At<T> = Ptr<T, Access::ReadWrite, AddressSpace::GroupShared>;
+struct Kept { float before; At<float> one; }";
+    let inside = "At<float> first = __getAddress(row[0]);
+first[2] = 5;
+Kept kept = { 1, first + 3 };
+*kept.one = 30;
+At<float2> pair = __getAddress(pairs[0]);
+pair[1] = float2(200, 1000);
+all[0] = row[2] + row[3] + pairs[1].x + (pair + 1).y + kept.before;";
+    let source = program(outside, "1, 1, 1", inside);
+    let own = asked(
+        &source,
+        Target::Interpreter(CodeTarget::interpreter(Rules::Scalar)),
+    );
+    assert_eq!(own.status, Status::Ok, "{:?}", pages(&own));
+    assert_eq!(written(&own, |_| {}).unwrap()[0], 1236.0);
+    for lang in TARGETS {
+        let (messages, run) = both(&source, &usual(lang));
+        if run.status != Status::Ok {
+            assert_ne!(messages, "", "{lang:?}");
+            continue;
+        }
+        assert_eq!(written(&run, |_| {}).unwrap()[0], 1236.0, "{lang:?}");
     }
 }

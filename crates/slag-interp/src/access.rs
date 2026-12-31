@@ -4,9 +4,10 @@ use crate::compute::{each, unsupported};
 use crate::host::Handle;
 use crate::layout::{Kind, Leaf, elements_of};
 use crate::machine::{Code, Strand, World};
-use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
-use crate::program::{Behind, Program};
+use crate::memory::{self, NULL, Pointer, Tag, slot_index};
+use crate::program::Program;
 use crate::regions;
+use crate::shapes::{self, Behind, Place};
 use crate::{Event, Fault, limit};
 use slag_base::{List, Loc, Span};
 use slag_ir::*;
@@ -27,54 +28,45 @@ impl<P: Expanded> Program<'_, P> {
         if p.tag == Tag::Null {
             return p;
         }
-        let slots = matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table);
-        let far = |stride: u64| match index.checked_mul(stride) {
-            Some(by) if p.offset.checked_add(by).is_some() => p.moved(by),
-            _ => NULL,
-        };
-        let layout = self.numbered(self.layout_at(p, behind));
-        match t {
-            Type::Struct(s) => {
-                let place = layout.fields[s][index as usize];
-                p.moved(if slots { place.slot } else { place.offset })
-            }
-            Type::Array { len, .. } if index >= len as u64 => NULL,
-            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                let info = layout.types[elem];
-                far(match slots {
-                    true => info.slots,
-                    false => info.distance(stride),
-                })
-            }
-            Type::Vector(_, n) if index >= n as u64 => NULL,
-            Type::Vector(s, _) => far(match p.step {
-                _ if slots => 1,
-                0 => layout.size_of(s),
-                step => step as u64,
-            }),
-            Type::CoopVec { len, .. } if index >= len as u64 => NULL,
+        let length = match t {
+            Type::Array { len, .. } | Type::CoopVec { len, .. } => Some(len as u64),
+            Type::Vector(_, n) => Some(n as u64),
+            Type::Matrix { rows, .. } => Some(rows as u64),
             // The places behind the numbers of a thread are never read as numbers of the matrix.
-            Type::CoopMat { .. } if index >= self.room_of(t) => NULL,
-            Type::CoopVec { scalar, .. } | Type::CoopMat { scalar, .. } => far(match slots {
-                true => 1,
-                false => layout.size_of(scalar),
+            Type::CoopMat { .. } => Some(self.room_of(t)),
+            _ => None,
+        };
+        if length.is_some_and(|n| index >= n) {
+            return NULL;
+        }
+        if matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table) {
+            let far = |each: u64| match index.checked_mul(each) {
+                Some(by) if p.offset.checked_add(by).is_some() => p.moved(by),
+                _ => NULL,
+            };
+            return match t {
+                Type::Struct(s) => p.moved(self.values.fields[s][index as usize]),
+                Type::Array { elem, .. } => far(self.values.slots[elem]),
+                Type::Matrix { cols, .. } => far(cols as u64),
+                Type::Vector(..) | Type::CoopVec { .. } | Type::CoopMat { .. } => far(1),
+                _ => NULL,
+            };
+        }
+        let shape = self.memory.at(p, behind);
+        let place = match t {
+            Type::Struct(_) => self.memory.field(shape, index as usize),
+            _ => self.memory.elements(shape).and_then(|e| {
+                Some(Place {
+                    bytes: e.bytes.checked_mul(index)?,
+                    bound: e.bound.checked_mul(index)?,
+                    shape: e.shape,
+                })
             }),
-            Type::Matrix { rows, .. } if index >= rows as u64 => NULL,
-            Type::Matrix {
-                scalar,
-                rows,
-                cols,
-                major,
-            } => {
-                let line = layout.line_of(scalar, rows, cols, major);
-                match major {
-                    _ if slots => far(cols as u64),
-                    Major::Row => far(line),
-                    Major::Column => Pointer {
-                        step: line as u32,
-                        ..far(layout.size_of(scalar))
-                    },
-                }
+        };
+        match place {
+            // An address must not come back to its start from behind.
+            Some(e) if p.tag != Tag::Device || p.offset.checked_add(e.bytes).is_some() => {
+                p.advanced(e.bytes, e.bound).shaped(e.shape)
             }
             _ => NULL,
         }
@@ -115,7 +107,6 @@ impl<P: Expanded> World<'_, P> {
         }
     }
 
-    /// The number of elements in the buffer of a handle.
     /// How many elements a buffer has from this byte on.
     fn count(&self, h: Handle, start: u64, stride: u64) -> u64 {
         self.host
@@ -159,12 +150,31 @@ impl Strand {
                 defined |= w.regions.is_defined(p, leaves);
                 let found = w.regions.bytes_at(w.host, p);
                 for (k, leaf) in leaves.iter().enumerate() {
-                    let value = found.and_then(|(bytes, at)| match leaf.kind {
-                        Kind::Elements => Some(regions::address_of(p.moved(leaf.offset))?.offset),
-                        kind => {
-                            memory::read(bytes, at.checked_add(leaf_offset(p, *leaf, k))?, kind)
+                    let array = || {
+                        p.advanced(leaf.offset, leaf.bound as u64)
+                            .shaped(leaf.shape)
+                    };
+                    let read = |kind| {
+                        let (bytes, at) = found?;
+                        memory::read(bytes, at.checked_add(leaf.offset)?, kind)
+                    };
+                    let value = match leaf.kind {
+                        Kind::ArrayBase => found.map(|_| array().words()[0]),
+                        Kind::ArrayOffset => found.map(|_| array().words()[1]),
+                        // The upper half of the number of a buffer says what is in it, wherever the number goes from here.
+                        Kind::Handle if leaf.shape != 0 => read(leaf.kind).map(|h| leaf.named(h)),
+                        Kind::Bound => {
+                            let h = w.host.bound_at(p, leaf.bound);
+                            h.map(|h| {
+                                if leaf.shape != 0 {
+                                    leaf.named(h.0)
+                                } else {
+                                    h.0
+                                }
+                            })
                         }
-                    });
+                        kind => read(kind),
+                    };
                     inside &= value.is_some();
                     put(k, value.unwrap_or(0));
                 }
@@ -215,7 +225,13 @@ impl Strand {
                     Some((bytes, at)) => {
                         for (k, leaf) in leaves.iter().enumerate() {
                             if let Some(v) = value(self, k) {
-                                let at = at.checked_add(leaf_offset(p, *leaf, k));
+                                // Nobody else knows the shapes, so memory gets the number as the host gave it.
+                                let v = if leaf.shape != 0 {
+                                    v & u32::MAX as u64
+                                } else {
+                                    v
+                                };
+                                let at = at.checked_add(leaf.offset);
                                 inside &=
                                     at.is_some_and(|at| memory::write(bytes, at, leaf.kind, v));
                             }
@@ -224,7 +240,7 @@ impl Strand {
                 }
                 for (k, leaf) in leaves.iter().enumerate() {
                     if value(self, k).is_some() {
-                        w.regions.define(p, *leaf, k, true);
+                        w.regions.define(p, *leaf, true);
                     }
                 }
             }
@@ -250,7 +266,7 @@ impl Strand {
             Tag::Local => (&mut self.locals, self.width, t),
             Tag::Shared => (&mut w.shared, 1, 0),
             _ if regions::is_on_stack(p) => {
-                parts.for_each(|k| w.regions.define(p, leaves[k], k, false));
+                parts.for_each(|k| w.regions.define(p, leaves[k], false));
                 return;
             }
             _ => {
@@ -288,17 +304,42 @@ impl Strand {
         };
         let pointed = pointee.map_or(Type::Void, |t| c.program.module.types.get(t));
         let leaves = pointee.map_or(&[][..], |t| c.program.leaves(t));
-        let behind = c.program.behind(first);
-        let at = |p: Pointer| c.program.leaves_at(p, behind, pointee, leaves);
-        let (start, stride) = c.program.elements_of(first);
-        // A pointer into a buffer has to know by which rules things lie there.
-        let inside = c.program.inside(first);
-        let into = |h: u64, by: u64| Pointer::new(Tag::Buffer, h as u32, by).laid_out(inside);
+        let memory = &*c.program.memory;
+        let behind = memory.behind(first);
+        let at = |p: Pointer| c.program.leaves_at(p, behind, leaves);
+        let is_buffer = matches!(
+            first,
+            Type::StructuredBuffer { .. }
+                | Type::ConstantBuffer { .. }
+                | Type::ParameterBlock { .. }
+        );
+        let usual = match is_buffer {
+            true => memory.of_buffer(&c.program.module.types, first),
+            false => 0,
+        };
+        // A pointer into a buffer has to know what lies there. The handle says it, because equal types can lie in different ways.
+        let inside = |h: u64| shapes::inside(h, usual);
+        let into = |h: u64, by: u64| {
+            let p = Pointer::new(Tag::Buffer, h as u32, 0).advanced(by, 0);
+            p.shaped(inside(h))
+        };
+        let open = c.program.open_member(first);
+        let elements = |h: u64| c.program.elements_of(inside(h), open);
+        // The components of a type that has no pointer here, where a pointer into a buffer points to.
+        let of_elements = |p: Pointer, t: TypeId| {
+            let leaves = c.program.leaves(t);
+            c.program.alike(memory.leaves(p.shape), leaves)
+        };
+        // Those of a type in a raw buffer.
+        let of_raw = |t: TypeId| {
+            let leaves = c.program.leaves(t);
+            c.program.alike(memory.leaves(memory.of_raw(t)), leaves)
+        };
         let moves = c.info.moves[id];
         match i.op {
             Op::Load if moves => each!(self, t, {
                 let p = self.pointer(a, t);
-                let problem = self.read_into(w, p, at(p), t, out);
+                let problem = self.read_into(w, p, at(p)?, t, out);
                 self.moved[t] |= problem != Some(Event::Undefined);
                 if let Some(e) = problem.filter(|&e| e != Event::Undefined) {
                     w.event(e, i.loc);
@@ -306,30 +347,30 @@ impl Strand {
             }),
             Op::Load => each!(self, t, {
                 let p = self.pointer(a, t);
-                self.load_into(w, p, at(p), t, i.loc, out);
+                self.load_into(w, p, at(p)?, t, i.loc, out);
             }),
             Op::Store => each!(self, t, {
                 let p = self.pointer(a, t);
-                if leaves.iter().any(|l| l.kind == Kind::Elements)
+                if leaves.iter().any(|l| l.kind == Kind::ArrayBase)
                     && !matches!(p.tag, Tag::Local | Tag::Shared)
                 {
                     return Err(unsupported(i, "an array without a length in this memory"));
                 }
-                self.store(w, p, at(p), t, i.loc, |s, k| Some(s.get(b + k, t)));
+                self.store(w, p, at(p)?, t, i.loc, |s, k| Some(s.get(b + k, t)));
                 if moves && !core::mem::take(&mut self.moved[t]) {
-                    self.leave_undefined(w, p, leaves, t, i.loc, |_| true);
+                    self.leave_undefined(w, p, at(p)?, t, i.loc, |_| true);
                 }
             }),
             Op::StoreSwizzle => {
                 let mask: List<usize> = Swizzle(i.data).iter().map(|c| c as usize).collect();
                 each!(self, t, {
                     let p = self.pointer(a, t);
-                    self.store(w, p, at(p), t, i.loc, |s, k| {
+                    self.store(w, p, at(p)?, t, i.loc, |s, k| {
                         let from = mask.iter().position(|&c| c == k)?;
                         Some(s.get(b + from, t))
                     });
                     if moves && !core::mem::take(&mut self.moved[t]) {
-                        self.leave_undefined(w, p, leaves, t, i.loc, |k| mask.contains(&k));
+                        self.leave_undefined(w, p, at(p)?, t, i.loc, |k| mask.contains(&k));
                     }
                 });
             }
@@ -341,15 +382,15 @@ impl Strand {
             }),
             Op::ElemPtr => each!(self, t, {
                 let mut p = self.pointer(a, t);
-                // A variable has only the address of the elements.
+                // A variable has only a pointer to the array.
                 if matches!(pointed, Type::RuntimeArray { .. })
                     && matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table)
                 {
-                    let mut address = 0;
-                    if let Some(e) = self.load(w, p, leaves, t, |_, v| address = v) {
+                    let mut words = [0; 2];
+                    if let Some(e) = self.load(w, p, leaves, t, |k, v| words[k & 1] = v) {
                         w.event(e, i.loc);
                     }
-                    p = Pointer::device(address);
+                    p = Pointer::from_words(words[0], words[1]);
                 }
                 let p = c.program.part(p, behind, pointed, self.get(b, t));
                 self.set_pointer(out, t, p);
@@ -358,11 +399,11 @@ impl Strand {
                 let Some(elem) = elements_of(first) else {
                     return Err(unsupported(i, "this array"));
                 };
-                let (elem, leaves) = (Some(elem), c.program.leaves(elem));
+                let leaves = c.program.leaves(elem);
                 each!(self, t, {
-                    let p = Pointer::device(self.get(a, t));
+                    let p = self.pointer(a, t);
                     let p = c.program.part(p, behind, first, self.get(b, t));
-                    let leaves = c.program.leaves_at(p, behind, elem, leaves);
+                    let leaves = c.program.leaves_at(p, behind, leaves)?;
                     self.load_into(w, p, leaves, t, i.loc, out);
                 });
             }
@@ -370,7 +411,7 @@ impl Strand {
 
             Op::Alloc => {
                 let size = match result.map(|t| c.program.module.types.get(t)) {
-                    Some(Type::Ptr { to, .. }) => c.program.own.types[to].size,
+                    Some(Type::Ptr { to, .. }) => memory.size(memory.of_own(to)),
                     _ => 0,
                 };
                 each!(self, t, {
@@ -391,11 +432,12 @@ impl Strand {
                 self.set_pointer(out, t, p);
             }),
             Op::PtrCast => {
-                let is_line = matches!(pointed, Type::Vector(_, 2..));
+                let is_vector = matches!(pointed, Type::Vector(_, 2..));
                 each!(self, t, {
                     let p = self.pointer(a, t);
                     // The components of such a row are not neighbours, which no pointer of the language can say.
-                    let found = regions::address_of(p).filter(|_| p.step == 0 || !is_line);
+                    let found = regions::address_of(p)
+                        .filter(|_| !is_vector || memory.is_dense(memory.at(p, behind)));
                     let Some(p) = found else {
                         return Err(unsupported(i, "the address of this place"));
                     };
@@ -405,9 +447,13 @@ impl Strand {
             Op::PtrOffset => {
                 each!(self, t, {
                     let p = self.pointer(a, t);
-                    let layout = c.program.numbered(c.program.layout_at(p, behind));
-                    let size = pointee.map_or(1, |t| layout.types[t].step);
-                    let p = p.moved(self.get(b, t).wrapping_mul(size));
+                    let step = match (p.tag, pointee) {
+                        (Tag::Local | Tag::Shared | Tag::Table, Some(t)) => {
+                            c.program.values.slots[t]
+                        }
+                        _ => memory.step(memory.at(p, behind)),
+                    };
+                    let p = p.moved(self.get(b, t).wrapping_mul(step));
                     self.set_pointer(out, t, p);
                 });
             }
@@ -418,17 +464,17 @@ impl Strand {
             }),
             Op::BytePtr => {
                 let to = match result.map(|t| c.program.module.types.get(t)) {
-                    Some(Type::Ptr { to, .. }) => c.program.leaves(to),
-                    _ => &[],
+                    Some(Type::Ptr { to, .. }) => memory.of_raw(to),
+                    _ => 0,
                 };
-                let align = alignment(to);
+                let align = alignment(memory.leaves(to));
                 each!(self, t, {
                     let at = self.get(b, t);
                     if !at.is_multiple_of(align) {
                         w.event(Event::Undefined, i.loc);
                     }
-                    let p = into(self.get(a, t), at);
-                    self.set_pointer(out, t, p);
+                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, 0).advanced(at, 0);
+                    self.set_pointer(out, t, p.shaped(to));
                 });
             }
             Op::BufPtr => each!(self, t, {
@@ -437,7 +483,7 @@ impl Strand {
                     // Kept as it is, so that the access can say that nothing is bound.
                     None => into(h, 0),
                     // The host may bind a buffer that ends inside of an element. What comes before the end is there.
-                    Some(buffer) => match index.checked_mul(stride) {
+                    Some(buffer) => match index.checked_mul(elements(h).1) {
                         Some(at) if at < buffer.bytes.len() as u64 => into(h, at),
                         _ => NULL,
                     },
@@ -445,6 +491,7 @@ impl Strand {
                 self.set_pointer(out, t, p);
             }),
             Op::BufLen => each!(self, t, {
+                let (start, stride) = elements(self.get(a, t));
                 let h = Handle(self.get(a, t));
                 if w.host.buffer(h).is_none() {
                     w.event(Event::MissingResource, i.loc);
@@ -452,15 +499,17 @@ impl Strand {
                 let n = w.count(h, start, stride);
                 self.set(out, t, n as u32 as u64);
             }),
-            Op::BufStride => each!(self, t, { self.set(out, t, stride) }),
+            Op::BufStride => each!(self, t, {
+                let stride = elements(self.get(a, t)).1;
+                self.set(out, t, stride);
+            }),
             Op::BufCount => each!(self, t, {
                 let (old, new) = self.move_counter(w, self.get(a, t), i.data, t, i.loc);
                 self.set(out, t, if i.data as i32 > 0 { old } else { new } as u64);
             }),
             Op::BufAppend => {
-                let leaves = match first {
-                    Type::StructuredBuffer { elem, .. } => c.program.numbered(inside).leaves(elem),
-                    _ => &[],
+                let Type::StructuredBuffer { elem, .. } = first else {
+                    return Err(unsupported(i, "this buffer"));
                 };
                 each!(self, t, {
                     if self.helper[t] {
@@ -468,51 +517,64 @@ impl Strand {
                     }
                     let h = self.get(a, t);
                     let (old, _) = self.move_counter(w, h, 1, t, i.loc);
-                    let p = into(h, old as u64 * stride);
+                    let p = into(h, old as u64 * elements(h).1);
+                    let leaves = of_elements(p, elem)?;
                     self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
                 });
             }
             Op::BufConsume => each!(self, t, {
                 let h = self.get(a, t);
                 let (_, new) = self.move_counter(w, h, u32::MAX, t, i.loc);
-                let p = into(h, new as u64 * stride);
-                let made = result.map_or(&[][..], |t| c.program.numbered(inside).leaves(t));
+                let p = into(h, new as u64 * elements(h).1);
+                let made = of_elements(p, c.body.values[i.results.at(0)])?;
                 self.load_into(w, p, made, t, i.loc, out);
             }),
             Op::ByteLoad | Op::BufLoadStatus => {
                 let is_raw = !matches!(first, Type::StructuredBuffer { .. });
-                let made = result.map_or(&[][..], |t| match is_raw {
-                    true => c.program.raw_leaves(t),
-                    false => c.program.numbered(inside).leaves(t),
-                });
+                let made = c.body.values[i.results.at(0)];
+                let raw = if is_raw { of_raw(made)? } else { &[] };
                 // Nothing is ever missing from memory, which is what the status says.
                 let status = i.results.iter().nth(1);
                 let status = status.map(|v| self.value_slot(c, v));
-                let align = if is_raw { alignment(made) } else { 1 };
+                let align = if is_raw { alignment(raw) } else { 1 };
                 each!(self, t, {
                     let (h, at) = (self.get(a, t), self.get(b, t));
                     if !at.is_multiple_of(align) {
                         w.event(Event::Undefined, i.loc);
                     }
-                    let p = match is_raw {
-                        true => Pointer::new(Tag::Buffer, h as u32, at),
-                        false => into(h, at.saturating_mul(stride)),
+                    let (p, leaves) = match is_raw {
+                        true => (into(h & u32::MAX as u64, at), raw),
+                        false => {
+                            let p = into(h, at.saturating_mul(elements(h).1));
+                            (p, of_elements(p, made)?)
+                        }
                     };
-                    self.load_into(w, p, made, t, i.loc, out);
+                    self.load_into(w, p, leaves, t, i.loc, out);
                     if let Some(status) = status {
                         self.set(status, t, 1);
                     }
                 });
             }
             Op::ByteStore => {
-                let leaves = c.program.raw_leaves_of(c.body, args[2]);
+                let number;
+                let leaves = match (
+                    c.program.type_id_of(c.body, args[2]),
+                    c.program.type_of(c.body, args[2]),
+                ) {
+                    (Some(t), _) => of_raw(t)?,
+                    (None, Type::Scalar(s)) => {
+                        number = [memory.raw_number(s)];
+                        &number[..]
+                    }
+                    _ => return Err(unsupported(i, "a store of this type")),
+                };
                 let align = alignment(leaves);
                 each!(self, t, {
                     let at = self.get(b, t);
                     if !at.is_multiple_of(align) {
                         w.event(Event::Undefined, i.loc);
                     }
-                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, at);
+                    let p = into(self.get(a, t) & u32::MAX as u64, at);
                     self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(d + k, t)));
                 });
             }
@@ -571,29 +633,32 @@ impl Strand {
             return Err(unsupported(i, "this conversion"));
         };
         let leaves = c.program.leaves(elem);
-        let own = c.program.behind(to);
+        let memory = &*c.program.memory;
+        let shape = memory.of_own(c.body.values[i.results.at(0)]);
         let all = c.program.slots_of(c.body, from);
-        let size = c.program.own.types[elem].distance(0);
+        let size = memory.elements(shape).map_or(0, |e| e.bytes);
         let len = all / leaves.len().max(1);
         // Threads usually have the same resources, and need only one copy together.
-        let mut last: Option<(usize, u64)> = None;
+        let mut last: Option<(usize, Pointer)> = None;
         each!(self, t, {
             let same = |s: &Self, l: usize| (0..all).all(|k| s.get(a + k, t) == s.get(a + k, l));
-            let address = match last {
-                Some((l, address)) if same(self, l) => address,
+            let array = match last {
+                Some((l, array)) if same(self, l) => array,
                 _ => {
                     let p = w.allocate(size.saturating_mul(len as u64), i.loc)?;
+                    let p = p.shaped(shape);
                     for n in 0..len {
-                        let at = c.program.part(p, own, to, n as u64);
-                        self.store(w, at, leaves, t, i.loc, |s, k| {
+                        let at = c.program.part(p, Behind::default(), to, n as u64);
+                        let here = c.program.leaves_at(at, Behind::default(), leaves)?;
+                        self.store(w, at, here, t, i.loc, |s, k| {
                             Some(s.get(a + n * leaves.len() + k, t))
                         });
                     }
-                    last = Some((t, p.offset));
-                    p.offset
+                    last = Some((t, p));
+                    p
                 }
             };
-            self.set(out, t, address);
+            self.set_pointer(out, t, array);
         });
         Ok(())
     }

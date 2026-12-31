@@ -2,8 +2,8 @@
 
 use crate::common::*;
 use slag::base::Meter;
-use slag::interp::{Host, Image, Options};
-use slag::ir::{EntryId, Format, Lang, Platform, TexShape};
+use slag::interp::{Image, Options};
+use slag::ir::{Format, Lang, Platform, TexShape};
 use slag::{CodeTarget, ConformanceRequest, Inputs, Request, Status, Target};
 
 /// Runs the first entry point with buffers for some parameters, and returns the words that `result` has afterwards.
@@ -19,28 +19,17 @@ fn result_of(source: &str, target: Option<Lang>, buffers: &[(&str, Vec<u8>)]) ->
 fn result_for(source: &str, request: &Request, buffers: &[(&str, Vec<u8>)]) -> Vec<u32> {
     let answer = session(&[("m.slang", source)]).compile(request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
-    let program = answer.outputs[0].program.as_ref().unwrap();
-    let program = program.prepare().unwrap();
-    let mut host = Host::new();
+    let mut inputs = Inputs::new(&answer.outputs[0], 0).unwrap();
     let mut result = None;
     for (name, bytes) in buffers {
-        let buffer = host.add_buffer(bytes);
-        host.bind(program.param(name).unwrap(), 0, buffer);
+        let buffer = inputs.buffer(name, bytes, 0, None).unwrap().handle;
         if *name == "result" {
             result = Some(buffer);
         }
     }
-    let (options, mut meter) = (Options::default(), Meter::unlimited());
-    let ran = slag::interp::dispatch(
-        &program,
-        EntryId(0),
-        [1, 1, 1],
-        &mut host,
-        &options,
-        &mut meter,
-    );
+    let ran = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited());
     assert_eq!(ran.unwrap().events.len(), 0);
-    let written = &host.buffer(result.unwrap()).unwrap().bytes;
+    let written = &inputs.host.buffer(result.unwrap()).unwrap().bytes;
     let words = written.chunks(4);
     words
         .map(|w| u32::from_le_bytes(w.try_into().unwrap()))

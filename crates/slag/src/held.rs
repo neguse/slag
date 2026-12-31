@@ -189,12 +189,15 @@ impl Runnable {
         let Runnable {
             module,
             names,
-            memory: _,
+            memory,
+            layout,
             division,
             sources,
         } = self;
         module.bytes()
             + names.bytes(Names::bytes)
+            + memory.bytes(slag_interp::Memory::bytes)
+            + layout.shifts.bytes()
             + division.bytes()
             + sources.bytes(Sources::bytes)
     }

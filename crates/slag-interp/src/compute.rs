@@ -55,7 +55,7 @@ impl Strand {
         let slots = i
             .results
             .first()
-            .map_or(0, |v| c.program.own.types[c.body.values[v]].slots as usize);
+            .map_or(0, |v| c.program.values.slots[c.body.values[v]] as usize);
         // The type of the first operand decides what most instructions do.
         let first = args
             .first()
@@ -138,8 +138,23 @@ impl Strand {
                 let status = self.get(self.slot(c, args[0]), t);
                 self.set(out, t, (status == 1) as u64);
             }),
-            // Both are the handle that the host has given.
-            Op::ResourceAs => self.copy(self.slot(c, args[0]), out, slots),
+            // Both are the handle that the host has given. What is in a buffer of other elements lies as its own type says.
+            Op::ResourceAs => {
+                let from = self.slot(c, args[0]);
+                let inside = |t: Type| match t {
+                    Type::StructuredBuffer { elem, rules, .. } => Some((elem, rules)),
+                    _ => None,
+                };
+                let is_other = inside(result).is_some()
+                    && inside(result) != inside(c.program.type_of(c.body, args[0]));
+                match is_other {
+                    true => each!(self, t, {
+                        let h = self.get(from, t);
+                        self.set(out, t, h & u32::MAX as u64);
+                    }),
+                    false => self.copy(from, out, slots),
+                }
+            }
             Op::IsHelper => {
                 each!(self, t, { self.set(out, t, self.helper[t] as u64) });
             }
@@ -159,7 +174,15 @@ impl Strand {
                         each!(self, t, { self.set_pointer(out, t, p) });
                     }
                 }
-                self.forget(&mut w.regions, c.program.leaves(to), out);
+                let leaves = c.program.leaves(to);
+                let own = match c.info.exposed.contains_key(&id) {
+                    true => {
+                        let memory = &*c.program.memory;
+                        c.program.alike(memory.leaves(memory.of_own(to)), leaves)?
+                    }
+                    false => &[],
+                };
+                self.forget(&mut w.regions, leaves, own, out);
             }
 
             Op::Make => {
@@ -603,7 +626,7 @@ impl Strand {
 
     fn field_slot<P: Expanded>(&self, c: Code<P>, t: Type, field: u32) -> usize {
         match t {
-            Type::Struct(s) => c.program.own.fields[s][field as usize].slot as usize,
+            Type::Struct(s) => c.program.values.fields[s][field as usize] as usize,
             _ => 0,
         }
     }

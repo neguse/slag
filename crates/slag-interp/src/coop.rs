@@ -48,10 +48,7 @@ fn bytes_of(s: Scalar) -> u64 {
 }
 
 fn number(s: Scalar) -> [Leaf; 1] {
-    [Leaf {
-        kind: Kind::Scalar(s),
-        offset: 0,
-    }]
+    [Leaf::new(Kind::Scalar(s), 0)]
 }
 
 impl<P: Expanded> Program<'_, P> {
@@ -268,9 +265,6 @@ impl Strand {
 
 /// The places of numbers that lie one after the other.
 fn numbers(s: Scalar, count: u32) -> List<Leaf> {
-    let leaf = |k: u32| Leaf {
-        kind: Kind::Scalar(s),
-        offset: k as u64 * bytes_of(s),
-    };
+    let leaf = |k: u32| Leaf::new(Kind::Scalar(s), k as u64 * bytes_of(s));
     (0..count).map(leaf).collect()
 }

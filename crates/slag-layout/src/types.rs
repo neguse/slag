@@ -387,10 +387,10 @@ impl<P: Expanded> Builder<'_, P> {
             align = align.max(style.array_align as u32);
         }
         let stride = elem.size.round_up(align as u64);
-        // What the code of Metal finds in memory are the elements themselves, whatever a C++ compiler makes of such a field.
+        // What the code of Metal and the interpreter find in memory are the elements themselves, whatever a C++ compiler makes of such a field.
         let fat = style.fat_arrays
             && matches!(set.values, Values::Bytes(_))
-            && set.resources != Resources::MetalBytes;
+            && !matches!(set.resources, Resources::MetalBytes | Resources::Cpu);
         let size = match len {
             Length::Known(0) => Size::ZERO,
             Length::Known(n) => stride * Size::from(n - 1) + elem.size,
@@ -422,6 +422,11 @@ impl<P: Expanded> Builder<'_, P> {
             // The note is about the elements of an array and about what a pointer leads to.
             Type::Struct(_) if origin == Origin::Void => {
                 self.leaf(ty, origin, set, Info::NONE, None)
+            }
+            // The value of a text is its address, which a program for a CPU can keep like any other.
+            Type::String if set.resources == Resources::Cpu => {
+                let info = self.pointer(set);
+                self.leaf(ty, origin, set, info, None)
             }
             Type::Void
             | Type::String

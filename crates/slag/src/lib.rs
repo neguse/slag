@@ -350,22 +350,31 @@ pub enum Status {
 pub struct Runnable {
     pub module: Module<Mono>,
     pub names: Shared<Names>,
-    memory: interp::Memory,
+    /// Where its memory lies, and the options that decide it.
+    memory: Shared<interp::Memory>,
+    layout: slag_layout::Options,
     division: interp::Division,
     sources: Shared<Sources>,
 }
 
 impl Runnable {
     /// The program for the specialization constants that the host sets, or `None` when it is the same for all of them.
-    pub fn specialize(&self, host: &interp::Host) -> Option<Runnable> {
-        let module = interp::specialize(&self.module, host)?;
-        Some(Runnable {
+    pub fn specialize(&self, host: &interp::Host) -> Result<Option<Runnable>, interp::Fault> {
+        let Some(mut module) = interp::specialize(&self.module, host) else {
+            return Ok(None);
+        };
+        // An array can have got its length only now. Whatever is wrong with the parameters has been said before.
+        let mut known = Diags::new();
+        let layouts = slag_layout::assign_with(&mut module, &self.layout, &self.names, &mut known);
+        let memory = Shared::new(interp::Memory::new(&module, layouts)?);
+        Ok(Some(Runnable {
             module,
             names: self.names.clone(),
-            memory: self.memory,
+            memory,
+            layout: self.layout.clone(),
             division: self.division.clone(),
             sources: self.sources.clone(),
-        })
+        }))
     }
     /// Gets the program ready to run, any number of times.
     pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
@@ -374,7 +383,8 @@ impl Runnable {
     /// The same for runs in which a wave has at least so many threads, which cooperative matrices have to know.
     pub fn prepare_for(&self, wave: u32) -> Result<interp::Program<'_, Mono>, interp::Fault> {
         let division = self.division.clone();
-        interp::Program::for_waves(&self.module, &self.names, self.memory, division, wave)
+        let memory = self.memory.clone();
+        interp::Program::for_waves(&self.module, &self.names, memory, division, wave)
     }
     /// What a run that ended early has to say, with the lines of the source.
     pub fn explain(&self, fault: &interp::Fault) -> List<Message> {

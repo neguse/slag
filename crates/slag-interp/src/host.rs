@@ -5,7 +5,7 @@ use crate::texture::{Image, Sampler};
 use slag_base::{List, Map};
 use slag_ir::GlobalId;
 
-/// A resource, as it is written into the memory of parameters and buffers. Zero means that nothing is bound.
+/// A resource, as it is written into the memory of parameters and buffers or beside it. Zero means that nothing is bound.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Handle(pub u64);
 
@@ -22,6 +22,15 @@ pub struct Buffer {
     pub bytes: List<u8>,
     /// The hidden counter of a structured buffer.
     pub counter: u32,
+    /// The resources in it that have no bytes, by the numbers that [`slag_layout::Bound`] gives them.
+    pub bound: Map<u32, Handle>,
+}
+
+/// What the host has given for one parameter.
+#[derive(Clone, Debug, Default)]
+struct Param {
+    bytes: List<u8>,
+    bound: Map<u32, Handle>,
 }
 
 #[derive(Clone, Debug)]
@@ -34,12 +43,14 @@ pub(crate) enum Resource {
 
 /// Everything that is bound while a shader runs. Buffers and images keep what the shader wrote.
 ///
-/// Memory has the layout of a C compiler for a 64-bit machine, unless the types of the module state their own.
-/// Buffers take 16 bytes in it and other resources 8, of which the first 8 hold the [`Handle`].
+/// The memory of each parameter, and of each buffer, lies as [`slag_layout`] says with the options with which the program was made.
+/// The program asks there too, so there is no second description of these places.
+/// Where that gives bytes to a resource, the first 8 of them hold its [`Handle`]. Where it does not, the resource has a number, and [`Host::bind_number`] takes it.
+/// Without options of a target the layout is that of a C compiler for a 64-bit machine, in which buffers take 16 bytes and other resources 8.
 #[derive(Clone, Debug, Default)]
 pub struct Host {
     resources: List<Resource>,
-    params: Map<GlobalId, List<u8>>,
+    params: Map<GlobalId, Param>,
     constants: Map<u32, u64>,
 }
 
@@ -53,7 +64,10 @@ impl Host {
     }
     pub fn add_buffer(&mut self, bytes: &[u8]) -> Handle {
         let bytes = List::from(bytes);
-        self.add(Resource::Buffer(Buffer { bytes, counter: 0 }))
+        self.add(Resource::Buffer(Buffer {
+            bytes,
+            ..Buffer::default()
+        }))
     }
     pub fn add_image(&mut self, image: Image) -> Handle {
         self.add(Resource::Image(image))
@@ -67,7 +81,7 @@ impl Host {
     }
     /// The memory of a parameter, for a host that fills it in. It is as long as what has been written so far.
     pub fn param_memory(&mut self, param: GlobalId) -> &mut List<u8> {
-        self.params.get_or_insert_with(param, List::new)
+        &mut self.params.get_or_insert_with(param, Param::default).bytes
     }
     /// Writes into the memory of a parameter, which grows as needed.
     pub fn set(&mut self, param: GlobalId, offset: usize, bytes: &[u8]) {
@@ -81,6 +95,11 @@ impl Host {
     /// Binds a resource to a parameter, or to the place in it that lies `offset` bytes from its start.
     pub fn bind(&mut self, param: GlobalId, offset: usize, resource: Handle) {
         self.set(param, offset, &resource.0.to_le_bytes());
+    }
+    /// Binds a resource that has no bytes to the place in a parameter with this number.
+    pub fn bind_number(&mut self, param: GlobalId, number: u32, resource: Handle) {
+        let p = self.params.get_or_insert_with(param, Param::default);
+        p.bound.insert(number, resource);
     }
     /// Replaces the value of a specialization constant. The bits are those of [`slag_ir::Scalar::wrap`].
     pub fn specialize(&mut self, number: u32, bits: u64) {
@@ -140,9 +159,12 @@ impl Host {
         self.resources.get_mut(Host::index(h)?)
     }
     pub(crate) fn param(&self, g: GlobalId) -> Option<&List<u8>> {
-        self.params.get(&g)
+        self.params.get(&g).map(|p| &p.bytes)
+    }
+    pub(crate) fn bound(&self, g: GlobalId) -> Option<&Map<u32, Handle>> {
+        self.params.get(&g).map(|p| &p.bound)
     }
     pub(crate) fn param_mut(&mut self, g: GlobalId) -> Option<&mut List<u8>> {
-        self.params.get_mut(&g)
+        self.params.get_mut(&g).map(|p| &mut p.bytes)
     }
 }

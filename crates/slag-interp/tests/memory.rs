@@ -1,8 +1,10 @@
 //! Variables, buffers, pointers and atomic operations.
 
 use crate::common::*;
+use slag_base::Shared;
 use slag_interp::*;
-use slag_ir::{Format, Mono, Rules, Target, TexShape};
+use slag_ir::{Format, Lang, Mono, Platform, Rules, Target, TexShape};
+use slag_layout::Layouts;
 
 /// Runs `body` in one thread with `out` as a raw buffer in `%0`.
 fn single(globals: &str, body: &str, size: usize, binds: &[(&str, Bind)]) -> Out {
@@ -383,11 +385,10 @@ entry compute \"main\" main threads 1 1 1";
     let module = slag_ir::parse_ok::<Mono>(ir, &mut names);
     let written = |rules| -> Vec<u32> {
         let program = {
-            let memory = Memory {
-                raw: rules,
-                ..Memory::default()
-            };
-            Program::with_memory(&module, &names, memory).unwrap()
+            let mut options = slag_layout::Options::new(Platform::new(Lang::Interp));
+            options.platform.storage_rules = Some(rules);
+            let memory = Memory::new(&module, Layouts::new(options)).unwrap();
+            Program::with_memory(&module, &names, Shared::new(memory)).unwrap()
         };
         let mut host = Host::new();
         let buffer = host.add_buffer(&[0; 76]);

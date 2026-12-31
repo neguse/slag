@@ -215,17 +215,6 @@ impl Output {
     }
 }
 
-/// Says where the interpreter finds the parameters.
-pub(crate) fn describe(
-    module: &mut Module<Mono>,
-    platform: &Platform,
-    names: &Names,
-    diags: &mut Diags,
-) -> Reflection {
-    let layouts = slag_layout::assign(module, platform, names, diags);
-    Reflection::new(module, layouts, names)
-}
-
 /// What there is for a target when everything went well.
 pub(crate) struct Written {
     pub code: List<Code>,

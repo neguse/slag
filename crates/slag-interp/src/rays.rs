@@ -409,7 +409,7 @@ impl Strand {
         let slots = i
             .results
             .first()
-            .map_or(0, |v| c.program.own.types[c.body.values[v]].slots as usize);
+            .map_or(0, |v| c.program.values.slots[c.body.values[v]] as usize);
         if leaves.len() != SLOTS || slots > 12 {
             return Err(unsupported(i, "this query"));
         }

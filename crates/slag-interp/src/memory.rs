@@ -1,9 +1,10 @@
 //! Pointers, and reading and writing what they point to.
 
 use crate::host::{Handle, Host};
-use crate::layout::{Kind, Leaf};
+use crate::layout::Kind;
 use crate::regions::param_of;
 use crate::scalar;
+use crate::shapes::ShapeId;
 use slag_base::List;
 use slag_ir::{Atomic, GlobalId, Scalar};
 
@@ -19,6 +20,7 @@ pub enum Tag {
     /// Constants of the module.
     Table,
     /// A buffer. Offsets count bytes here and in the next two.
+    /// In a buffer or a parameter only the lower half does. The upper one counts the resources that have no bytes.
     Buffer,
     /// The memory of a parameter.
     Param,
@@ -34,18 +36,15 @@ pub struct Pointer {
     pub tag: Tag,
     /// The buffer or parameter.
     pub index: u32,
-    /// How far apart the components of a vector are, when they are not neighbours. That happens in a row of a matrix stored by columns.
-    pub step: u32,
-    /// The number of the layout that holds inside of the buffer or parameter. The program has the list.
-    pub layout: u8,
+    /// What it points to looks like this. 0 means that only the type of the pointer says so.
+    pub shape: ShapeId,
     pub offset: u64,
 }
 
 pub const NULL: Pointer = Pointer {
     tag: Tag::Null,
     index: 0,
-    step: 0,
-    layout: 0,
+    shape: 0,
     offset: 0,
 };
 
@@ -54,22 +53,18 @@ impl Pointer {
         Pointer {
             tag,
             index,
-            step: 0,
-            layout: 0,
+            shape: 0,
             offset,
         }
     }
-    pub fn laid_out(self, layout: u8) -> Pointer {
-        Pointer { layout, ..self }
+    pub fn shaped(self, shape: ShapeId) -> Pointer {
+        Pointer { shape, ..self }
     }
     pub fn device(address: u64) -> Pointer {
         Pointer::new(Tag::Device, 0, address)
     }
     pub fn words(self) -> [u64; 2] {
-        let base = self.index as u64
-            | (self.tag as u64) << 28
-            | (self.step as u64) << 32
-            | (self.layout as u64) << 60;
+        let base = self.index as u64 | (self.tag as u64) << 28 | (self.shape as u64) << 32;
         [base, self.offset]
     }
     pub fn from_words(base: u64, offset: u64) -> Pointer {
@@ -85,17 +80,29 @@ impl Pointer {
         Pointer {
             tag,
             index: base as u32 & 0xfff_ffff,
-            step: (base >> 32) as u32 & 0xfff_ffff,
-            layout: (base >> 60) as u8,
+            shape: (base >> 32) as u32,
             offset,
         }
     }
-    /// The same memory, further on.
+    /// The same memory, so many bytes further on.
     pub fn moved(self, by: u64) -> Pointer {
-        Pointer {
-            offset: self.offset.wrapping_add(by),
-            ..self
-        }
+        self.advanced(by, 0)
+    }
+    /// The same, and past so many resources without bytes.
+    pub fn advanced(self, bytes: u64, bound: u64) -> Pointer {
+        let offset = match self.tag {
+            Tag::Buffer | Tag::Param => {
+                // No buffer has its last byte there, so what does not fit stays outside instead of running into the other half.
+                let half = |n: u64| n.min(u32::MAX as u64);
+                half(self.at().wrapping_add(bytes)) | half((self.offset >> 32) + half(bound)) << 32
+            }
+            _ => self.offset.wrapping_add(bytes),
+        };
+        Pointer { offset, ..self }
+    }
+    /// The byte in a buffer or a parameter.
+    pub fn at(self) -> u64 {
+        self.offset & u32::MAX as u64
     }
 }
 
@@ -145,7 +152,7 @@ pub fn width(kind: Kind) -> usize {
     match kind {
         Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
         Kind::WideBool => 4,
-        Kind::PointerBase | Kind::Elements => 0,
+        Kind::PointerBase | Kind::Bound | Kind::ArrayBase | Kind::ArrayOffset => 0,
         Kind::Handle | Kind::PointerOffset | Kind::Query => 8,
     }
 }
@@ -154,8 +161,8 @@ pub fn width(kind: Kind) -> usize {
 pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
     match kind {
         Kind::PointerBase => return Some(Pointer::device(0).words()[0]),
-        // Only who knows the pointer can say where the elements are.
-        Kind::Elements => return None,
+        // These are not in the bytes.
+        Kind::Bound | Kind::ArrayBase | Kind::ArrayOffset => return None,
         _ => {}
     }
     let at = usize::try_from(at).ok()?;
@@ -172,7 +179,7 @@ pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
 
 /// Writes one component and says whether it was inside.
 pub fn write(bytes: &mut [u8], at: u64, kind: Kind, value: u64) -> bool {
-    if kind == Kind::Elements {
+    if matches!(kind, Kind::Bound | Kind::ArrayBase | Kind::ArrayOffset) {
         return false;
     }
     let width = width(kind);
@@ -195,40 +202,42 @@ pub fn slot_index(p: Pointer, i: usize, width: usize, t: usize) -> usize {
     usize::try_from(at.saturating_add(t as u64)).unwrap_or(usize::MAX)
 }
 
-/// Where component `i` of a value lies, counted from the pointer.
-pub fn leaf_offset(p: Pointer, leaf: Leaf, i: usize) -> u64 {
-    match p.step {
-        0 => leaf.offset,
-        step => step as u64 * i as u64,
-    }
-}
-
 impl Host {
     /// The memory that a pointer into bytes points into, and the offset there.
     pub(crate) fn bytes_at(&self, p: Pointer) -> Option<(&[u8], u64)> {
         let buffer = |index: u64| self.buffer(Handle(index)).map(|b| &b.bytes[..]);
         match p.tag {
-            Tag::Buffer => Some((buffer(p.index as u64)?, p.offset)),
-            Tag::Param => Some((self.param(GlobalId(p.index))?, p.offset)),
+            Tag::Buffer => Some((buffer(p.index as u64)?, p.at())),
+            Tag::Param => Some((self.param(GlobalId(p.index))?, p.at())),
             Tag::Device => match param_of(p) {
-                Some(g) => Some((self.param(g)?, p.offset & u32::MAX as u64)),
-                None => Some((buffer(p.offset >> 32)?, p.offset & u32::MAX as u64)),
+                Some(g) => Some((self.param(g)?, p.at())),
+                None => Some((buffer(p.offset >> 32)?, p.at())),
             },
             _ => None,
         }
+    }
+    /// The resource without bytes with a number from here on. Nothing that is only an address leads to one.
+    pub(crate) fn bound_at(&self, p: Pointer, number: u32) -> Option<Handle> {
+        let bound = match p.tag {
+            Tag::Buffer => &self.buffer(Handle(p.index as u64))?.bound,
+            Tag::Param => self.bound(GlobalId(p.index))?,
+            _ => return None,
+        };
+        let number = u32::try_from((p.offset >> 32) + number as u64).ok()?;
+        Some(bound.get(&number).copied().unwrap_or_default())
     }
     pub(crate) fn bytes_at_mut(&mut self, p: Pointer) -> Option<(&mut [u8], u64)> {
         match p.tag {
             Tag::Buffer => {
                 let b = self.buffer_mut(Handle(p.index as u64))?;
-                Some((&mut b.bytes, p.offset))
+                Some((&mut b.bytes, p.at()))
             }
-            Tag::Param => Some((self.param_mut(GlobalId(p.index))?, p.offset)),
+            Tag::Param => Some((self.param_mut(GlobalId(p.index))?, p.at())),
             Tag::Device => match param_of(p) {
-                Some(g) => Some((self.param_mut(g)?, p.offset & u32::MAX as u64)),
+                Some(g) => Some((self.param_mut(g)?, p.at())),
                 None => {
                     let b = self.buffer_mut(Handle(p.offset >> 32))?;
-                    Some((&mut b.bytes, p.offset & u32::MAX as u64))
+                    Some((&mut b.bytes, p.at()))
                 }
             },
             _ => None,

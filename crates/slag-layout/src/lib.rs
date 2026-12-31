@@ -9,18 +9,22 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod bind;
+mod bound;
 mod entry;
 mod held;
 pub mod json;
 pub mod reflect;
 pub mod rules;
 mod size;
+mod starts;
 mod types;
 
-use rules::{Family, RuleSet};
+pub use bound::Bound;
+use rules::{Family, RuleSet, Style};
 pub use size::Size;
 use slag_base::{Diags, List, Map, Name, Names, Set, Span, Table, id};
 use slag_ir::*;
+pub use starts::Starts;
 use types::{Builder, Key, Made};
 
 id!(LayoutId);
@@ -173,6 +177,11 @@ impl TypeLayout {
     }
     pub fn size(&self) -> Size {
         self.count(Class::Bytes)
+    }
+    /// The bytes from one value of the type to the next in a buffer. The size may end before that.
+    pub fn step(&self) -> Size {
+        let align = self.align.max(Style::of(self.rules).array_align as u32);
+        self.size().round_up(align as u64)
     }
     /// Whether the sets that it takes up hold nothing else.
     fn takes_whole_sets(&self) -> bool {
@@ -356,7 +365,8 @@ pub fn assign_with<P: Expanded>(
 }
 
 impl Layouts {
-    fn new(options: Options) -> Layouts {
+    /// No layouts yet. [`Layouts::of`] adds those of single types.
+    pub fn new(options: Options) -> Layouts {
         let mut types = Table::new();
         let nothing = types.push(TypeLayout {
             ty: None,
@@ -457,6 +467,32 @@ impl Layouts {
     pub fn pointee(&self, to: TypeId, space: Space, origin: Origin) -> Option<LayoutId> {
         let set = Family::of(self.options.platform.lang).pointee(space, &self.options);
         self.cache.get(&(to, origin.in_memory(), set)).map(|m| m.id)
+    }
+    /// The rules for what is loaded from a raw buffer or stored there.
+    pub fn raw_rules(&self) -> Rules {
+        let platform = &self.options.platform;
+        // The other rules are only for Khronos, but the one option for raw buffers holds everywhere.
+        match platform.storage_rules {
+            Some(r) if platform.lang.is_khronos() || r == Rules::Std430 => r,
+            _ => Rules::Scalar,
+        }
+    }
+    /// The layout of a type by [`Layouts::raw_rules`].
+    pub fn raw<P: Expanded>(
+        &mut self,
+        module: &Module<P>,
+        ty: TypeId,
+        diags: &mut Diags,
+    ) -> LayoutId {
+        self.of(module, ty, self.raw_rules(), diags)
+    }
+    /// The layout that counts bytes. In a Metal argument buffer, that of the parameter itself counts members.
+    pub fn in_bytes(&self, id: LayoutId) -> LayoutId {
+        let t = &self.types[id];
+        let members = t.ty.filter(|_| !t.count(Class::Slot).is_zero());
+        members
+            .and_then(|ty| self.argument_bytes(ty, t.origin))
+            .unwrap_or(id)
     }
     /// The bytes of something inside a Metal argument buffer, for hosts that write such buffers without an encoder.
     pub fn argument_bytes(&self, ty: TypeId, origin: Origin) -> Option<LayoutId> {

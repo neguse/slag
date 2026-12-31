@@ -10,7 +10,7 @@ use crate::compute::{each, unsupported};
 use crate::layout::{Kind, Leaf};
 use crate::machine::{Code, Strand, World};
 use crate::memory::{Pointer, Tag};
-use crate::{Event, Fault, limit, scalar};
+use crate::{Event, Fault, limit, scalar, shapes};
 use slag_base::{List, Loc, Span, text};
 use slag_ir::*;
 
@@ -77,10 +77,7 @@ impl Lines {
 }
 
 pub fn number(s: Scalar) -> [Leaf; 1] {
-    [Leaf {
-        kind: Kind::Scalar(s),
-        offset: 0,
-    }]
+    [Leaf::new(Kind::Scalar(s), 0)]
 }
 
 impl<P: Expanded> World<'_, P> {
@@ -352,27 +349,34 @@ impl Strand {
     ) -> Result<Elements, Fault> {
         let slot = self.slot(c, place);
         let of = c.program.type_of(c.body, place);
-        let inside = c.program.inside(of);
+        let memory = &*c.program.memory;
+        let types = &c.program.module.types;
         // Without the padding that a layout puts behind an element.
-        let own = |t: TypeId| c.program.own.types[t].step;
-        let buffer = |at| Pointer::new(Tag::Buffer, self.get(slot, t) as u32, at).laid_out(inside);
+        let packed = |t: TypeId| match types.get(t) {
+            Type::Scalar(s) | Type::Vector(s, 1) => Ok(s.bits().div_ceil(8) as u64),
+            Type::Vector(s, n) => Ok(s.bits().div_ceil(8) as u64 * n as u64),
+            _ => Err(unsupported(
+                i,
+                "a cooperative matrix in elements of this type",
+            )),
+        };
+        let buffer = |at| Pointer::new(Tag::Buffer, self.get(slot, t) as u32, 0).advanced(at, 0);
         let (start, step, size) = match of {
             Type::StructuredBuffer { elem, .. } => {
-                let (start, step) = c.program.elements_of(of);
-                (buffer(start), step, own(elem))
+                let inside = shapes::inside(self.get(slot, t), memory.of_buffer(types, of));
+                let (start, step) = c.program.elements_of(inside, c.program.open_member(of));
+                (buffer(start), step, packed(elem)?)
             }
             Type::ByteBuffer { .. } => (buffer(0), size, size),
             Type::Ptr { to, .. } => {
                 let p = self.pointer(slot, t);
-                let types = &c
-                    .program
-                    .numbered(c.program.layout_at(p, c.program.behind(of)))
-                    .types;
-                let (step, size) = match c.program.module.types.get(to) {
-                    Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                        (types[elem].distance(stride), own(elem))
+                let shape = memory.at(p, memory.behind(of));
+                let (step, size) = match types.get(to) {
+                    Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
+                        let step = memory.elements(shape).map_or(0, |e| e.bytes);
+                        (step, packed(elem)?)
                     }
-                    _ => (types[to].step, own(to)),
+                    _ => (memory.step(shape), packed(to)?),
                 };
                 // A variable whose address goes to such an instruction lies in bytes.
                 if matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table) {

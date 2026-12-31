@@ -80,9 +80,17 @@ buffer Block { int count; int rest[]; } block;
     if (id.x < block.count) block.rest[id.x] += block.rest.length();
 }
 "#;
-    let job = "buffer block 0 5 - - out 3 a b c d\n";
-    let out = output("job-tail", source, job, &["-allow-glsl"]);
-    assert_eq!(out, "output block - 3 e f 10 d\n");
+    let whole = "buffer block 0 5 - - out 3 a b c d\n";
+    // The host names the elements, and they have to be where the program reads them.
+    let named = "buffer block 0 5 - - out 0 0 0 0 0\ndata block[0].count 1\n\
+        data block[0].rest[0] 20\ndata block[0].rest[3] 7\n";
+    for target in [&[][..], &["-target", "spirv"], &["-target", "glsl"]] {
+        let options = [&["-allow-glsl"], target].concat();
+        let out = output("job-tail", source, whole, &options);
+        assert_eq!(out, "output block - 3 e f 10 d\n", "{target:?}");
+        let out = output("job-tail-named", source, named, &options);
+        assert_eq!(out, "output block - 1 24 0 0 7\n", "{target:?}");
+    }
 }
 
 #[test]
