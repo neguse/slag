@@ -143,6 +143,23 @@ fn bits_of(bits: u32, x: f64) -> u64 {
     }
 }
 
+/// The smaller number, or the other one if one is no number.
+///
+/// Minus zero is the smaller one of the two zeros, as slag's interpreter has it.
+/// `f64::min` gives either of them, and which one depends on the processor that runs the test.
+fn smaller(x: f64, y: f64) -> f64 {
+    match x == y {
+        true if x.is_sign_negative() => x,
+        true => y,
+        false => x.min(y),
+    }
+}
+
+/// The larger number, with the same rules.
+fn larger(x: f64, y: f64) -> f64 {
+    -smaller(-x, -y)
+}
+
 /// What a caller hands to a function of a library.
 pub enum Passed {
     /// A number, or the numbers of a vector or a matrix.
@@ -1052,8 +1069,8 @@ impl<'a> Machine<'a> {
                 from_top(wrap(of, if v < 0 { !v } else { v } as u64))
             }
             // If one is no number, these give the other.
-            35 => real(x(0).max(x(1))),
-            36 => real(x(0).min(x(1))),
+            35 => real(larger(x(0), x(1))),
+            36 => real(smaller(x(0), x(1))),
             37 => wrap(of, signed(of, n[0]).max(signed(of, n[1])) as u64),
             38 => wrap(of, signed(of, n[0]).min(signed(of, n[1])) as u64),
             39 => n[0].max(n[1]),
@@ -1111,8 +1128,8 @@ impl<'a> Machine<'a> {
                 Ok(match (kind, is_float) {
                     (0, true) => bits_of(bits, x + y),
                     (1, true) => bits_of(bits, x * y),
-                    (2, true) => bits_of(bits, x.min(y)),
-                    (3, true) => bits_of(bits, x.max(y)),
+                    (2, true) => bits_of(bits, smaller(x, y)),
+                    (3, true) => bits_of(bits, larger(x, y)),
                     (0, _) => wrap(bits, a.wrapping_add(b)),
                     (1, _) => wrap(bits, a.wrapping_mul(b)),
                     (2, _) => change(if sign == 0 { Rmw::Min } else { Rmw::UMin }, bits, a, b),
