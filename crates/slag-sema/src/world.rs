@@ -586,6 +586,8 @@ pub struct World {
     pub diags: Diags,
     /// What finished calculations have reported.
     pub(crate) settled: Diags,
+    /// Whether an error came with an answer that is stored. Nobody will say it again.
+    pub(crate) has_told: bool,
     /// The first place in a body that the checker has given up. When nothing says why, the output would silently lack it.
     pub given_up: Option<Span>,
     /// The shifts and divisions without a value that have been reported.
@@ -945,6 +947,7 @@ impl World {
             terms: Terms::new(),
             diags: Diags::new(),
             settled: Diags::new(),
+            has_told: false,
             given_up: None,
             disputed: Set::new(),
             meter: Meter::unlimited(),

@@ -1,0 +1,17 @@
+error[E41001]: a value of 'Wrap' would contain another one of the same type, and so on without an end
+ --> types_without_an_end_in_use.slang:4:8
+  |
+4 | struct Wrap<T : IStep> { T.Next next; int y; }
+  |        ^^^^
+  |                                 ---- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E55207]: this leads to larger and larger types, and so on without an end
+  --> types_without_an_end_in_use.slang:15:26
+   |
+15 |     return grown<Pair<T>>(n - 1);
+   |                          ^
+   |
+help: types may lie in each other 128 levels deep
+

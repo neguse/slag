@@ -62,7 +62,7 @@ impl World {
     fn store_need(&mut self, s: Sym) -> Res<()> {
         self.meter.work(4);
         self.check(|| 0)?;
-        let need = self.settle(|w| w.find_need(s))?;
+        let need = self.remember(|w| w.find_need(s))?;
         let id = self.add_need(need);
         self.needs.insert(s, Some(id));
         Ok(())
@@ -167,7 +167,7 @@ impl World {
             }
         }
         for &s in group {
-            self.settle(|w| w.find_need(s))?;
+            self.remember(|w| w.find_need(s))?;
         }
         Ok(())
     }

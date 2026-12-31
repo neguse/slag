@@ -74,6 +74,7 @@ impl World {
             return Ok(None);
         }
         if let Ok(claim) = r {
+            self.has_told |= found.has_errors();
             self.settled.append(&mut found);
             // Nothing follows from a constraint with a mistake.
             if !self.terms.has_error(claim.subject) && !self.terms.has_error(claim.bound) {

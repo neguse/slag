@@ -72,6 +72,9 @@ impl Front {
             messages,
             bases,
             trusts: _,
+            is_checked: _,
+            was_spent: _,
+            unspent,
             found,
             has_rivals: _,
             around: _,
@@ -85,6 +88,7 @@ impl Front {
             messages.bytes(),
             bases.bytes(),
             checked::bytes_of(found),
+            unspent.as_ref().map_or(0, |(w, b)| w.bytes() + b.bytes()),
         ];
         [
             sources,
@@ -125,6 +129,7 @@ impl Job {
             conformances,
             exports,
             outputs,
+            begun: _,
             judged,
             open,
             found,

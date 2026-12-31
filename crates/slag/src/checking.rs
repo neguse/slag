@@ -164,8 +164,8 @@ impl Front {
     }
 }
 
-/// Says that the checker gave up without a message, because the output would lack what the program says there.
-fn unexplained(at: Span) -> Diag {
+/// Says that something was given up without a message, because the output would lack what the program says there.
+pub(crate) fn unexplained(at: Span) -> Diag {
     let what = "slag does not understand this, although nothing seems to be wrong with it";
     let d = Diag::new(Severity::Error, Code::INTERNAL, at, what);
     d.help("this is a mistake of slag, so write it in another way")

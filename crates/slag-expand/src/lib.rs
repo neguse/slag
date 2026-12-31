@@ -143,6 +143,12 @@ pub struct Expansion {
     has_unknown_function: bool,
     /// A type with dimensions that cannot be calculated has been reported.
     has_bad_shape: bool,
+    /// A type that lies in itself too often has been reported.
+    is_too_high: bool,
+    /// A pack with too many elements has been reported.
+    is_too_long: bool,
+    /// The first place where something without a meaning was left out.
+    left_out: Option<Span>,
     /// Whether some vector with one element has something else than a number in it.
     has_singles: bool,
     /// Whether a text is the address of its bytes, which is only so on a CPU.
@@ -227,6 +233,9 @@ impl Expansion {
             owner: None,
             has_unknown_function: false,
             has_bad_shape: false,
+            is_too_high: false,
+            is_too_long: false,
+            left_out: None,
             has_singles: false,
             has_text_addresses: false,
             has_no_vectors: false,
@@ -308,6 +317,8 @@ impl Expansion {
         self.check_defaults(w);
         self.check_demands(w);
         self.report_disputed(w);
+        // Whatever has not found a better place for this must not leave it to the next program.
+        self.check_height(w);
         if self.module.roots().is_empty() {
             // Nothing runs. The functions that are left have only computed the default values of constants.
             self.module.funcs = Table::new();
@@ -348,6 +359,7 @@ impl Expansion {
             || w.settle(|w| self.next_start(w))?
             || w.settle(|w| self.finish_dynamic(w))?
         {
+            self.check_height(w);
             self.cut(w)?;
         }
         Ok(())
@@ -355,6 +367,15 @@ impl Expansion {
     /// Whether another target gives another program.
     pub fn uses_target(&self) -> bool {
         self.uses_target || self.diff.uses_target
+    }
+    /// Leaves something out that has no meaning, because whoever found that out has reported it.
+    pub(crate) fn leave_out(&mut self) {
+        let at = self.at;
+        self.left_out.get_or_insert(at);
+    }
+    /// The first place where the program lacks something. Without an error message it would be wrong silently.
+    pub fn left_out(&self) -> Option<Span> {
+        self.left_out
     }
     /// The calculations of the program that have no value on some targets.
     pub fn disputed(&self) -> List<Disputed> {

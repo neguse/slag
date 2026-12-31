@@ -260,7 +260,7 @@ impl World {
                 self.name(self.syms[owner].name)
             );
             let d = Diag::error(39997, self.syms[field].span, what);
-            self.settled.push(d.help(text!(
+            self.report_once(d.help(text!(
                 "types may lie in each other {MAX_NESTED} levels deep"
             )));
             return Ok(());
@@ -295,7 +295,7 @@ impl World {
             ),
         };
         // A calculation that starts again forgets its messages, but this one is never made a second time.
-        self.settled.push(d);
+        self.report_once(d);
         Ok(())
     }
 }

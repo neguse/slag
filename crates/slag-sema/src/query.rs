@@ -5,7 +5,7 @@ use crate::defaults::Says;
 use crate::shared::{is_shared, shared_pass};
 use crate::tree::Cand;
 use crate::world::*;
-use slag_base::{Diag, List, Map, Name, Span, Stop, text};
+use slag_base::{Diag, List, Map, Name, Severity, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId, Terms};
 use slag_syntax::{
     Ast, BinaryOp, Decl, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, WhereKind, Word,
@@ -128,7 +128,21 @@ impl World {
     }
     /// Runs a calculation whose answer the caller stores for a declaration. It has to hold for every program, so nothing in it looks at a single one.
     pub fn fact<T>(&mut self, make: impl FnOnce(&mut World) -> Res<T>) -> Res<T> {
-        self.seen_as(false, |w| w.settle(make))
+        self.seen_as(false, |w| w.remember(make))
+    }
+    /// Runs a calculation whose answer the world stores itself.
+    pub(crate) fn remember<T>(&mut self, make: impl FnOnce(&mut World) -> Res<T>) -> Res<T> {
+        let errors = self.settled.errors();
+        let r = self.settle(make);
+        self.has_told |= self.settled.errors() > errors;
+        r
+    }
+    /// Whether an error has been reported since the last call that nobody will report again, because an answer that lacks something is stored.
+    pub fn take_told(&mut self) -> bool {
+        core::mem::take(&mut self.has_told)
+    }
+    pub fn has_told(&self) -> bool {
+        self.has_told
     }
     /// Runs a calculation whose answer the caller stores, and stores what it reports in the same way.
     ///
@@ -145,6 +159,7 @@ impl World {
     }
     /// Reports something that the caller remembers as reported, and would not report when a calculation starts again.
     pub fn report_once(&mut self, d: Diag) {
+        self.has_told |= d.severity == Severity::Error;
         self.settled.push(d);
     }
     /// Reports that a type or value at this place has become too large. An error has taken its place.

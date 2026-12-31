@@ -60,10 +60,12 @@ impl Expansion {
         Ok(())
     }
     /// Reports that generic code has made too large a type here, as a function does that calls itself for a larger type.
+    ///
+    /// Everything that is made from it has the same mistake, and the world may have stored some of that.
     pub(crate) fn check_height(&mut self, w: &mut World) {
-        if w.terms.take_too_high() {
+        if w.terms.take_too_high() && !core::mem::replace(&mut self.is_too_high, true) {
             let most = Terms::MAX_HEIGHT;
-            w.diags.push(
+            w.report_once(
                 Diag::error(
                     55207,
                     self.at,
@@ -72,8 +74,8 @@ impl Expansion {
                 .help(text!("types may lie in each other {most} levels deep")),
             );
         }
-        if w.terms.take_too_long() {
-            w.diags.push(slag_sema::too_long(self.at));
+        if w.terms.take_too_long() && !core::mem::replace(&mut self.is_too_long, true) {
+            w.report_once(slag_sema::too_long(self.at));
         }
     }
     pub(crate) fn void(&mut self) -> TypeId {
@@ -101,7 +103,7 @@ impl Expansion {
                 match calc {
                     // Everything in it is known, and still there is no value that all targets agree on.
                     Some(t) => self.report_number(w, t),
-                    None if t.is_some_and(|t| t.is_error()) => {}
+                    None if t.is_some_and(|t| t.is_error()) => self.leave_out(),
                     None => self.unsupported(
                         w,
                         "a type that depends on a value which is not known here",
@@ -168,7 +170,10 @@ impl Expansion {
                 let id = self.ty(w, t)?;
                 self.module.types.get(id)
             }
-            Term::Error => Type::Void,
+            Term::Error => {
+                self.leave_out();
+                Type::Void
+            }
             _ => {
                 let name = w.show(n);
                 self.unsupported(
@@ -882,6 +887,7 @@ impl Expansion {
                 self.module.consts.add(Const::Global(g))
             }
             Term::Error => {
+                self.leave_out();
                 let v = self.void();
                 self.module.consts.add(Const::Undef(v))
             }

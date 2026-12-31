@@ -224,6 +224,7 @@ impl Replace<'_> {
                     "call the function itself, and not a value that stands for it",
                 );
             }
+            self.x.leave_out();
             self.give_nothing(c, id);
             return;
         };
@@ -559,13 +560,23 @@ impl Edit<Generic, Mono> for Replace<'_> {
         unreachable!("calls are handled as a whole")
     }
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
-        let i = c.src.insts[id];
         if self.is_over(c) {
             // Nobody sees what is here, but it has to be a function until its end.
             c.out.emit(Op::Unreachable, 0, &[], &[]);
             return true;
         }
-        self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
+        self.x.at = self.outside.unwrap_or(Span::at(c.src.insts[id].loc, 1));
+        let is_done = self.replace(c, id);
+        // What had no room for its types has become nothing, and a call of it would be left out silently.
+        self.x.check_height(self.w);
+        is_done
+    }
+}
+
+impl Replace<'_> {
+    /// Copies an instruction for the arguments of this function. `false` when it gets nothing but other types.
+    fn replace(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
         self.check_choice(c, id);
         self.chosen.clear();
         if self.w.terms.has_reads() {
@@ -602,9 +613,6 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.opened = before;
         true
     }
-}
-
-impl Replace<'_> {
     /// Leaves out an instruction whose result is a vector without components. `false` when it is something else.
     fn computes_nothing(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let i = c.src.insts[id];

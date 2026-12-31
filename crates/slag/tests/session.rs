@@ -308,6 +308,104 @@ fn a_mistake_in_a_request_does_not_stay() {
     assert_eq!(codes(&s.compile(&wrong)), ["E38000"]);
 }
 
+/// `main` is wrong only for the types that it asks for, so the check of the module says nothing about it.
+const LATE: &str = "interface IStep { associatedtype Next; }
+struct Wrap<T : IStep> { T.Next next; int y; }
+struct Loop : IStep { typedef Wrap<Loop> Next; int x; }
+int value<T : IStep>() { Wrap<T> w; w.y = 1; return w.y; }
+int size<T : IStep>() { return sizeof(Wrap<T>); }
+
+interface IMake { static int make(int n); }
+struct End : IMake { static int make(int n) { return n; } }
+struct Pair<T : IMake> : IMake { static int make(int n) { return T.make(n) + 1; } }
+int grown<T : IMake>(int n) { if (n == 0) return T.make(0); return grown<Pair<T>>(n - 1); }
+
+interface INumber { static const int N; }
+struct Zero : INumber { static const int N = 0; }
+struct Of<T : INumber> { static const int M = 100 / T.N; }
+int part<T : INumber>() { return Of<T>.M; }
+
+RWStructuredBuffer<int> o;
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main()
+{
+    __target_switch
+    {
+    case metal: o[0] = WRONG; break;
+    case wgsl: o[0] = WRONG + 1; break;
+    default: o[0] = 7; break;
+    }
+}
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void other() { o[0] = End.make(3); }";
+
+/// The session remembers what it has found out about types, and says what is wrong with them only once.
+#[test]
+fn a_program_that_has_failed_changes_no_other_answer() {
+    let ask = |entry: &str, langs: &[Lang]| {
+        let mut r = request_to_run("late.slang");
+        r.entries[0].name = text(entry);
+        let code = |&l| Target::Code(CodeTarget::new(Platform::new(l)));
+        r.targets = langs.iter().map(code).collect();
+        r
+    };
+    let langs = [Lang::Metal, Lang::Wgsl, Lang::Hlsl];
+    let requests = [
+        ask("main", &langs[..1]),
+        ask("main", &langs[1..2]),
+        ask("main", &langs[2..]),
+        ask("main", &langs),
+        ask("other", &langs),
+    ];
+    for (wrong, code) in [
+        ("value<Loop>()", "E41001"),
+        ("size<Loop>()", "E41001"),
+        ("grown<End>(3)", "E55207"),
+        ("part<Zero>()", "E30002"),
+    ] {
+        let files = [("late.slang", LATE.replace("WRONG", wrong))];
+        let alone = requests.each_ref().map(|r| session(&files).compile(r));
+        let found = alone.each_ref().map(|a| (a.status, codes(a)));
+        let failed = (Status::Failed, vec![code]);
+        assert_eq!(found[..2], [failed.clone(), failed], "{wrong}");
+        assert_eq!(found[2..3], [(Status::Ok, vec![])], "{wrong}");
+        assert_eq!(found[4], (Status::Ok, vec![]), "{wrong}");
+
+        // Together, each target gets what it gets alone.
+        let bytes = |o: &slag::Output| o.code.iter().map(|c| c.bytes()).collect::<Vec<_>>();
+        for (one, o) in alone.iter().zip(&alone[3].outputs) {
+            let one = &one.outputs[0];
+            assert_eq!((o.status, bytes(o)), (one.status, bytes(one)), "{wrong}");
+        }
+        assert!(codes(&alone[3]).iter().all(|c| *c == code), "{wrong}");
+
+        let mut s = session(&files);
+        for (i, before) in requests.iter().enumerate() {
+            for (j, then) in requests.iter().enumerate() {
+                s.compile(before);
+                let what = format!("{wrong}, {j} after {i}");
+                assert_same(&s.compile(then), &alone[j], &what);
+            }
+        }
+        // It begins anew when a target has failed, and still comes to its end.
+        for work in [100, 1000, 10_000] {
+            let (answer, _) = in_pieces(&mut session(&files), &requests[3], work);
+            assert_same(&answer, &alone[3], &format!("{wrong}, in pieces of {work}"));
+        }
+        // The host has given up the first request somewhere in the middle of it.
+        let mut given_up = requests[3].clone();
+        for work in (0..40).map(|i| 50 << (i / 4) | i << 3) {
+            given_up.limits.work_per_call = Some(work);
+            let mut s = session(&files);
+            s.compile(&given_up);
+            let what = format!("{wrong}, after {work} units of work");
+            assert_same(&s.compile(&requests[1]), &alone[1], &what);
+        }
+    }
+}
+
 /// Otherwise a host would blame the other targets too, which have their code, and could run a program with holes.
 #[test]
 fn what_only_the_interpreter_lacks_is_said_about_it_alone() {

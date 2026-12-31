@@ -783,7 +783,7 @@ impl World {
             return Ok(());
         };
         let at = self.mark_span(m);
-        self.settle(|w| Fx::for_decl(w, f)?.check_place(e, at, around, wanted))
+        self.remember(|w| Fx::for_decl(w, f)?.check_place(e, at, around, wanted))
     }
 }
 

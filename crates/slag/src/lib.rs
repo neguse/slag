@@ -427,8 +427,14 @@ struct Front {
     messages: Diags,
     /// What decides about the check of each of them.
     bases: Map<ModuleId, Digest>,
-    /// Whether known results of checks are used.
+    /// Whether known results of checks are used, and a target may come after another one that has spent the world.
     trusts: bool,
+    /// The modules are checked as far as possible. What comes up now belongs to a request, and not to them.
+    is_checked: bool,
+    /// A target got its answers although another one had spent the world.
+    was_spent: bool,
+    /// The world and the functions from before the first target, for a request with several of them.
+    unspent: Option<(World, Bodies)>,
     /// What was found in its modules.
     found: checked::Found,
     /// Whether one of its modules can decide what another one means that does not import it. Known when all of them are checked.
@@ -474,6 +480,8 @@ struct Job {
     exports: List<Export>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
+    /// How many targets have been begun. A call that goes on with one of them must not lose what is done for it.
+    begun: usize,
     /// The next output is a run in the place of a target, and this target has taken the program. Its code divides the groups like this.
     judged: Option<Table<EntryId, Option<Fours>>>,
     /// The program, as long as it is not complete.
@@ -498,6 +506,7 @@ impl Job {
             conformances: List::new(),
             exports: List::new(),
             outputs: List::new(),
+            begun: 0,
             judged: None,
             open: None,
             found: Diags::new(),
@@ -629,7 +638,7 @@ impl Session {
         let left = per_call.map(|n| n.saturating_sub(used));
         self.attempt_with(request, left, false).0
     }
-    /// `trusts` lets a new beginning use what is known about modules. Tells also whether the answer could be another one without that.
+    /// `trusts` lets a new beginning use what is known about modules, and what a failed target has left. Tells also whether the answer could be another one without that.
     fn attempt_with(
         &mut self,
         request: &Request,
@@ -659,7 +668,7 @@ impl Session {
         let goes_on = self.job.as_ref().is_some_and(|j| j.request == *request);
         let usable = self.front.as_ref().is_some_and(|f| {
             // A request that goes on has judged with its own rules, and another one can have other rules.
-            (goes_on || f.judges_like(&request.warnings))
+            (goes_on || f.judges_like(&request.warnings) && !f.is_spent())
                 && f.reading == reading
                 && f.modules == request.modules
                 && !f.loaded.is_outdated(&self.store)
@@ -692,6 +701,9 @@ impl Session {
                 messages: Diags::new(),
                 bases: Map::new(),
                 trusts,
+                is_checked: false,
+                was_spent: false,
+                unspent: None,
                 found: List::new(),
                 has_rivals: None,
                 around: 0,
@@ -707,6 +719,10 @@ impl Session {
             old => {
                 if let Some(x) = old.and_then(|j| j.open) {
                     front.bodies = x.finish().1;
+                }
+                if front.is_checked {
+                    // This was about a request that has been given up.
+                    front.new_messages();
                 }
                 let meter = &mut front.world.meter;
                 meter.begin_request(request.limits.work_per_request);
@@ -733,9 +749,11 @@ impl Session {
         };
         // What a target refuses is said about the program that comes out in the end, and that is always the same.
         let is_wrong = status == Status::Failed && job.goal != Some(Goal::Outputs);
-        let is_doubtful =
-            !front.world.left_out.is_empty() && (is_wrong || front.has_rivals == Some(true));
         let is_unfinished = matches!(status, Status::NeedSource | Status::Paused);
+        let is_doubtful = front.trusts
+            && (front.was_spent && !is_unfinished
+                || !front.world.left_out.is_empty()
+                    && (is_wrong || front.has_rivals == Some(true)));
         let mut outputs = List::new();
         if is_unfinished {
             self.job = Some(job);
@@ -743,6 +761,7 @@ impl Session {
             if let Some(x) = job.open {
                 front.bodies = x.finish().1;
             }
+            front.unspent = None;
             outputs = job.outputs;
             outputs.resize(request.targets.len(), Output::empty(status));
         }
@@ -787,6 +806,31 @@ impl Front {
         found.append(&mut core::mem::take(&mut self.world.diags));
         self.without_known(found)
     }
+    /// Whether the world has reported a mistake that it would not report again.
+    ///
+    /// It keeps the answer that lacks something, so whoever asks next would get a wrong program without a message.
+    fn is_spent(&self) -> bool {
+        self.is_checked && self.world.has_told()
+    }
+    /// Sees to it that the next target gets its answers from a world that is not spent.
+    ///
+    /// To keep a copy of the world would cost every request time, so only the attempt that follows a doubtful one does.
+    fn start_target(&mut self, job: &Job) {
+        if self.is_spent() {
+            let Some((world, bodies)) = self.unspent.clone() else {
+                self.was_spent = true;
+                return;
+            };
+            let old = core::mem::replace(&mut self.world, world);
+            // The finished programs and the messages refer to these.
+            self.world.names = old.names;
+            self.world.sources = old.sources;
+            self.world.meter = old.meter;
+            self.bodies = bodies;
+        } else if !self.trusts && self.unspent.is_none() && job.request.targets.len() > 1 {
+            self.unspent = Some((self.world.clone(), self.bodies.clone()));
+        }
+    }
     fn answer(&mut self, store: &Store, checks: &mut Checks, job: &mut Job) -> Result<(), Stop> {
         if job.goal.is_none() {
             job.goal = Some(self.prepare(store, checks, job)?);
@@ -794,6 +838,10 @@ impl Front {
         while job.goal != Some(Goal::Messages)
             && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
         {
+            if job.begun == job.outputs.len() {
+                self.start_target(job);
+                job.begun += 1;
+            }
             let judge = t.judge().filter(|_| job.judged.is_none());
             let output = self.make(store, checks, job, judge.as_ref().unwrap_or(&t))?;
             // A target that takes the program has answered only the first half of the question.
@@ -846,6 +894,11 @@ impl Front {
         let mut found = self.new_messages();
         self.messages.append(&mut found);
         r?;
+        if !self.is_checked {
+            // These mistakes stay with the modules, for every request.
+            self.world.take_told();
+            self.is_checked = true;
+        }
         if self.reading.only_tokens {
             let ok = !self.has_errors(job);
             job.outputs = self.tokens(job, if ok { Status::Ok } else { Status::Failed });
@@ -1156,10 +1209,13 @@ impl Front {
             unreachable!("it has just been finished");
         };
         let target = x.uses_target().then_some(target);
-        let (disputed, assertions) = (x.disputed(), x.assertions());
+        let (disputed, assertions, left_out) = (x.disputed(), x.assertions(), x.left_out());
         let (mut module, bodies, refused) = x.finish();
         self.bodies = bodies;
         let mut messages = core::mem::take(&mut job.found);
+        if let (Some(at), false) = (left_out, messages.has_errors()) {
+            messages.push(checking::unexplained(at));
+        }
         if !messages.has_errors() {
             slag_ir::check_operands(&module, &self.world.names, &mut messages);
         }

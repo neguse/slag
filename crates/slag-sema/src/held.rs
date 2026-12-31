@@ -40,6 +40,7 @@ impl World {
             terms,
             diags,
             settled,
+            has_told: _,
             units,
             modules,
             children,

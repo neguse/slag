@@ -216,7 +216,10 @@ impl Replace<'_> {
                     true => 0,
                 };
                 match self.elements_of(pack) {
-                    None if pack.is_error() => self.give_nothing(c, id),
+                    None if pack.is_error() => {
+                        self.x.leave_out();
+                        self.give_nothing(c, id);
+                    }
                     Some(types) if is_only && types.len() != 1 => {
                         self.w.diags.push(not_one(self.x.at, types.len()));
                         self.give_nothing(c, id);

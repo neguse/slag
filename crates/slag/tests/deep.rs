@@ -981,6 +981,14 @@ fn generic_code_that_always_needs_more_of_itself_is_an_error() {
                 "int f<each T>(int n, expand each T v) { return n == 0 ? 0 : f(n - 1, 1, expand each v); }",
                 "x = f(x);",
             ),
+            // No value has any of these types. Only the calls grow.
+            (
+                "interface IMake { static int make(); }
+                struct End : IMake { static int make() { return 1; } }
+                struct Pair<T : IMake> : IMake { static int make() { return T.make() + 1; } }
+                int f<T : IMake>(int n) { return n == 0 ? T.make() : f<Pair<T>>(n - 1); }",
+                "x = f<End>(x);",
+            ),
         ] {
             let answer = compile(&program(function, call));
             let codes = codes(&answer);
