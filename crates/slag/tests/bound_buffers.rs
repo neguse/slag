@@ -40,6 +40,42 @@ fn floats(all: &[f32]) -> Vec<u8> {
     all.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
+/// Code outside of a buffer can call its functions, but one beside the buffer with the same parameters comes first.
+#[test]
+fn functions_of_a_buffer_are_no_others_of_those_beside_it() {
+    let source = "cbuffer Before
+{
+    int a;
+    int first() { return a; }
+    int only(int x) { return a + x; }
+    int own() { return first(); }
+}
+int first() { return 1; }
+int second() { return 2; }
+cbuffer Behind
+{
+    int b;
+    int second() { return b; }
+    int other() { return first(); }
+}
+RWStructuredBuffer<int> result;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    result[0] = first();
+    result[1] = second();
+    result[2] = only(3);
+    result[3] = own();
+    result[4] = other();
+}";
+    let number = |n: u32| n.to_le_bytes().to_vec();
+    let buffers = [
+        ("Before", number(10)),
+        ("Behind", number(20)),
+        ("result", vec![0; 20]),
+    ];
+    assert_eq!(result_of(source, None, &buffers), [1, 2, 13, 10, 1]);
+}
+
 /// The request names the type with the number 0. Those that the program asks for follow, in the order of their names.
 #[test]
 fn values_from_the_host_can_have_the_types_that_the_program_asks_for() {

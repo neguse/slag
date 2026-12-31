@@ -94,6 +94,10 @@ impl World {
     }
     /// Whether two functions with one name in one scope cannot be told apart by a call.
     fn is_same_function(&mut self, old: Sym, new: Sym) -> Res<bool> {
+        // Code outside of a buffer can call its functions, but they are no other declarations of those beside it.
+        if self.syms[old].parent != self.syms[new].parent {
+            return Ok(false);
+        }
         if self.has(old, flag::EXTERN) && self.has(new, flag::EXPORT) {
             return Ok(false);
         }
