@@ -3,7 +3,9 @@
 use crate::common;
 use slag::base::{List, Severity};
 use slag::ir::{Lang, Platform};
-use slag::{Answer, Code, CodeTarget, Output, Request, Session, Status, Target, compile_mono};
+use slag::{
+    Answer, Code, CodeTarget, EntryRequest, Output, Request, Session, Status, Target, compile_mono,
+};
 use std::collections::BTreeSet;
 
 /// The numbers of messages about variables that nothing has set, as in `told.rs`.
@@ -164,6 +166,57 @@ void main() { all[0] = never.Load(int3(0)); }",
         request.complete = true;
         let made = languages().filter(|&l| both_ways(&mut session, source, &request, l).is_some());
         assert!(made.count() > 3, "{source}");
+    }
+}
+
+/// A function that several entry points call names the size of their groups where all of them have one.
+/// When the host sets it, that is so for the copies of a generic function, and not for functions that each ask for it.
+///
+/// One code cannot have two entry points with a name, but Metal has `main` for itself, so there each of the copies gets another one.
+#[test]
+fn copies_of_an_entry_point_have_one_size_of_a_group() {
+    let start = "[SpecializationConstant] const int wide = 4;
+RWStructuredBuffer<int> all;
+interface I { static int at(); }
+struct A : I { static int at() { return 1; } }
+struct B : I { static int at() { return 2; } }
+int size() { return WorkgroupSize().x; }
+";
+    let copies = "[shader(\"compute\")]
+[numthreads(wide, 1, 1)]
+void main<T : I>() { all[T::at()] = size(); }";
+    let two = "[shader(\"compute\")]
+[numthreads(wide, 1, 1)]
+void one() { all[1] = size(); }
+[shader(\"compute\")]
+[numthreads(wide, 1, 1)]
+void two() { all[2] = size(); }";
+    let one_size = "return int3(uint3(uint(wide_0), 1U, 1U)).x;";
+    let own_sizes = "return int3(*group_size_0).x;";
+    for (rest, entries, said) in [
+        (copies, [("main", "A"), ("main", "B")], one_size),
+        (two, [("one", ""), ("two", "")], own_sizes),
+    ] {
+        let source = format!("{start}{rest}");
+        let mut session = common::session(&[("a.slang", &source)]);
+        let mut request = common::request("a.slang");
+        for (name, argument) in entries {
+            let arguments = Some(argument).filter(|a| !a.is_empty());
+            request.entries.push(EntryRequest {
+                module: 0,
+                name: name.into(),
+                stage: None,
+                arguments: arguments.into_iter().map(|a| a.into()).collect(),
+            });
+        }
+        let made = languages().filter(|&l| both_ways(&mut session, rest, &request, l).is_some());
+        assert!(made.count() > 2, "{rest}");
+        request.targets = List::from([Target::Code(telling(Lang::Metal))]);
+        let answer = session.compile(&request);
+        let Some(Code::Text(code)) = answer.outputs[0].code.first() else {
+            panic!("no code: {}", common::pages(&answer));
+        };
+        assert!(code.contains(said), "{code}");
     }
 }
 
