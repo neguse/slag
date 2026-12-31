@@ -1514,7 +1514,7 @@ impl<'w> Fx<'w> {
             }
         }
     }
-    /// The declaration that a type expression is about, without looking at its arguments.
+    /// The declaration that a type expression is about, which can be an alias, without looking at its arguments.
     /// [`Sym::NONE`] stands for a generic parameter.
     pub(crate) fn head_of(&mut self, e: ExprId) -> Res<Option<Sym>> {
         let sym = match self.ast.exprs[e] {
@@ -1543,13 +1543,7 @@ impl<'w> Fx<'w> {
             }
             _ => None,
         };
-        match sym {
-            Some(s) if self.w.kind(s) == Kind::Alias => match self.w.decl(s).ty {
-                Some(t) => Fx::for_decl(self.w, s)?.head_of(t),
-                None => Ok(None),
-            },
-            s => Ok(s),
-        }
+        Ok(sym)
     }
 
     // Expressions.
@@ -2227,6 +2221,15 @@ impl<'w> Fx<'w> {
             let near = text!("{}", self.w.name(n));
             let help = text!("did you mean '{near}'?");
             d = d.help(help).fix(self.token_of(span), near);
+        }
+        if let Term::Ref { sym, .. } = self.w.terms.get(ty)
+            && self.w.kind(sym) == Kind::Assoc
+        {
+            let interface = text!("{}", self.w.sym_name(self.w.syms[sym].parent));
+            d = d.help(text!(
+                "each type that conforms to '{interface}' has its own '{}', so write the name of such a type in the place of '{interface}'",
+                self.w.sym_name(sym)
+            ));
         }
         // A constraint on a pack is one for each of its elements.
         let (param, is_element) = match self.w.terms.get(ty) {

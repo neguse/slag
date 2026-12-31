@@ -114,6 +114,7 @@ mod walk;
 mod way_back;
 mod words;
 pub mod world;
+mod written;
 
 pub use agreed::Agreed;
 pub use check::Fx;

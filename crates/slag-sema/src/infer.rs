@@ -5,7 +5,7 @@
 
 use crate::check::Fx;
 use crate::world::*;
-use slag_base::{List, Map};
+use slag_base::{List, Map, Set};
 use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 
 /// The cost of an optional constraint that does not hold, so that another function whose constraints all hold goes first.
@@ -93,9 +93,20 @@ pub struct Infer {
     pub writes: bool,
     /// The arguments of the call say what is in a pack, unless it is written. One that nothing speaks of is empty.
     pub in_call: bool,
+    /// Which large parts of two types have been compared, and whether they were equal.
+    compared: Map<(TermId, TermId), bool>,
     cost: u32,
     /// The part of it that [`Infer::promote`] has found, and how often that has changed a type.
     promoted: (u32, u32),
+}
+
+/// What one element of an expansion says about the packs in its pattern.
+#[derive(Default)]
+struct Element {
+    /// The entry that each pack has there.
+    packs: Map<u32, TermId>,
+    /// The large parts that have been compared.
+    compared: Set<(TermId, TermId)>,
 }
 
 /// What is next in [`Infer::promote`].
@@ -118,6 +129,7 @@ impl Infer {
             exact: false,
             writes: false,
             in_call: false,
+            compared: Map::new(),
             cost: 0,
             promoted: (0, 0),
         }
@@ -168,6 +180,22 @@ impl Infer {
 
     /// Compares a type of the declaration with a type of the user, and notes what that says about the parameters.
     pub fn unify(&mut self, w: &mut World, cx: GenericsId, p: TermId, a: TermId) -> Res<bool> {
+        self.compared.clear();
+        self.unify_part(w, cx, p, a)
+    }
+    /// The same for a part of the two types. What was found out about the same two parts before still holds.
+    fn unify_part(&mut self, w: &mut World, cx: GenericsId, p: TermId, a: TermId) -> Res<bool> {
+        if !w.terms.is_tall(p) {
+            return self.unify_new(w, cx, p, a);
+        }
+        if let Some(&known) = self.compared.get(&(p, a)) {
+            return Ok(known);
+        }
+        let are_equal = self.unify_new(w, cx, p, a)?;
+        self.compared.insert((p, a), are_equal);
+        Ok(are_equal)
+    }
+    fn unify_new(&mut self, w: &mut World, cx: GenericsId, p: TermId, a: TermId) -> Res<bool> {
         if w.terms.has_error(a) {
             return Ok(true);
         }
@@ -198,10 +226,10 @@ impl Infer {
                             weak: true,
                         });
                     }
-                    return self.unify(w, cx, elem, a);
+                    return self.unify_part(w, cx, elem, a);
                 }
                 if let Some(inner) = w.buffer_content(a) {
-                    return self.unify(w, cx, p, inner);
+                    return self.unify_part(w, cx, p, inner);
                 }
                 // A base of the type may be what is asked for.
                 let base = w
@@ -217,7 +245,7 @@ impl Infer {
                     None => Ok(false),
                 }
             }
-            (Term::Dyn(x), Term::Dyn(y)) => self.unify(w, cx, x, y),
+            (Term::Dyn(x), Term::Dyn(y)) => self.unify_part(w, cx, x, y),
             (Term::Dyn(x), _) => self.unify_interface(w, cx, x, a),
             (
                 Term::Func {
@@ -232,27 +260,27 @@ impl Infer {
                 },
             ) => {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
-                Ok(self.unify_lists(w, cx, &x, &y)? && self.unify(w, cx, r, s)?)
+                Ok(self.unify_lists(w, cx, &x, &y)? && self.unify_part(w, cx, r, s)?)
             }
             // Such as a lambda, which can stand for a function.
             (Term::Func { .. }, Term::Ref { .. }) => match w.type_of_call(a)? {
-                Some(a) => self.unify(w, cx, p, a),
+                Some(a) => self.unify_part(w, cx, p, a),
                 None => Ok(false),
             },
             (Term::Mode { pass: x, ty: p }, Term::Mode { pass: y, ty: a }) => {
-                Ok(x == y && self.unify(w, cx, p, a)?)
+                Ok(x == y && self.unify_part(w, cx, p, a)?)
             }
             (Term::Norm { signed: x, ty: p }, Term::Norm { signed: y, ty: a }) => {
-                Ok(x == y && self.unify(w, cx, p, a)?)
+                Ok(x == y && self.unify_part(w, cx, p, a)?)
             }
-            (_, Term::Norm { ty, .. }) => self.unify(w, cx, p, ty),
+            (_, Term::Norm { ty, .. }) => self.unify_part(w, cx, p, ty),
             (Term::Expand { .. }, Term::Expand { .. }) => self.unify_lists(w, cx, &[p], &[a]),
             (Term::Expand { .. }, Term::Pack(items)) => {
                 let y = List::from(w.terms.list(items));
                 self.unify_lists(w, cx, &[p], &y)
             }
             (Term::Each { pack: x, out: o }, Term::Each { pack: y, out }) if o == out => {
-                self.unify(w, cx, x, y)
+                self.unify_part(w, cx, x, y)
             }
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
@@ -304,7 +332,7 @@ impl Infer {
                     pack: y,
                     last: other,
                 },
-            ) if last == other => self.unify(w, cx, x, y),
+            ) if last == other => self.unify_part(w, cx, x, y),
             // Nothing can be learned from a computed value or an associated type. The result is compared at the end.
             (
                 Term::Calc { .. }
@@ -348,7 +376,7 @@ impl Infer {
             y = rest;
             are_equal &= match w.terms.get(p) {
                 Term::Expand { pattern, .. } => self.unify_elements(w, cx, pattern, now)?,
-                _ => self.unify(w, cx, p, now[0])?,
+                _ => self.unify_part(w, cx, p, now[0])?,
             };
             // The rest counts even after a difference, which a conversion can make up for: an `int3` for a `vector<bool, N>` still says what `N` is.
             if !are_equal && self.exact {
@@ -371,21 +399,19 @@ impl Infer {
                 Term::Expand { pattern, over } => (pattern, Some(over)),
                 _ => (a, None),
             };
-            let mut found = Map::new();
+            let mut found = Element::default();
             if !self.unify_element(w, cx, pattern, element, &mut found)? {
                 return Ok(false);
             }
-            for (&i, items) in found.iter() {
+            for (&i, &t) in found.packs.iter() {
                 let all = packs.get_or_insert_with(i, List::new);
                 // What a pattern says about one element holds for as many as it stands for.
                 match over {
                     Some(over) => {
-                        for &t in items {
-                            let t = w.terms.expand(t, over);
-                            all.extend(w.terms.entries(t));
-                        }
+                        let t = w.terms.expand(t, over);
+                        all.extend(w.terms.entries(t));
                     }
-                    None => all.extend_from_slice(items),
+                    None => all.push(t),
                 }
             }
         }
@@ -420,20 +446,20 @@ impl Infer {
         cx: GenericsId,
         p: TermId,
         a: TermId,
-        packs: &mut Map<u32, List<TermId>>,
+        found: &mut Element,
     ) -> Res<bool> {
+        if w.terms.is_tall(p) && !found.compared.insert((p, a)) {
+            return Ok(true);
+        }
         match (w.terms.get(p), w.terms.get(a)) {
             (Term::Each { pack: q, .. }, _) => match w.terms.get(q) {
-                Term::Param(i) => {
-                    packs.get_or_insert_with(i, List::new).push(a);
-                    Ok(true)
-                }
+                Term::Param(i) => Ok(self.add_entry(w, i, a, found)),
                 _ => Ok(true),
             },
             (Term::Ref { sym: s, args: x }, Term::Ref { sym: t, args: y }) if s == t => {
                 for i in 0..w.terms.list(x).len().min(w.terms.list(y).len()) {
                     let (p, a) = (w.terms.list(x)[i], w.terms.list(y)[i]);
-                    if !self.unify_element(w, cx, p, a, packs)? {
+                    if !self.unify_element(w, cx, p, a, found)? {
                         return Ok(false);
                     }
                 }
@@ -441,7 +467,27 @@ impl Infer {
             }
             // An element means nothing outside of its expansion.
             _ if w.terms.has_each(a) => Ok(!w.terms.has_params(p) && p == a),
-            _ => self.unify(w, cx, p, a),
+            _ => self.unify_part(w, cx, p, a),
+        }
+    }
+    /// Notes what a pack has at the place of an element. In `P<each T, each T>` that is said twice, and has to be the same.
+    fn add_entry(&mut self, w: &mut World, i: u32, a: TermId, found: &mut Element) -> bool {
+        let Some(&old) = found.packs.get(&i) else {
+            found.packs.insert(i, a);
+            return true;
+        };
+        if w.same_type(old, a) || w.is_proof(old) && w.is_proof(a) {
+            return true;
+        }
+        match (!self.exact).then(|| w.join(old, a)).flatten() {
+            Some(both) => {
+                found.packs.insert(i, both);
+                true
+            }
+            None => {
+                self.conflict.get_or_insert(Unsolved::Conflict(i, old, a));
+                false
+            }
         }
     }
     /// Finds the interface among those of a type, and compares its arguments.
@@ -460,7 +506,7 @@ impl Infer {
             .iter()
             .filter(|f| f.proof.is_some() && f.scope == sym)
         {
-            if self.unify(w, cx, interface, f.term)? {
+            if self.unify_part(w, cx, interface, f.term)? {
                 return Ok(true);
             }
         }

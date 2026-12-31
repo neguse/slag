@@ -543,12 +543,20 @@ impl Terms {
     }
     /// Whether some parameter in the term fulfils the condition.
     pub fn any_param(&self, t: TermId, f: &mut impl FnMut(u32) -> bool) -> bool {
-        if !self.has_params(t) {
+        self.any_new_param(t, f, &mut Set::new())
+    }
+    fn any_new_param(
+        &self,
+        t: TermId,
+        f: &mut impl FnMut(u32) -> bool,
+        seen: &mut Set<TermId>,
+    ) -> bool {
+        if !self.has_params(t) || self.is_tall(t) && !seen.insert(t) {
             return false;
         }
         match self.get(t) {
             Term::Param(n) => f(n),
-            x => self.parts(x).any(|p| self.any_param(p, f)),
+            x => self.parts(x).any(|p| self.any_new_param(p, f, seen)),
         }
     }
     /// Adds a term as it is. [`Terms::calc`] and the checker's functions simplify first.
@@ -603,6 +611,12 @@ impl Terms {
     /// How many terms lie in each other in this one, which is [`Terms::MAX_HEIGHT`] at most.
     pub fn height(&self, t: TermId) -> u8 {
         self.info(t).height
+    }
+    /// Whether a walk over the term has to remember where it has been.
+    ///
+    /// The same part can stand in many places, like `T` in `P<P<T, T>, P<T, T>>`, and their number doubles with every level.
+    pub fn is_tall(&self, t: TermId) -> bool {
+        self.height(t) > 6
     }
     pub fn has_params(&self, t: TermId) -> bool {
         self.info(t).params > 0

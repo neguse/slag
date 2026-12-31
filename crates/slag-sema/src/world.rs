@@ -650,6 +650,12 @@ pub struct World {
     pub(crate) partial_reads: u32,
     /// How often the search for the members of a type has gone as deep as it may, since the outermost one began.
     pub(crate) cuts: u32,
+    /// How much of this search was done again because something was unfinished.
+    pub(crate) again: u32,
+    /// How many searches were given up.
+    pub(crate) lost: u32,
+    /// The extension whose constraints are being looked at.
+    pub(crate) trying: Sym,
     /// How many constraints of interfaces are being read.
     pub(crate) open_claims: u32,
     /// How many requirements of interfaces are being answered.
@@ -742,6 +748,8 @@ pub struct World {
     pub(crate) extending: Map<Span, Sym>,
     /// Extensions of that kind whose constraints have not been looked at.
     pub(crate) new_general: List<Sym>,
+    /// What extensions extend and what the aliases in that stand for, as far as the names say it.
+    pub(crate) written: Map<Sym, Fact<TermId>>,
     /// Whether the program declares a class. Programs without one need no search for references to objects.
     pub has_classes: bool,
     pub(crate) kept: crate::promise::Kept,
@@ -968,6 +976,9 @@ impl World {
             drafts: Drafts::default(),
             partial_reads: 0,
             cuts: 0,
+            again: 0,
+            lost: 0,
+            trying: Sym::NONE,
             open_claims: 0,
             open_answers: 0,
             unread_claims: List::new(),
@@ -1029,6 +1040,7 @@ impl World {
             general: Map::new(),
             extending: Map::new(),
             new_general: List::new(),
+            written: Map::new(),
             has_classes: false,
             kept: Map::new(),
             links: crate::link::Links::default(),

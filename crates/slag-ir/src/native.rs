@@ -115,10 +115,10 @@ impl<'a> Native<'a> {
         let mut skips = false;
         let count = pieces.map(|p| match p {
             Piece::Arg(k) | Piece::Padded(k) | Piece::Literal(k) => {
-                k == n || skips && k > 0 && k + 1 == n
+                k == n || skips && k > 0 && k.checked_add(1) == Some(n)
             }
             Piece::Args(first) => (first..self.count()).contains(&n),
-            Piece::Extra(k) => self.count() + k == n,
+            Piece::Extra(k) => self.count().checked_add(k) == Some(n),
             Piece::Sampled => n < 2,
             Piece::SkipSampler => {
                 skips = true;

@@ -1,0 +1,41 @@
+error[E30015]: the name 'Missing' is not declared
+ --> extensions_of_unknown_types.slang:6:11
+  |
+6 | extension Missing : IShape { int area() { return 1; } int edges() { return 2; } }
+  |           ^^^^^^^
+  |
+
+error[E30015]: the name 'Missing' is not declared
+ --> extensions_of_unknown_types.slang:7:18
+  |
+7 | extension Holder<Missing> : IShape { int area() { return 1; } int edges() { return 2; } }
+  |                  ^^^^^^^
+  |
+
+error[E38029]: 'Holder' cannot be used with these generic arguments
+ --> extensions_of_unknown_types.slang:8:11
+  |
+8 | extension Holder<Plain> : IShape { int area() { return 1; } int edges() { return 2; } }
+  |           ^^^^^^^^^^^^^ 'Plain' does not conform to 'IShape'
+  |
+
+error[E30015]: the name 'edges' is not declared
+  --> extensions_of_unknown_types.slang:11:42
+   |
+11 | extension Plain { int corners() { return edges(); } }
+   |                                          ^^^^^
+   |
+
+error[E38100]: 'IShape' asks for 'edges', which 'Other' does not have
+  --> extensions_of_unknown_types.slang:12:16
+   |
+12 | struct Other : IShape { int area() { return 1; } }
+   |                ^^^^^^
+   |
+note: add 'func edges() -> int'
+ --> extensions_of_unknown_types.slang:2:36
+  |
+2 | interface IShape { int area(); int edges(); }
+  |                                    -----
+  |
+

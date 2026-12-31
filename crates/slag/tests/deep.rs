@@ -100,6 +100,14 @@ int f<T : J{last}>(T t) {{ return t.h{last}(); }}"
     )
 }
 
+/// A type that asks its argument for a constraint and conforms to it.
+///
+/// The proof of that has the type inside, so in `W<W<W<S>>>` each level has everything below it twice.
+const WRAPPED: &str = "interface I { int f(); }
+interface J { int j(); }
+struct S : I { int v; int f() { return v; } }
+struct W<U : I> : I { U u; int f() { return u.f() + 1; } }";
+
 /// Makes a program with a construct that comes `n` times.
 type Make = fn(usize) -> String;
 
@@ -198,6 +206,32 @@ const NESTED: &[(&str, Make)] = &[
         program(
             &format!("struct Tagged<T> {{ int k; }}\ntypedef int A0;\n{types}"),
             &format!("A{n} t; t.k = x; x = t.k;"),
+        )
+    }),
+    ("types with constraints in a parameter", |n| {
+        let (written, of) = (nest(n, "W<", "T", ">"), nest(n, "W<", "S", ">"));
+        program(
+            &format!("{WRAPPED}\nint take<T : I>({written} p) {{ return p.f(); }}"),
+            &format!("{of} s = {{}}; x = take(s);"),
+        )
+    }),
+    ("types with constraints in the elements of a pack", |n| {
+        let (written, of) = (nest(n, "W<", "each T", ">"), nest(n, "W<", "S", ">"));
+        program(
+            &format!(
+                "{WRAPPED}\nint take<each T : I>(expand {written} p) {{ int s = 0; expand s += (each p).f(); return s; }}"
+            ),
+            &format!("{of} s = {{}}; x = take(s, s);"),
+        )
+    }),
+    ("types with constraints that an extension extends", |n| {
+        let aliases = repeat(n, |i| format!("typealias A{} = W<A{i}>;\n", i + 1));
+        program(
+            &format!(
+                "{WRAPPED}\ntypealias A0 = S;\n{aliases}extension A{n} : J {{ int j() {{ return f(); }} }}
+                int g<T : J>(T t) {{ return t.j(); }}"
+            ),
+            &format!("A{n} s = {{}}; x = g(s);"),
         )
     }),
     ("structs", |n| {
@@ -338,6 +372,16 @@ const LONG: &[(&str, Make)] = &[
     }),
     ("extensions of all types", |n| {
         program(&general_extensions(n), "S s = {}; x = f(s);")
+    }),
+    ("aliases that an extension extends", |n| {
+        let aliases = repeat(n, |i| format!("typealias A{} = A{i};\n", i + 1));
+        program(
+            &format!(
+                "{WRAPPED}\ntypealias A0 = S;\n{aliases}extension A{n} : J {{ int j() {{ return f(); }} }}
+                int g<T : J>(T t) {{ return t.j(); }}"
+            ),
+            "S s = {}; x = g(s);",
+        )
     }),
     ("macros that name the one before", |n| {
         let more = repeat(n, |i| format!("#define A{} A{i} + 1\n", i + 1));
@@ -634,6 +678,30 @@ fn unknown_types_that_contain_others_twice_are_looked_at_once() {
                 "Shape<2, 3> s; x = f<0>(x, 1, 2.0, s);",
             ));
             assert_eq!(answer.status, Status::Ok, "{first}: {}", pages(&answer));
+        }
+    });
+}
+
+/// The names in what an extension extends are read before anything is known about its type.
+#[test]
+fn extended_types_that_contain_others_twice_are_looked_at_once() {
+    on_a_small_stack(|| {
+        for bound in ["", " : I"] {
+            let names = repeat(50, |i| format!("typealias A{} = Two<A{i}, A{i}>;\n", i + 1));
+            let answer = compile(&program(
+                &format!(
+                    "{WRAPPED}
+                    struct Two<A{bound}, B{bound}> {{ int v; }}
+                    extension<A{bound}, B{bound}> Two<A, B> : I {{ int f() {{ return v; }} }}
+                    typealias A0 = S;
+                    {names}
+                    extension A50 : J {{ int j() {{ return f() + 1; }} }}
+                    int both<T{bound}>(Two<T, T> p) {{ return p.v; }}
+                    int g<T : J>(T t) {{ return t.j(); }}"
+                ),
+                "A50 p = { 1 }; x = g(p) + both(p);",
+            ));
+            assert_eq!(answer.status, Status::Ok, "{bound}: {}", pages(&answer));
         }
     });
 }

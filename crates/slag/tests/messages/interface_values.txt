@@ -55,7 +55,7 @@ note: candidate: func area() -> float
   |                          ----
   |
 
-error[E30019]: a value of type 'Kind' is needed here, but this is 'int'
+error[E30019]: a value of type 'IHasKind.Kind' is needed here, but this is 'int'
   --> interface_values.slang:20:24
    |
 20 |     IRound.Kind kind = 1;

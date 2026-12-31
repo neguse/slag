@@ -1,0 +1,77 @@
+error[E30015]: the name 'missing' is not declared
+ --> macros_that_double.slang:7:22
+  |
+2 | #define ONE missing
+  |             ------- in the macro defined here
+  ...
+7 | int first() { return FOUR; }
+  |                      ^^^^
+  |
+
+error[E30015]: the name 'missing' is not declared
+ --> macros_that_double.slang:8:23
+  |
+2 | #define ONE missing
+  |             ------- in the macro defined here
+  ...
+8 | int second() { return FOUR + FOUR; }
+  |                       ^^^^
+  |
+
+error[E30015]: the name 'missing' is not declared
+ --> macros_that_double.slang:8:30
+  |
+2 | #define ONE missing
+  |             ------- in the macro defined here
+  ...
+8 | int second() { return FOUR + FOUR; }
+  |                              ^^^^
+  |
+
+error[E30015]: the name 'missing' is not declared
+ --> macros_that_double.slang:9:22
+  |
+2 | #define ONE missing
+  |             ------- in the macro defined here
+  ...
+9 | int third() { return MANY(unknown) + MANY(2); }
+  |                      ^^^^^^^^^^^^^
+  |
+
+error[E30015]: the name 'absent' is not declared
+ --> macros_that_double.slang:9:22
+  |
+5 | #define MANY(x) FOUR + FOUR * x + absent
+  |                                   ------ in the macro defined here
+  ...
+9 | int third() { return MANY(unknown) + MANY(2); }
+  |                      ^^^^^^^^^^^^^
+  |
+
+error[E30015]: the name 'unknown' is not declared
+ --> macros_that_double.slang:9:27
+  |
+9 | int third() { return MANY(unknown) + MANY(2); }
+  |                           ^^^^^^^
+  |
+
+error[E30015]: the name 'missing' is not declared
+ --> macros_that_double.slang:9:38
+  |
+2 | #define ONE missing
+  |             ------- in the macro defined here
+  ...
+9 | int third() { return MANY(unknown) + MANY(2); }
+  |                                      ^^^^^^^
+  |
+
+error[E30015]: the name 'absent' is not declared
+ --> macros_that_double.slang:9:38
+  |
+5 | #define MANY(x) FOUR + FOUR * x + absent
+  |                                   ------ in the macro defined here
+  ...
+9 | int third() { return MANY(unknown) + MANY(2); }
+  |                                      ^^^^^^^
+  |
+

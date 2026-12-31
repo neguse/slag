@@ -2,7 +2,7 @@
 //!
 //! A diagnostic is data, not text: editors and hosts read the fields, and only the last step turns them into a page.
 
-use crate::{List, Map, Set, Sources, Span, Text};
+use crate::{List, Loc, Map, Set, Sources, Span, Text};
 use core::fmt::{self, Write};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -44,12 +44,24 @@ impl Code {
     pub const UNSUPPORTED: Code = Code::own(1);
     /// Two parts of slag disagree. This is never the fault of the shader.
     pub const INTERNAL: Code = Code::own(2);
+    /// The search for what the types conform to was given up, because it would not end.
+    pub const NO_END: Code = Code::own(211);
     /// One number for both kinds, for messages that are saved.
     pub const fn to_bits(self) -> u32 {
         self.0
     }
     pub const fn from_bits(bits: u32) -> Code {
         Code(bits)
+    }
+    /// Whether the message is about the text and its names, and not about what the types can do.
+    fn needs_no_types(self) -> bool {
+        let is_own = self.0 & OWN != 0;
+        match self.0 & !OWN {
+            100..200 => is_own,
+            30015 => true,
+            // The first digit says which part of upstream has found it, and the third one knows the types.
+            n => !is_own && n / 10_000 < 3,
+        }
     }
 }
 
@@ -353,16 +365,42 @@ impl Diags {
     pub fn iter(&self) -> impl Iterator<Item = &Diag> {
         self.items.iter()
     }
-    /// Orders by place and removes exact duplicates.
+    /// Orders by place and removes what a reader could not tell apart.
     ///
     /// The order in which questions were asked depends on what the session already knew, so it must not be visible.
     /// `file_rank` gives the position of a source in the order of inclusion.
-    pub fn sorted(self, sources: &Sources, file_rank: impl Fn(crate::SourceId) -> u32) -> Diags {
+    pub fn sorted(
+        mut self,
+        sources: &Sources,
+        file_rank: impl Fn(crate::SourceId) -> u32,
+    ) -> Diags {
+        if self.items.iter().any(|d| d.code == Code::NO_END) {
+            // Everything that this search did not find looks as if it were missing.
+            self.items
+                .retain(|d| d.code == Code::NO_END || d.code.needs_no_types());
+        }
+        // A macro can use another one many times, and a mistake in that one is a mistake in each of them.
+        // The page shows none of these ways, but only the call in the file and the text with the mistake.
+        let look = |d: &Diag| {
+            let span = d.token.unwrap_or(d.span());
+            let call = sources.visible(span);
+            let place = (call != span).then(|| (call, sources.written(span)));
+            place.map(|p| (d.code, d.message.clone(), d.targets.clone(), p))
+        };
+        let mut first: Map<_, Loc> = Map::new();
+        for d in &self.items {
+            if let Some(look) = look(d) {
+                let start = d.span().start;
+                let start = first.get(&look).map_or(start, |&s| s.min(start));
+                first.insert(look, start);
+            }
+        }
+        let is_first = |d: &Diag| look(d).is_none_or(|l| first.get(&l) == Some(&d.span().start));
         let mut seen = Set::new();
         let mut keyed: List<_> = self
             .items
             .into_iter()
-            .filter(|d| seen.insert(d.clone()))
+            .filter(|d| is_first(d) && seen.insert(d.clone()))
             .map(|d| {
                 let place = sources.place(sources.visible(d.span()).start);
                 let key = place.map_or((0, 0), |p| (file_rank(p.source) + 1, p.offset));

@@ -7,7 +7,7 @@ use crate::infer::Infer;
 use crate::knowledge::Promise;
 use crate::nearest::{Line, Pairs, Part};
 use crate::world::*;
-use slag_base::{List, Name, Set, Shared, Span, Stop};
+use slag_base::{Code, Diag, List, Name, Set, Severity, Shared, Span, Stop};
 use slag_ir::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
 use slag_syntax::Expr;
 
@@ -19,6 +19,15 @@ const MAX_NESTED: usize = 64;
 /// An extension can ask for something about a bigger type, for which the same extension asks again, and so on without an end.
 /// Every level asks at least twice, so that with a fixed limit there would be 2 to the power of 64 questions.
 const MAX_CUTS: u32 = 16;
+
+/// How much of a search may be repeated because something in it was unfinished.
+///
+/// Constraints that ask about each other can make each part of a search begin many of the others again.
+/// Such a search would take a time that doubles with every step on the way. Upstream runs out of its stack there.
+const MAX_AGAIN: u32 = 1 << 20;
+
+/// The same for the search for the members of a type, which is that much more work than looking up one answer.
+const FACETS: u32 = 32;
 
 /// How many structs may inherit from each other, as many as types may lie in each other. Who follows them stops there, and the check of the declarations reports it.
 pub(crate) const MAX_BASES: u32 = 128;
@@ -50,13 +59,18 @@ impl World {
         if !self.is_question(t) {
             return Ok(t);
         }
-        match self.norms.get(&t) {
-            Some(&Fact::Done(r)) => return Ok(r),
+        let known = self.norms.get(&t).copied();
+        match known {
+            Some(Fact::Done(r)) => return Ok(r),
             // The answer depends on itself. The term stays as it is, which the question further out can still use.
             Some(Fact::Busy) => {
                 if let Some(first) = self.sizing.iter().position(|&(size, _)| size == t) {
                     return Err(Stop::Circle(self.sizing.len() - first));
                 }
+                self.partial_reads += 1;
+                return Ok(t);
+            }
+            Some(Fact::Open) if self.is_lost(1) => {
                 self.partial_reads += 1;
                 return Ok(t);
             }
@@ -390,9 +404,14 @@ impl World {
             }));
         }
         let key = (inside, req);
-        match self.answers.get(&key) {
-            Some(&Fact::Done(t)) => Ok(Some(t)),
+        let known = self.answers.get(&key).copied();
+        match known {
+            Some(Fact::Done(t)) => Ok(Some(t)),
             Some(Fact::Busy) => {
+                self.partial_reads += 1;
+                Ok(None)
+            }
+            Some(Fact::Open) if self.is_lost(1) => {
                 self.partial_reads += 1;
                 Ok(None)
             }
@@ -806,7 +825,11 @@ impl World {
     }
     /// Whether two types are equal, no matter how it was proven that their arguments conform.
     pub fn same_type(&self, a: TermId, b: TermId) -> bool {
-        if a == b {
+        a == b || self.is_same_part(a, b, &mut Set::new())
+    }
+    /// The same for two parts of the types. `seen` has the pairs that have been compared, and the first one that differs ends everything, so they are equal.
+    fn is_same_part(&self, a: TermId, b: TermId, seen: &mut Set<(TermId, TermId)>) -> bool {
+        if a == b || self.terms.is_tall(a) && !seen.insert((a, b)) {
             return true;
         }
         match (self.terms.get(a), self.terms.get(b)) {
@@ -815,7 +838,7 @@ impl World {
                 x.len() == y.len()
                     && x.iter().zip(y).all(|(&a, &b)| {
                         // The same position holds a proof in both, but a parameter does not show that it is one.
-                        self.same_type(a, b) || self.is_proof(a) || self.is_proof(b)
+                        self.is_proof(a) || self.is_proof(b) || self.is_same_part(a, b, seen)
                     })
             }
             (
@@ -830,10 +853,13 @@ impl World {
                     args: y,
                 },
             ) => s == t && x == y && self.is_proof(v) && self.is_proof(w) && self.same_owner(v, w),
-            (Term::Dyn(x), Term::Dyn(y)) => self.same_type(x, y),
+            (Term::Dyn(x), Term::Dyn(y)) => self.is_same_part(x, y, seen),
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (self.terms.list(x), self.terms.list(y));
-                x.len() == y.len() && x.iter().zip(y).all(|(&a, &b)| self.same_type(a, b))
+                x.len() == y.len()
+                    && x.iter()
+                        .zip(y)
+                        .all(|(&a, &b)| self.is_same_part(a, b, seen))
             }
             (
                 Term::Expand {
@@ -844,13 +870,13 @@ impl World {
                     pattern: b,
                     over: y,
                 },
-            ) => self.same_type(a, b) && self.same_type(x, y),
+            ) => self.is_same_part(a, b, seen) && self.is_same_part(x, y, seen),
             (
                 Term::End { pack: x, last: a } | Term::Trim { pack: x, last: a },
                 Term::End { pack: y, last: b } | Term::Trim { pack: y, last: b },
             ) => {
                 let is_end = |t| matches!(self.terms.get(t), Term::End { .. });
-                a == b && is_end(x) == is_end(y) && self.same_type(x, y)
+                a == b && is_end(x) == is_end(y) && self.is_same_part(x, y, seen)
             }
             (
                 Term::Branch {
@@ -863,7 +889,11 @@ impl World {
                     empty: b,
                     filled: y,
                 },
-            ) => self.same_type(p, q) && self.same_type(a, b) && self.same_type(x, y),
+            ) => {
+                self.is_same_part(p, q, seen)
+                    && self.is_same_part(a, b, seen)
+                    && self.is_same_part(x, y, seen)
+            }
             _ => false,
         }
     }
@@ -1188,7 +1218,7 @@ impl World {
             self.partial_reads += 1;
             return Ok(Shared::new(open.facets.clone()));
         }
-        if self.is_cut(ty) {
+        if self.is_cut(ty) || self.is_lost(FACETS) {
             self.partial_reads += 1;
             return Ok(Shared::new(List::new()));
         }
@@ -1249,6 +1279,29 @@ impl World {
         self.cuts += is_cut as u32;
         is_cut
     }
+    /// Counts a part of a search that may have been done before, and says whether the search ends here instead.
+    fn is_lost(&mut self, work: u32) -> bool {
+        if self.is_at_rest() {
+            self.again = 0;
+            return false;
+        }
+        // Each search that was given up leaves less for the next one, so that many of them end soon as well.
+        let most = MAX_AGAIN >> self.lost.min(MAX_AGAIN.ilog2());
+        if self.again > most {
+            return true;
+        }
+        self.again += work;
+        if self.again > most {
+            self.lost += 1;
+            let asked = self.asked.last().map(|a| a.about());
+            let place = asked.filter(|_| self.trying.is_none());
+            let place = self.syms[place.unwrap_or(self.trying)].span;
+            let what = "the search for what the types here conform to does not come to an end";
+            let help = "let the constraints of extensions ask about the type itself and about what is in it, and not about types that are made of it";
+            self.report_once(Diag::new(Severity::Error, Code::NO_END, place, what).help(help));
+        }
+        false
+    }
     fn found(&self, at: usize) -> &List<Facet> {
         &self.open_facets[at].facets
     }
@@ -1259,7 +1312,10 @@ impl World {
             self.read_draft();
         }
         let form = self.form_of(cx, ty).unwrap_or(ty);
-        if let Some((sym, args)) = self.head(form) {
+        // `IFace.Part` is no type of its own, because each type that conforms to the interface has another one.
+        if let Some((sym, args)) = self.head(form)
+            && self.kind(sym) != Kind::Assoc
+        {
             self.add_type(cx, at, sym, args, form, 0)?;
         }
         // What the constraints around promise, and the interfaces of the types through which this one is named.
@@ -1633,7 +1689,10 @@ impl World {
             self.open_facets[at].lacks_claims |= members.any(|&m| self.kind(m) == Kind::Base);
             return Ok(None);
         }
-        self.match_extension(cx, e, ty)
+        let outer = core::mem::replace(&mut self.trying, e);
+        let r = self.match_extension(cx, e, ty);
+        self.trying = outer;
+        r
     }
     fn add_extension(
         &mut self,
@@ -1696,6 +1755,17 @@ impl World {
     }
     /// The arguments with which an extension extends exactly this type.
     fn match_extension(&mut self, cx: GenericsId, e: Sym, ty: TermId) -> Res<Option<ListId>> {
+        let known = self.types.get(&e).copied();
+        match known {
+            Some(Fact::Done(_)) => {}
+            _ if !self.may_extend(e, ty)? => return Ok(None),
+            // Something in what it extends leads to this type.
+            Some(Fact::Busy) => {
+                self.partial_reads += 1;
+                return Ok(None);
+            }
+            _ => {}
+        }
         let target = self.type_of(e)?;
         let g = self.generics(e)?;
         if self.generics_table[g].params.is_empty() {
@@ -1787,13 +1857,6 @@ impl World {
     fn age(&self, e: Sym) -> (bool, Sym) {
         (!self.has(e, flag::LIBRARY), e)
     }
-    pub(crate) fn head_of_extension(&mut self, e: Sym) -> Res<Option<Sym>> {
-        match self.decl(e).ty {
-            Some(t) => crate::check::Fx::for_decl(self, e)?.head_of(t),
-            None => Ok(None),
-        }
-    }
-
     /// The proof that a type conforms to an interface.
     pub fn find_proof(
         &mut self,

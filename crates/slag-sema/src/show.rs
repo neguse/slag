@@ -307,10 +307,12 @@ impl<const FULL: bool> Show<'_, FULL> {
         let w = self.w;
         let start = out.len();
         let around = w.syms[sym].parent;
+        // `IWhole.Part` is not the `Part` of any type, and nothing else in a message would say so.
+        let is_open = w.kind(sym) == Kind::Assoc;
         if FULL && w.kind(around) == Kind::Namespace {
             out.push_str(&w.path_of(around).replace("::", "."));
             out.push('.');
-        } else if FULL && w.kind(around).is_type() && self.depth <= MAX_DEPTH {
+        } else if (FULL || is_open) && w.kind(around).is_type() && self.depth <= MAX_DEPTH {
             self.depth += 1;
             self.declared(around, args, out);
             self.depth -= 1;

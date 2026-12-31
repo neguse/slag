@@ -1,0 +1,15 @@
+error[S0211]: the search for what the types here conform to does not come to an end
+ --> searches_without_an_end.slang:6:22
+  |
+6 | extension<T : IPart> T : ILink where Wrap<T> : ILink where T : IPart where T.Part == Wrap<T.Part>
+  |                      ^
+  |
+help: let the constraints of extensions ask about the type itself and about what is in it, and not about types that are made of it
+
+error[E30015]: the name 'missing' is not declared
+  --> searches_without_an_end.slang:15:22
+   |
+15 | int other() { return missing; }
+   |                      ^^^^^^^
+   |
+

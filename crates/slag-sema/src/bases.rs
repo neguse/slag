@@ -40,6 +40,13 @@ impl World {
         if !bases.is_empty() && self.kind(s) != Kind::Enum {
             self.check_ways_over_bases(s)?;
         }
+        // What an extension has is not found through a type that nobody knows, so everything would look as if it were missing.
+        if self.kind(s) == Kind::Extension && {
+            let target = self.type_of(s)?;
+            self.terms.has_error(target)
+        } {
+            return Ok(());
+        }
         let mut seen = Seen::default();
         for b in bases {
             let (t, at) = (self.type_of(b)?, self.syms[b].index);

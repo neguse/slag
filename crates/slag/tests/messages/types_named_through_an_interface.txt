@@ -1,0 +1,46 @@
+error[E30027]: 'Scalar' is not a member of 'IWhole.Part'
+ --> types_named_through_an_interface.slang:5:13
+  |
+5 | IWhole.Part.Scalar result<T : IWhole>(T.Scalar s) { return s; }
+  |             ^^^^^^
+  |
+help: each type that conforms to 'IWhole' has its own 'Part', so write the name of such a type in the place of 'IWhole'
+
+error[E30027]: 'Scalar' is not a member of 'IWhole.Part'
+ --> types_named_through_an_interface.slang:6:27
+  |
+6 | int parameter(IWhole.Part.Scalar s) { return 1; }
+  |                           ^^^^^^
+  |
+help: each type that conforms to 'IWhole' has its own 'Part', so write the name of such a type in the place of 'IWhole'
+
+error[E30027]: 'size' is not a member of 'IWhole.Part'
+ --> types_named_through_an_interface.slang:7:38
+  |
+7 | int method(IWhole.Part p) { return p.size(); }
+  |                                      ^^^^
+  |
+help: each type that conforms to 'IWhole' has its own 'Part', so write the name of such a type in the place of 'IWhole'
+
+error[E30027]: 'Scalar' is not a member of 'IWhole.Part'
+ --> types_named_through_an_interface.slang:8:28
+  |
+8 | struct Field { IWhole.Part.Scalar s; }
+  |                            ^^^^^^
+  |
+help: each type that conforms to 'IWhole' has its own 'Part', so write the name of such a type in the place of 'IWhole'
+
+error[E38029]: 'IWhole.Part' does not conform to 'IShaped', which the generic parameter asks for
+  --> types_named_through_an_interface.slang:11:25
+   |
+11 | int argument() { return only_shaped<IWhole.Part>(); }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: candidate: func only_shaped<T>() -> int
+  --> types_named_through_an_interface.slang:10:5
+   |
+10 | int only_shaped<T : IShaped>() { return 1; }
+   |     -----------
+   |
+
+numbers of notes: E40011
