@@ -920,6 +920,20 @@ impl Fx<'_> {
         };
         self.construct_directly(to, inner, span)
     }
+    /// A vector or a matrix of one number that is made from `n`, which is no number itself.
+    fn repeat_made(&mut self, to: TermId, n: NodeId, span: Span) -> Res<Option<NodeId>> {
+        let from = self.ty(n);
+        let Some((Shape::Vector(_) | Shape::Matrix(..), elem)) = self.w.shape(to) else {
+            return Ok(None);
+        };
+        let is_made = self.w.shape(from).is_none()
+            && (self.w.pointee(from).is_some() || self.has_exact_ctor(elem, from)?);
+        if !is_made {
+            return Ok(None);
+        }
+        let made = self.try_convert(n, elem, Site::Explicit)?;
+        Ok(made.map(|(v, _)| self.node(NodeKind::Splat(v), to, span)))
+    }
     /// `ty(value)` by a constructor or through the first field, without another conversion in it.
     fn construct_directly(&mut self, to: TermId, n: NodeId, span: Span) -> Res<Option<NodeId>> {
         match self.try_construct(to, &[n], span)? {
@@ -942,6 +956,13 @@ impl Fx<'_> {
         if self.w.shape(to).is_some() || self.w.is_class(to) || self.w.head(to).is_none() {
             return Ok(false);
         }
+        if self.has_exact_ctor(to, from)? {
+            return Ok(true);
+        }
+        let given = self.given(to)?;
+        Ok(given.is_some_and(|g| g.least <= 1 && g.types.first() == Some(&from)))
+    }
+    fn has_exact_ctor(&mut self, to: TermId, from: TermId) -> Res<bool> {
         for c in self.members(to, None, self.w.attrs.ctor)? {
             if c.proof.is_none()
                 && self.w.is_visible(c.sym, self.scope, self.unit)?
@@ -950,8 +971,7 @@ impl Fx<'_> {
                 return Ok(true);
             }
         }
-        let given = self.given(to)?;
-        Ok(given.is_some_and(|g| g.least <= 1 && g.types.first() == Some(&from)))
+        Ok(false)
     }
     /// The conversion that is meant when several of them cost the same.
     fn one_of(
@@ -1218,8 +1238,9 @@ impl Fx<'_> {
                 false => self.needs_new(to, span),
             };
         }
-        // An array is made from an array. `slangc` reads every other value as the list `{x}`.
-        if self.has_length(to) && self.cost_of(n, to, Site::Explicit)?.is_none() {
+        // An array is made from an array, and a matrix from a matrix or a number. `slangc` reads every other value as the list `{x}`.
+        let has_parts = self.has_length(to) || self.w.as_matrix(to).is_some();
+        if has_parts && self.cost_of(n, to, Site::Explicit)?.is_none() {
             let items = self.refs(&[n]);
             let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
             if self.fits(list, to)? {
@@ -1230,6 +1251,9 @@ impl Fx<'_> {
         if !any && self.cost_of(n, to, Site::Implicit)?.is_none() {
             if self.has_base_with_ctor(to)? {
                 return self.report_base_with_ctor(to, span);
+            }
+            if let Some(n) = self.repeat_made(to, n, span)? {
+                return Ok(n);
             }
             if let Some(n) = self.construct_from_converted(to, n, span)? {
                 return Ok(n);
