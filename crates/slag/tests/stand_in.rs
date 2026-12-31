@@ -404,8 +404,6 @@ fn only_a_derivative_divides_a_group_by_its_shape() {
 fn the_shader_model_of_the_code_decides_who_is_in_a_quad() {
     // Only shader model 6.6 and later have this attribute.
     let newer = "[WaveSize(4)]";
-    // The code has no instruction for it.
-    let idle = "float unused = ddx_fine(float(i));";
     for (lang, version, attribute, is_by_shape) in [
         // The oldest shader model that is enough is 6.0 for the first program, and 6.6 for the second.
         (Lang::Dxil, (0, 0), "", false),
@@ -420,23 +418,40 @@ fn the_shader_model_of_the_code_decides_who_is_in_a_quad() {
         (Lang::Hlsl, (0, 0), "", false),
         (Lang::Hlsl, (0, 0), newer, false),
     ] {
-        for (size, beside, below) in [
-            ([4, 4, 1], "", 4),
-            ([4, 4, 1], idle, 4),
-            ([8, 2, 1], "", 8),
-            ([2, 4, 2], "", 2),
-            ([16, 1, 1], "", 2),
+        for (size, below) in [
+            ([4, 4, 1], 4),
+            ([8, 2, 1], 8),
+            ([2, 4, 2], 2),
+            ([16, 1, 1], 2),
             // One row for each plane has no quads, and neither has one column.
-            ([4, 1, 4], "", 2),
-            ([1, 16, 1], "", 2),
-            ([1, 16, 1], idle, 2),
+            ([4, 1, 4], 2),
+            ([1, 16, 1], 2),
         ] {
-            let source = quads(size, attribute, beside);
+            let source = quads(size, attribute, "");
             let (codes, run) = both(&source, &with_version(lang, version));
             assert_eq!(codes, "", "{lang:?} {version:?} {source}");
             let wanted = seen_with(if is_by_shape { below } else { 2 });
             let seen = written(&run, |_| ());
             assert_eq!(seen, Ok(wanted), "{lang:?} {version:?} {source}");
+        }
+    }
+}
+
+/// The code has no instruction for a derivative that nobody needs, so Direct3D also takes a group that has no quads.
+/// The interpreter still runs the derivative, and must not end there because of the shape.
+#[test]
+fn a_shape_without_quads_does_not_end_a_run_for_newer_shader_models() {
+    let idle = "float unused = ddx_fine(float(i));";
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        for (size, below) in [([4, 4, 1], 4), ([1, 16, 1], 2)] {
+            let source = quads(size, "", idle);
+            let (codes, run) = both(&source, &with_version(lang, (6, 6)));
+            assert_eq!(codes, "", "{lang:?} {source}");
+            assert_eq!(
+                written(&run, |_| ()),
+                Ok(seen_with(below)),
+                "{lang:?} {source}"
+            );
         }
     }
 }
