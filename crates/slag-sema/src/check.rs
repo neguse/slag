@@ -400,9 +400,13 @@ impl<'w> Fx<'w> {
             let before = out.len();
             if kind.has_members() && s != self.scope {
                 let ty = self.w.this_type(s)?;
-                let this = match self.this {
-                    Some((owner, _)) if owner == s => Some(self.this_node(span)?),
-                    _ => None,
+                let is_own = self.this.is_some_and(|(owner, _)| owner == s);
+                // A lambda that asks for `this` takes it with it, and then it can no longer stand for a function.
+                let is_asked = is_own
+                    && (self.lambdas.is_empty() || !self.members(ty, None, name)?.is_empty());
+                let this = match is_asked {
+                    true => Some(self.this_node(span)?),
+                    false => None,
                 };
                 let found = self.members(ty, this, name)?;
                 out.extend(found);

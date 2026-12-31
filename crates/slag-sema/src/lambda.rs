@@ -95,7 +95,10 @@ impl Fx<'_> {
             result: None,
         });
         let params = self.ast.decls[self.w.syms[call].decl].params;
+        // The types of the parameters belong to the code around, so a name of the struct there does not take `this` with it.
+        let this = self.this.take();
         let params = self.lambda_params(call, params)?;
+        self.this = this;
         let root = self.stmt(body)?;
         self.report_uncovered();
         let around = self
