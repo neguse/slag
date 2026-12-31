@@ -830,6 +830,7 @@ fn guard(
         result_io: old.result_io,
         body: out.finish(),
         inline: old.inline,
+        library: old.library,
         span: old.span,
     }
 }

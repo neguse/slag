@@ -146,7 +146,8 @@ impl Expansion {
             let ty = self.module.globals[g].ty;
             let v = b.val(Op::Call, init.0, &[], ty);
             let at = self.module.global_addr(g);
-            b.emit(Op::Store, 0, &[at, v], &[]);
+            let store = b.emit(Op::Store, 0, &[at, v], &[]);
+            b.set_flags(store, flags::INITIAL);
         }
         let mut c = Copier::new(&old, b);
         for (i, v) in old.params().iter().enumerate() {

@@ -327,6 +327,7 @@ impl Expansion {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             note: None,
             span: Span::NONE,
         })
@@ -1050,6 +1051,7 @@ impl Expansion {
             // Its parameters say later which types it takes.
             body: Builder::new(types).finish(),
             inline: Inline::Free,
+            library: false,
             span: self.at,
         });
         let made = Made { func, at: self.at };

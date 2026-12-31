@@ -107,6 +107,7 @@ impl Expansion {
             result_io: None,
             body: body.finish(),
             inline: Inline::Free,
+            library: false,
             span: self.at,
         });
         self.assertions.push(Assertion {

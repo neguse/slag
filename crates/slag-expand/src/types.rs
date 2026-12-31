@@ -561,6 +561,7 @@ impl Expansion {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             note: None,
             span: slag_base::Span::NONE,
         });
@@ -587,7 +588,7 @@ impl Expansion {
             if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "result"));
         let mut attrs = List::new();
         let mut outside = None;
-        let (plain, span, block) = match w.terms.get(t) {
+        let (plain, span, block, declared) = match w.terms.get(t) {
             Term::Ref { sym, .. } => {
                 let block = (w.kind(sym) == Kind::Block).then_some(sym);
                 if w.kind(sym) == Kind::Struct {
@@ -597,9 +598,11 @@ impl Expansion {
                         outside = w.outside_of(sym, &self.program.target.has)?;
                     }
                 }
-                (Text::from(w.sym_name(sym)), w.syms[sym].span, block)
+                let span = w.syms[sym].span;
+                let declared = (!span.is_unknown()).then_some(DeclId(sym.0));
+                (Text::from(w.sym_name(sym)), span, block, declared)
             }
-            _ => (Text::new(), slag_base::Span::NONE, None),
+            _ => (Text::new(), slag_base::Span::NONE, None, None),
         };
         // No program can write the first two types, so the code has names that say what they are.
         let name = match block {
@@ -636,6 +639,7 @@ impl Expansion {
             memory: None,
             outside: outside.map(slag_base::Shared::new),
             keeps,
+            declared,
             note,
             span,
         });
@@ -802,6 +806,7 @@ impl Expansion {
                 access: w.payload_access(f),
                 native,
                 note,
+                made: loc.is_unknown(),
                 loc,
                 ..Field::new(name, ty)
             });

@@ -18,7 +18,10 @@ id!(
     /// A constant of one module. Equal constants have equal ids.
     ConstId,
     StructId,
-    GlobalId
+    GlobalId,
+    /// A declaration of the program.
+    /// Nothing but whether two of them are the same means anything.
+    DeclId
 );
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -990,7 +993,9 @@ pub struct Field {
     /// What the target calls it, when the program says so. The name is written as it is.
     pub native: Option<Name>,
     pub note: Option<NoteId>,
-    /// Where the program declares it. `NONE` for a field that the compiler made.
+    /// The compiler made it, and the program declares no such field.
+    pub made: bool,
+    /// Where the program declares it.
     pub loc: Loc,
 }
 
@@ -1046,6 +1051,7 @@ impl MemoryWords {
 }
 
 impl Field {
+    /// A field that the compiler makes.
     pub fn new(name: Name, ty: TypeId) -> Field {
         Field {
             name,
@@ -1058,6 +1064,7 @@ impl Field {
             access: None,
             native: None,
             note: None,
+            made: true,
             loc: Loc::NONE,
         }
     }
@@ -1073,6 +1080,11 @@ pub struct StructDef {
     pub outside: Option<Shared<Outside>>,
     /// The struct holds what a function keeps in memory for its reverse derivative.
     pub keeps: bool,
+    /// The declaration that the struct comes from.
+    /// A struct that the compiler made has none.
+    ///
+    /// One declaration can have become several structs: one for each list of generic arguments, and one for each way in which values lie in memory.
+    pub declared: Option<DeclId>,
     pub note: Option<NoteId>,
     /// Where the struct is declared, for messages.
     pub span: Span,

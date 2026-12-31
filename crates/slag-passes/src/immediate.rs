@@ -120,6 +120,7 @@ fn convert(
                 }),
                 outside: None,
                 keeps: false,
+                declared: None,
                 note: None,
                 span: Span::NONE,
             });

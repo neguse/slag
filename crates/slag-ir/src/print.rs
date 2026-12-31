@@ -17,6 +17,14 @@
 //! A name stands as it is when it is a word, and in quotes when it is anything else, such as `$"Pair<int>"` or `%3/"a b"`.
 //! `_` is the lack of a name, so a name that is only this sign has quotes, too.
 //! Items of a kind that have the same name, or none, are told apart by their number: `read#4`.
+//!
+//! `types` lists all types in the order of their numbers, because passes ask which types there are, and go through them in this order.
+//! Without the list, a type gets its number where it is first mentioned.
+//!
+//! What only a declaration in the source could tell has words of its own.
+//! `made` stands behind a struct, a field or a global that the program does not declare, and `of` before the struct that comes from the same declaration.
+//! `library` stands behind a function that comes with the compiler.
+//! These words and `types` are only in the text of [`print_all`].
 
 use crate::body::*;
 use crate::module::*;
@@ -35,7 +43,7 @@ pub struct Printer<'a, P: Expanded> {
     pub module: &'a Module<P>,
     pub names: &'a Names,
     out: Text,
-    /// Also writes what nobody looks for who reads a module: names of parameters that the body does not have, and other names of system values.
+    /// Also writes what nobody looks for who reads a module: the numbers of the types, which things the program does not declare itself, names of parameters that the body does not have, and other names of system values.
     tells_all: bool,
     /// Numbers given to values in the order in which they are printed.
     numbers: Table<ValueId, u32>,
@@ -272,9 +280,29 @@ impl<'a, P: Expanded> Printer<'a, P> {
     }
     fn module(&mut self) {
         let m = self.module;
+        if self.tells_all && !m.types.is_empty() {
+            self.put("types");
+            for (id, _) in m.types.iter() {
+                self.put(if id.0 == 0 { " " } else { ", " });
+                self.ty(id);
+            }
+            self.put("\n");
+        }
+        // The first struct of each declaration.
+        // The others name it.
+        let mut firsts: Map<DeclId, StructId> = Map::new();
         for (id, s) in m.structs.iter() {
             let name = self.struct_names[id.index()].clone();
             self.put(format_args!("struct {name} "));
+            match s.declared.map(|d| *firsts.get_or_insert_with(d, || id)) {
+                _ if !self.tells_all => {}
+                None => self.put("made "),
+                Some(first) if first != id => {
+                    let first = self.struct_names[first.index()].clone();
+                    self.put(format_args!("of {first} "));
+                }
+                Some(_) => {}
+            }
             if s.note.is_some() {
                 self.note(s.note);
                 self.put(" ");
@@ -324,6 +352,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 if let Some(n) = f.native {
                     self.put(format_args!(" native {:?}", self.names.get(n)));
                 }
+                // All fields of a struct that the compiler made are like that.
+                let is_told = self.tells_all && f.made && s.declared.is_some();
+                self.put(if is_told { " made" } else { "" });
                 self.note(f.note);
             }
             self.put(" }\n");
@@ -374,6 +405,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }
+            let is_told = self.tells_all && g.made;
+            self.put(if is_told { " made" } else { "" });
             self.note(g.note);
             self.put("\n");
         }
@@ -683,6 +716,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
             Inline::Always => self.put(" inline"),
             Inline::Exported(stages) => self.put(format_args!(" export {stages}")),
         }
+        let is_told = self.tells_all && f.library;
+        self.put(if is_told { " library" } else { "" });
         self.put(" {\n");
         self.region(&f.body, f.body.root, 1);
         self.put("}\n");

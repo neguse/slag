@@ -100,6 +100,8 @@ pub mod flags {
     pub const COHERENT: u16 = 1;
     /// `store`, in a program before its passes: all arithmetic that leads to the value has to be [`PRECISE`].
     pub const EXACT: u16 = 2;
+    /// `store`, in a program before its passes: it gives a variable outside of functions the value of its declaration, before the shader starts.
+    pub const INITIAL: u16 = 4;
     /// `tex_store`, for the interpreter and in a program before its passes: the source names only some components, and the others have to stay as they are.
     pub const PART: u16 = 2;
     /// `unreachable`, in generic code: the source ends the function here without the value that it has to return.

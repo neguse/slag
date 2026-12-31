@@ -33,6 +33,7 @@ pub fn wrap(m: &mut Module<Mono>, lang: Lang) -> List<(TypeId, TypeId)> {
                     memory: None,
                     outside: None,
                     keeps: false,
+                    declared: None,
                     note: None,
                     span: Span::NONE,
                 });

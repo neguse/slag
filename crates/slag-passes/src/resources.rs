@@ -443,6 +443,7 @@ impl Splitter<'_> {
                 keeps: false,
                 span: Span::NONE,
                 note: None,
+                declared: None,
             });
             let mut calls = data.iter().map(|(g, _)| m.globals[*g].called);
             let called = calls.find_map(|c| c);
@@ -464,6 +465,7 @@ impl Splitter<'_> {
                 semantic: None,
                 name: self.names.add(var),
                 ty,
+                made: true,
                 kind: GlobalKind::Param,
                 space: Space::Handle,
                 init: None,
@@ -710,6 +712,7 @@ impl Splitter<'_> {
             result_io: f.result_io,
             body: c.out.finish(),
             inline: f.inline,
+            library: f.library,
             span: f.span,
         }
     }

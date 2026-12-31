@@ -74,6 +74,7 @@ pub fn separate(m: &mut Module<Mono>, lang: Lang, names: &mut Names) {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             span: Span::NONE,
             note: None,
         });

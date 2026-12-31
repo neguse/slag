@@ -70,6 +70,7 @@ fn carrier(m: &mut Module<Mono>, names: &mut Names, g: GlobalId) -> Val {
         memory: None,
         outside: None,
         keeps: false,
+        declared: None,
         span: Span::NONE,
         note: None,
     });

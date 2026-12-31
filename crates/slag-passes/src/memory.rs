@@ -594,6 +594,7 @@ impl Context<'_> {
                     offset: Some(offset),
                     coherent: f.coherent,
                     memory_words: f.memory_words,
+                    made: f.made,
                     loc: f.loc,
                     ..Field::new(f.name, ty)
                 });
@@ -753,6 +754,7 @@ impl Context<'_> {
             }),
             outside: None,
             keeps: false,
+            declared: None,
             note: None,
             span: Span::NONE,
         });

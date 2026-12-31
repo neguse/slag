@@ -145,6 +145,7 @@ impl Edges {
         });
         let params = params.collect();
         e.m.funcs.push(Func {
+            library: false,
             name: names.add("f"),
             params,
             result: int,

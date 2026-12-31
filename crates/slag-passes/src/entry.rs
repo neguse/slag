@@ -921,6 +921,7 @@ impl Context<'_> {
             called: None,
             semantic: None,
             name,
+            made: true,
             ty,
             kind: GlobalKind::Shared,
             space: Space::Payload,
@@ -1050,6 +1051,7 @@ impl Context<'_> {
             body,
             inline: Inline::Free,
             span: s.span,
+            library: false,
         });
         let setup = Setup {
             patch: None,
@@ -2258,6 +2260,7 @@ impl Context<'_> {
             fields: list,
             memory: None,
             outside: None,
+            declared: None,
             keeps: false,
             span,
             note: None,
@@ -2675,6 +2678,7 @@ pub(crate) fn variable(name: Name, ty: TypeId, kind: GlobalKind, io: Option<Io>)
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
+        made: true,
         exchange: None,
         is_kept: false,
         called: None,

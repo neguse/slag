@@ -237,6 +237,8 @@ pub struct Global {
     pub semantic: Option<Name>,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
+    /// A pass made it, and the program declares no such variable.
+    pub made: bool,
     pub note: Option<NoteId>,
     pub span: Span,
 }
@@ -279,7 +281,9 @@ pub struct Func<P: Phase> {
     pub result_io: Option<Io>,
     pub body: Body<P>,
     pub inline: Inline,
-    /// A function that comes with the compiler has none. Its instructions have the place of the call that asked for it first.
+    /// It comes with the compiler, so nobody who reads the program knows its code.
+    /// Its instructions have the place of the call that asked for it first.
+    pub library: bool,
     pub span: Span,
 }
 
@@ -618,6 +622,7 @@ impl<P: Expanded> Module<P> {
                         root: f.body.root,
                     },
                     inline: f.inline,
+                    library: f.library,
                     span: f.span,
                 })
                 .collect(),

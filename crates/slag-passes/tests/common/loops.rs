@@ -72,6 +72,7 @@ fn functions(seed: u64, count: usize, names: &mut Names) -> Module<Mono> {
         };
         let params = (0..4).map(param).collect();
         l.m.funcs.push(Func {
+            library: false,
             name: names.add(&format!("f{k}")),
             params,
             result: int,

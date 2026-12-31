@@ -149,6 +149,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         let s = m.structs.push(StructDef {
             outside: None,
             keeps: false,
+            declared: None,
             name: names.add(n),
             fields: fields.into(),
             memory: None,
@@ -175,6 +176,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         ]);
     }
     let out = m.globals.push(Global {
+        made: false,
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
@@ -253,6 +255,7 @@ pub fn entry_point(m: &mut Module<Mono>, names: &mut Names, body: Body<Mono>) {
         result_io: None,
         body,
         inline: Inline::Free,
+        library: false,
         span: slag_base::Span::NONE,
     });
     m.entries.push(EntryPoint {
@@ -270,6 +273,7 @@ pub fn entry_point(m: &mut Module<Mono>, names: &mut Names, body: Body<Mono>) {
 
 pub fn global(name: slag_base::Name, ty: TypeId, kind: GlobalKind, space: Space) -> Global {
     Global {
+        made: false,
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
@@ -298,6 +302,7 @@ impl Gen<'_> {
             let s = m.structs.push(StructDef {
                 outside: None,
                 keeps: false,
+                declared: None,
                 name: names.add(n),
                 fields: fields
                     .iter()
@@ -685,6 +690,7 @@ impl Gen<'_> {
         let s = self.m.structs.push(StructDef {
             outside: None,
             keeps: false,
+            declared: None,
             name: self.names.add("Result"),
             fields: [
                 Field::new(self.names.add("tag"), uint),
@@ -775,6 +781,7 @@ impl Gen<'_> {
             let s = m.structs.push(StructDef {
                 outside: None,
                 keeps: false,
+                declared: None,
                 name: names.add(n),
                 fields: fields
                     .iter()
@@ -863,6 +870,7 @@ impl Gen<'_> {
             }
             let has = m.has_resource(ty);
             let g = m.globals.push(Global {
+                made: false,
                 format: Format::UNKNOWN,
                 coherent: false,
                 memory_words: MemoryWords::default(),
@@ -925,6 +933,7 @@ impl Gen<'_> {
         let kit = m.structs.push(StructDef {
             outside: None,
             keeps: false,
+            declared: None,
             name: self.names.add("Kit"),
             fields: fields.into_iter().collect(),
             memory: None,
@@ -1202,6 +1211,7 @@ impl Gen<'_> {
         }
         let b = std::mem::replace(&mut self.b, Builder::new(&[]));
         self.m.funcs.push(Func {
+            library: false,
             name: self.names.add(&format!("f{k}")),
             params,
             result: self.result,

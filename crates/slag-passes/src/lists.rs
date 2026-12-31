@@ -163,6 +163,7 @@ pub fn wrap(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             note: None,
             span: Span::NONE,
         });

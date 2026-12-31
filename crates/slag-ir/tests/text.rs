@@ -616,13 +616,66 @@ fn only_the_whole_text_has_names_that_nobody_looks_for() {
     let shown: Vec<_> = params.iter().map(|p| names.get(p.name)).collect();
     assert_eq!(shown, ["x", "a b", ""]);
     assert_eq!(names.get(params[1].io.unwrap().semantic), "sv_position");
-    assert_eq!(&*print_all(&m, &names), source);
+    let whole = print_all(&m, &names);
+    assert_eq!(whole.strip_prefix("types float, void\n"), Some(source));
     let short =
         "fn f(%0: float, %1/y: float sys(SV_Position 0), %2/z: float sys(SV_Target 0)) -> void {
   return
 }
 ";
     assert_eq!(&*print(&m, &names), short);
+}
+
+/// The passes ask for these things, and the places of the source, which could tell them as well, are not in a text.
+#[test]
+fn the_whole_text_says_what_the_program_does_not_declare() {
+    let source = "types int, void, float, $Pair#0, ptr<private, int>, ptr<private, float>
+struct Pair#0 { x: int, y: float made }
+struct Pair#1 of Pair#0 { x: float, y: float made }
+struct Tuple made { x: int }
+static @sum: int in private = int(0)
+static @kept: float in private made
+fn begin() -> void {
+  store!4 @sum, int(1)
+  return
+}
+fn helper() -> void library {
+  return
+}
+";
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(source, &mut names).unwrap();
+    assert_eq!(&*print_all(&m, &names), source);
+    // They have the numbers of the list, and not of the order in which the text mentions them.
+    let first: Vec<Type> = m.types.iter().map(|(_, t)| t).take(3).collect();
+    let [int, float] = [Scalar::I32, Scalar::F32].map(Type::Scalar);
+    assert_eq!(first, [int, Type::Void, float]);
+    let declared: Vec<_> = m.structs.iter().map(|(_, s)| s.declared).collect();
+    assert!(declared[0].is_some() && declared[0] == declared[1] && declared[2].is_none());
+    let made = m.structs.iter().flat_map(|(_, s)| s.fields.iter());
+    let made: Vec<bool> = made.map(|f| f.made).collect();
+    assert_eq!(made, [false, true, false, true, true]);
+    let made: Vec<bool> = m.globals.iter().map(|(_, g)| g.made).collect();
+    assert_eq!(made, [false, true]);
+    let library: Vec<bool> = m.funcs.iter().map(|(_, f)| f.library).collect();
+    assert_eq!(library, [false, true]);
+    // For who reads a module, these words would only be in the way.
+    let short = print(&m, &names);
+    let words = ["types", "made", "library", " of "];
+    assert!(!words.iter().any(|w| short.contains(w)), "{short}");
+}
+
+#[test]
+fn a_struct_has_the_declaration_of_one_before_it() {
+    for source in [
+        "struct A of B { x: int } struct B { x: int }",
+        "struct A of A { x: int }",
+        "struct A of C { x: int }",
+        "struct B made { x: int } struct A of B { x: int }",
+    ] {
+        let e = parse::<Mono>(source, &mut Names::new()).unwrap_err();
+        assert!(e.what.contains("struct"), "{source}: {e}");
+    }
 }
 
 #[test]

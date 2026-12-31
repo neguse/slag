@@ -262,6 +262,7 @@ pub fn struct_for(m: &mut Module<Mono>, names: &mut Names, of: TypeId) -> TypeId
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             span: Span::NONE,
             note: None,
         }),

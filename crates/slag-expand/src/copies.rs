@@ -50,6 +50,7 @@ impl Expansion {
             result_io: None,
             body: b.finish(),
             inline: Inline::Free,
+            library: false,
             span,
         });
         let copy = self.module.globals.push(Global {
@@ -68,6 +69,7 @@ impl Expansion {
             bindings: List::new(),
             io: None,
             entry: None,
+            made: false,
             note: None,
             span,
         });

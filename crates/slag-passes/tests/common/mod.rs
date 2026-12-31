@@ -8,7 +8,7 @@ pub mod host;
 pub mod loops;
 pub mod random;
 
-use slag_base::{Diags, Names};
+use slag_base::{Diags, Loc, Names};
 use slag_ir::*;
 use slag_layout::Options;
 use slag_passes::{Prepared, Wishes, prepare};
@@ -28,6 +28,15 @@ pub fn read(text: &str) -> (Module<Mono>, Names) {
     let problems = verify(&m, &names);
     assert!(problems.is_empty(), "{problems:#?}");
     (m, names)
+}
+
+/// Says that all instructions come from this place, as the copies of one do. A text says nothing about places.
+pub fn put_all_at(m: &mut Module<Mono>, place: Loc) {
+    for (_, f) in m.funcs.iter_mut() {
+        for (_, i) in f.body.insts.iter_mut() {
+            i.loc = place;
+        }
+    }
 }
 
 /// A target whose devices take every version of its language.

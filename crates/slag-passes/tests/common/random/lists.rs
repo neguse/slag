@@ -82,6 +82,7 @@ impl Gen<'_> {
     fn record(&mut self, name: &str, fields: &[(&str, TypeId)]) -> TypeId {
         let fields = fields.iter();
         let s = StructDef {
+            declared: None,
             outside: None,
             keeps: false,
             name: self.names.add(name),

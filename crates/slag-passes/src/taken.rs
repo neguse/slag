@@ -228,6 +228,7 @@ impl Taker<'_, '_> {
             is_kept: false,
             called: None,
             semantic: None,
+            made: false,
             note: None,
         });
         GlobalId((self.t.globals.len() + self.globals.len() - 1) as u32)

@@ -277,6 +277,7 @@ impl Expansion {
             bindings: List::new(),
             io,
             entry: None,
+            made: false,
             note,
             span: data.span,
         };
@@ -550,6 +551,7 @@ impl Expansion {
                 bindings: List::new(),
                 io: None,
                 entry: Some(id),
+                made: false,
                 note,
                 span: p.span,
             });
@@ -583,6 +585,7 @@ impl Expansion {
             result_io: None,
             body: body.finish(),
             inline: Inline::Free,
+            library: false,
             span,
         });
         self.module.entries.push(EntryPoint {
@@ -724,6 +727,7 @@ impl Expansion {
             bindings: List::new(),
             io: None,
             entry: None,
+            made: false,
             note: None,
             span: at,
         })

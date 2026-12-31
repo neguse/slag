@@ -1091,6 +1091,7 @@ impl Expansion {
             result_io: None,
             body: Builder::new(&[]).finish(),
             inline: Inline::Free,
+            library: w.comes_with_compiler(sym),
             span: match w.comes_with_compiler(sym) {
                 true => Span::NONE,
                 false => w.syms[sym].span,
@@ -1142,6 +1143,7 @@ impl Expansion {
             let old = &self.module.funcs[f];
             self.module.funcs[f] = Func {
                 name: old.name,
+                library: old.library,
                 span: old.span,
                 ..func
             };
@@ -1345,6 +1347,7 @@ impl Expansion {
             result_io: None,
             body,
             inline,
+            library: false,
             span: generic.span,
         }))
     }

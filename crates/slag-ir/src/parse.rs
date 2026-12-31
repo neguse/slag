@@ -391,6 +391,7 @@ impl<P: Expanded> Parser<'_, P> {
                         memory: None,
                         outside: None,
                         keeps: false,
+                        declared: None,
                         note: None,
                         span: Span::NONE,
                     });
@@ -431,6 +432,13 @@ impl<P: Expanded> Parser<'_, P> {
     fn item(&mut self) -> R<()> {
         let w = self.word()?;
         match &*w {
+            "types" => {
+                self.ty()?;
+                while self.eat(',') {
+                    self.ty()?;
+                }
+                Ok(())
+            }
             "struct" => self.struct_item(),
             "fn" => self.func(),
             "entry" => self.entry(),
@@ -459,6 +467,7 @@ impl<P: Expanded> Parser<'_, P> {
         let Some(&id) = self.structs.get(&label) else {
             return self.fail("a struct");
         };
+        let declared = self.declaration(id)?;
         let note = self.note()?;
         let keeps = self.eat_word("keeps");
         let mut memory = None;
@@ -509,6 +518,7 @@ impl<P: Expanded> Parser<'_, P> {
                 let name = self.string()?;
                 f.native = Some(self.names.add(&name));
             }
+            f.made = self.eat_word("made") || declared.is_none();
             f.note = self.note()?;
             fields.push(f);
             self.eat(',');
@@ -516,9 +526,25 @@ impl<P: Expanded> Parser<'_, P> {
         self.m.structs[id].fields = fields;
         self.m.structs[id].memory = memory;
         self.m.structs[id].keeps = keeps;
+        self.m.structs[id].declared = declared;
         self.m.structs[id].note = note;
         self.m.structs[id].outside = (outside != Outside::default()).then(|| Shared::new(outside));
         Ok(())
+    }
+    /// The declaration behind a struct: `made` for none, `of` for that of a struct from before, and otherwise one of its own.
+    fn declaration(&mut self, id: StructId) -> R<Option<DeclId>> {
+        if self.eat_word("made") {
+            return Ok(None);
+        }
+        if !self.eat_word("of") {
+            return Ok(Some(DeclId(id.0)));
+        }
+        let label = self.label()?;
+        let first = self.structs.get(&label).filter(|first| **first < id);
+        match first.and_then(|&first| self.m.structs[first].declared) {
+            Some(d) => Ok(Some(d)),
+            None => self.fail_back("a struct from before that the program declares"),
+        }
     }
     /// `read(caller, anyhit)`: a set of stages that use a field of a payload.
     fn stages_of(&mut self, word: &str) -> R<Option<u8>> {
@@ -731,6 +757,7 @@ impl<P: Expanded> Parser<'_, P> {
             bindings: List::new(),
             io: None,
             entry: None,
+            made: false,
             note: None,
             span: Span::NONE,
         };
@@ -779,6 +806,7 @@ impl<P: Expanded> Parser<'_, P> {
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }
+        g.made = self.eat_word("made");
         g.note = self.note()?;
         self.m.globals.push(g);
         Ok(())
@@ -1200,6 +1228,7 @@ impl<P: Expanded> Parser<'_, P> {
         } else {
             Inline::Free
         };
+        let library = self.eat_word("library");
         self.values.clear();
         self.targets.clear();
         let mut b = Builder::new(&tys);
@@ -1216,6 +1245,7 @@ impl<P: Expanded> Parser<'_, P> {
             result_io,
             body: b.finish(),
             inline,
+            library,
             span: Span::NONE,
         });
         Ok(())

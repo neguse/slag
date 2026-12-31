@@ -176,6 +176,7 @@ impl Replace<'_> {
             result_io: None,
             body: out.finish(),
             inline: Inline::Free,
+            library: self.x.module.funcs[f].library,
             span: self.x.module.funcs[f].span,
         });
         self.x.without_packs.insert(f, new);

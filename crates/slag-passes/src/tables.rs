@@ -43,6 +43,7 @@ pub fn table(name: Name, ty: TypeId, init: ConstId) -> Global {
         is_kept: false,
         called: None,
         semantic: None,
+        made: true,
         entry: None,
         note: None,
         span: Span::NONE,

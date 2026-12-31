@@ -39,6 +39,7 @@ pub fn settle(m: &mut Module<Mono>, lang: Lang, diags: &mut Diags) {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             note: None,
             span: Span::NONE,
         });

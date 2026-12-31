@@ -44,6 +44,7 @@ pub fn compact<P: Expanded, Q: Expanded>(m: &Module<P>, order: &[FuncId]) -> Mod
             result_io: f.result_io,
             body,
             inline: f.inline,
+            library: f.library,
             span: f.span,
         });
     }

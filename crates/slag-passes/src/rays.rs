@@ -261,6 +261,7 @@ impl Places {
             memory: None,
             outside: None,
             keeps: false,
+            declared: None,
             span: Span::NONE,
             note: None,
         });
@@ -277,6 +278,7 @@ impl Places {
             is_kept: false,
             called: None,
             semantic: None,
+            made: true,
             name,
             ty,
             kind: GlobalKind::Static,
@@ -529,6 +531,7 @@ impl Places {
                     memory: None,
                     outside: None,
                     keeps: false,
+                    declared: None,
                     span: Span::NONE,
                     note: None,
                 });
