@@ -31,5 +31,6 @@ mod rays;
 mod reflection;
 mod spelling;
 mod stages;
+mod stand_in;
 mod targets;
 mod versions;

@@ -9,7 +9,7 @@
 //! Only the passes and the emitter of the target know that, and a second list would soon say something else.
 
 use crate::output::{self, Output, Reflected};
-use crate::{CodeTarget, Job, Lines, Runnable, Status, Target};
+use crate::{CodeTarget, Job, Runnable, Status, Target};
 use slag_base::{Diags, Names, Shared};
 use slag_interp::{self as interp, Memory};
 use slag_ir::{Lang, Module, Mono, Need, Platform, Room, Rules, Space};
@@ -67,6 +67,8 @@ pub(crate) fn ready(
 
 impl Target {
     /// The target that has to take the program before the interpreter runs it in the place of that target.
+    ///
+    /// It has the options of the host, although nobody sees the code. Any of them can decide what the target takes.
     pub(crate) fn judge(&self) -> Option<Target> {
         let Target::Interpreter(t) = self else {
             return None;
@@ -76,8 +78,6 @@ impl Target {
                 // A run starts one entry point, so it does not matter whether they fit into one file.
                 separate: !t.library,
                 only_layout: false,
-                // Nobody sees the code.
-                lines: Lines::None,
                 ..t.clone()
             })
         })

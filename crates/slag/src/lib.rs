@@ -635,7 +635,11 @@ impl Session {
         per_call: Option<u64>,
         trusts: bool,
     ) -> ((Status, Diags, List<Output>), bool) {
-        let shows_variables = |t: &Target| matches!(t, Target::Code(t) if t.shows_variables());
+        // A run in the place of a target has the code of this target made first.
+        let shows_variables = |t: &Target| match t {
+            Target::Code(t) | Target::Interpreter(t) => t.shows_variables(),
+            Target::None | Target::Preprocessed => false,
+        };
         let reading = Reading {
             search: request.search.clone(),
             defines: request.defines.clone(),
