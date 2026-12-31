@@ -307,6 +307,14 @@ fn only_before_the_back_half(m: &Module<Mono>, names: &Names) -> List<Text> {
             ));
         }
     }
+    for (_, s) in m.structs.iter() {
+        // A field without bytes lies where the next one does, and then only the names tell the passes which one an address leads to.
+        let mut seen = Set::new();
+        if let Some(f) = s.fields.iter().find(|f| !seen.insert(f.name)) {
+            let (name, field) = (names.get(s.name), names.get(f.name));
+            problems.push(text!("struct {name}: two fields have the name '{field}'"));
+        }
+    }
     for &c in slag_ir::used_constants(m).iter() {
         if let &Const::Zero(t) | &Const::Undef(t) = m.consts.get(c)
             && is_lost(t)

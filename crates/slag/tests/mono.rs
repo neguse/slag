@@ -220,6 +220,12 @@ entry fragment \"main\" main
     for (old, new, problem) in [
         (
             "param @many: float in uniform",
+            "param @many: float in uniform
+struct Two { a: float[0], a: float }",
+            "two fields have the name 'a'",
+        ),
+        (
+            "param @many: float in uniform",
             "param @many: float in handle",
             memory,
         ),
