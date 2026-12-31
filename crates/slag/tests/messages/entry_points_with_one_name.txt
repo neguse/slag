@@ -1,0 +1,33 @@
+warning[E40100]: the entry point 'main' cannot keep its name in Metal, and is called 'main_0'
+  --> entry_points_with_one_name.slang:10:8
+   |
+10 | Corner main(uint i : SV_VertexID)
+   |        ^^^^
+   |
+help: choose another name, or give the pipeline 'main_0'
+note: only for metal
+
+warning[E40100]: the entry point 'main' cannot keep its name in Metal, and is called 'main_1'
+  --> entry_points_with_one_name.slang:16:8
+   |
+16 | float4 main(Corner c) : SV_Target
+   |        ^^^^
+   |
+help: choose another name, or give the pipeline 'main_1'
+note: only for metal
+
+error[E55204]: the code would have two entry points with the name 'main'
+  --> entry_points_with_one_name.slang:16:8
+   |
+16 | float4 main(Corner c) : SV_Target
+   |        ^^^^
+   |
+note: the other one is here
+  --> entry_points_with_one_name.slang:10:8
+   |
+10 | Corner main(uint i : SV_VertexID)
+   |        ----
+   |
+help: rename one of them, or ask for a code of its own for each entry point
+note: only for hlsl, dxil, wgsl
+

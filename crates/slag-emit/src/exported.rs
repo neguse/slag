@@ -3,8 +3,10 @@
 //! The linkers for HLSL, MSL and GLSL find a function by its name and the types of its parameters, and they know a struct by its name.
 //! So both keep the names that they have in the source, where the language allows it.
 
+use crate::limits::BEYOND;
+use crate::text::names::is_reserved;
 use crate::text::{Kind, Namer, Renamed, is_usable, is_usable_for_function};
-use slag_base::{Diag, Diags, List, Map, Names, Set, Span, Text, list, text};
+use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Text, list, text};
 use slag_ir::*;
 
 /// The names, which nothing else in the output may have.
@@ -152,6 +154,42 @@ pub fn check_matrices(m: &Module<Target>, lang: Lang, names: &Names, diags: &mut
                 .here("a struct or an array that it takes or gives has a matrix of 'bool'");
             diags.push(d);
         }
+    }
+}
+
+/// Refuses a second entry point with a name by which a pipeline already finds another one in the same code.
+///
+/// `entry_name` is the name that all of them get, if the host wants one.
+/// Only a pipeline for SPIR-V says the stage together with the name.
+pub fn check_entries(
+    m: &Module<Target>,
+    lang: Lang,
+    entries: &[EntryId],
+    entry_name: Option<Name>,
+    names: &Names,
+    diags: &mut Diags,
+) {
+    let mut found: Map<(&str, Option<Stage>), Span> = Map::new();
+    for &e in entries {
+        let e = &m.entries[e];
+        let name = names.get(entry_name.unwrap_or(e.name));
+        // A text cannot use such a name, and gives each of them another one.
+        if matches!(lang, Lang::Metal | Lang::Wgsl | Lang::Hlsl) && is_reserved(lang, name) {
+            continue;
+        }
+        let stage = (lang == Lang::Spirv).then_some(e.stage);
+        let span = m.funcs[e.func].span;
+        let Some(first) = found.insert((name, stage), span) else {
+            continue;
+        };
+        let what = text!("the code would have two entry points with the name '{name}'");
+        let help = "rename one of them, or ask for a code of its own for each entry point";
+        let mut d = Diag::error(BEYOND, span, what).help(help);
+        // Two forms of one generic function are at the same place.
+        if first != span {
+            d = d.note(first, "the other one is here");
+        }
+        diags.push(d);
     }
 }
 

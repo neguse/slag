@@ -198,6 +198,7 @@ pub fn emit(
     let m = whole.as_ref().unwrap_or(m);
     let before = diags.errors();
     exported::check_matrices(m, Lang::Dxil, names, diags);
+    exported::check_entries(m, Lang::Dxil, entries, options.entry_name, names, diags);
     crate::limits::nodes_beside_matrices(m, entries, diags);
     if diags.errors() != before {
         return None;

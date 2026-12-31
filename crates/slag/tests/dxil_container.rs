@@ -795,7 +795,10 @@ namespace b { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
     let page =
         crate::common::pages(&crate::common::session(&[("main.slang", source)]).compile(&request));
     assert!(page.contains("error[E55204]"), "{page}");
-    assert!(page.contains("have the name 'main'"), "{page}");
+    assert!(
+        page.contains("two entry points with the name 'main'"),
+        "{page}"
+    );
 }
 
 #[test]

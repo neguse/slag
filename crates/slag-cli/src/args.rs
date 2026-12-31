@@ -608,6 +608,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     }
     let has_targets = !out.targets.is_empty();
     outputs::assign(&mut out.targets, &common, paths)?;
+    // The same function again goes on with the one before it, as for `slangc`. With a file for each, somebody wants it twice.
+    if out.targets.iter().all(|t| t.outputs.len() < 2) {
+        entries.dedup();
+    }
     let runs = matches!(out.action, Action::RunMain | Action::RunJob(_));
     outputs::check_targets(&out.targets, &common, runs, &mut out.warnings)?;
     if has_targets || out.action == Action::Write {
@@ -712,6 +716,19 @@ mod tests {
             assert!(matches!(parse(args), Err(Bad::Wrong(31, _))), "{args}");
         }
         parse("a.slang -profile cs_6_5 -entry m -stage compute").unwrap();
+    }
+
+    #[test]
+    fn the_same_entry_again_is_one_entry() {
+        let twice = "a.slang -entry m -stage compute -entry m -stage compute -target spirv";
+        let count = |args: &str| parse(args).unwrap().request.entries.len();
+        assert_eq!(count(twice), 1);
+        assert_eq!(count(&format!("{twice} -o a.spv")), 1);
+        assert_eq!(count(&format!("{twice} -o a.spv -o b.spv")), 2);
+        assert_eq!(
+            count("a.slang -entry m -specialize A -entry m -specialize B -target spirv"),
+            2
+        );
     }
 
     #[test]

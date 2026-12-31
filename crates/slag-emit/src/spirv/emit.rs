@@ -15,6 +15,7 @@ use super::system::BuiltInKey;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
 use crate::Length;
+use crate::exported;
 use crate::formats::{named_format, unusual_format};
 use crate::hits::{Vendor, location};
 use slag_base::*;
@@ -172,6 +173,16 @@ pub fn emit(
         ));
         return None;
     }
+    let before = diags.errors();
+    exported::check_entries(
+        module,
+        Lang::Spirv,
+        entries,
+        options.entry_name,
+        names,
+        diags,
+    );
+    let has_names = diags.errors() == before;
     let mut e = Emitter {
         m: module,
         names,
@@ -236,7 +247,7 @@ pub fn emit(
     if e.w.overflow {
         e.unsupported(TOO_LONG);
     }
-    if e.failed {
+    if e.failed || !has_names {
         return None;
     }
     let addresses =

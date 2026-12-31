@@ -1404,6 +1404,40 @@ fn a_block_of_push_constants_counts_only_where_it_is_read() {
     }
 }
 
+/// Two forms of a generic function have the same name, and a pipeline could name neither of them.
+#[test]
+fn entry_points_with_one_name_need_a_code_each() {
+    let source = "RWStructuredBuffer<uint> b;
+interface IPlace { static const uint place; }
+struct First : IPlace { static const uint place = 0; }
+struct Second : IPlace { static const uint place = 1; }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void mark<P : IPlace>() { b[P.place] = 1; }";
+    let twice = [("mark", Stage::Compute); 2];
+    for (lang, _) in LANGS {
+        let compile = |separate| {
+            let mut r = request_for("m.slang", &twice, &[lang]);
+            for (e, argument) in r.entries.iter_mut().zip(["First", "Second"]) {
+                e.arguments.push(text(argument));
+            }
+            let Target::Code(t) = &mut r.targets[0] else {
+                unreachable!()
+            };
+            t.separate = separate;
+            session(&[("m.slang", source)]).compile(&r)
+        };
+        let together = compile(false);
+        let refused = if lang == Lang::Glsl {
+            "S0001"
+        } else {
+            "E55204"
+        };
+        assert_eq!(codes(&together), [refused], "{lang:?}");
+        let each = compile(true);
+        assert_eq!(each.status, Status::Ok, "{lang:?}: {}", pages(&each));
+        assert_eq!(each.outputs[0].code.len(), 2);
+    }
+}
+
 /// The host can ask for other names in the code, but a diagnostic is for whoever writes the source.
 #[test]
 fn diagnostics_say_the_names_of_the_source() {

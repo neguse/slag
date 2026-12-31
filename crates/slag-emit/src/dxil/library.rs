@@ -58,7 +58,6 @@ pub struct About {
     pub name: Text,
     /// The name by which others find it.
     pub linked: Text,
-    pub span: Span,
     pub kind: u32,
     /// The kinds of shaders in which it can run, as the bits of their numbers.
     pub kinds: u32,
@@ -143,7 +142,6 @@ impl Emitter<'_> {
             about: About {
                 name: self.name.into(),
                 linked: code.name.clone(),
-                span: self.func.span,
                 kind,
                 kinds,
                 features: feature_bits(flags & !OF_MODULE) | more,
@@ -384,16 +382,6 @@ impl Emitter<'_> {
 
 /// Puts the functions of a library together.
 pub fn finish(mut e: Emitter, mut all: List<Made>) -> Option<Finished> {
-    for (k, made) in all.iter().enumerate() {
-        let name = &made.about.linked;
-        if all[..k].iter().any(|o| o.about.linked == *name) {
-            e.loc = made.about.span.start;
-            e.exceeds(
-                text!("two entry points of a library have the name '{name}'"),
-                "rename one of them, or ask for a code of its own for each entry point",
-            );
-        }
-    }
     for (k, r) in e.bound.records.iter_mut().enumerate() {
         r.is_used = all.iter().any(|made| made.used.contains(&(k as u32)));
     }

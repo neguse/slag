@@ -110,6 +110,17 @@ pub fn emit(
     diags: &mut Diags,
 ) -> Option<Text> {
     let before = diags.errors();
+    // A GLSL file has no second entry point, whatever its name is.
+    if platform.lang != Lang::Glsl {
+        exported::check_entries(
+            module,
+            platform.lang,
+            entries,
+            options.entry_name,
+            names,
+            diags,
+        );
+    }
     match platform.lang {
         Lang::Glsl => crate::pushed::check(module, entries, "Vulkan", names, diags),
         Lang::Wgsl => {
