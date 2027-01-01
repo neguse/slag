@@ -300,6 +300,34 @@ fn variables_can_start_with_zeros() {
     assert_eq!(printed, "0 0.000000 0\n5 0\n0 0 0\n9 0\n0 5\n0 0\n6\n");
 }
 
+const BELOW: &str = "interface IThing { }
+struct Root { float a; }
+struct Flat { float a; int b = 2; __init<let N : int = 3>(int x = 3) { b = x + 70; } }
+struct Leaf : Root { int b = 2; __init<let N : int = 3>(int x = 3) { b = x + 70; } }
+struct Thing : IThing { float a; int b = 2; __init<let N : int = 3>(int x = 3) { b = x + 70; } }
+void main()
+{
+    Flat f = Flat(1.5); Leaf l = Leaf(1.5); Leaf m = { 1.5 }; Thing t = Thing(1.5);
+    printf(\"%f %d\\n\", f.a, f.b);
+    printf(\"%f %d %f %d\\n\", l.a, l.b, m.a, m.b);
+    printf(\"%f %d\\n\", t.a, t.b);
+}
+";
+
+/// With the option a struct that names a base or an interface promises that it needs no arguments, and then it is never made from its fields.
+#[test]
+fn a_base_takes_the_constructor_away_when_variables_start_with_zeros() {
+    let mut r = request_to_run("a.slang");
+    let printed = run(&session(&[("a.slang", BELOW)]).compile(&r));
+    assert_eq!(printed, "1.500000 2\n1.500000 2 1.500000 2\n1.500000 2\n");
+    zeroed(&mut r);
+    let printed = run(&session(&[("a.slang", BELOW)]).compile(&r));
+    assert_eq!(
+        printed,
+        "1.500000 2\n0.000000 71 0.000000 71\n0.000000 71\n"
+    );
+}
+
 const BESIDE: &str = "struct Point { int a; int b = 9; }
 extension Point { __init(int x = 7) { a = x + 50; } }
 struct Sure : IDefaultInitializable { int a; int b = 9; }

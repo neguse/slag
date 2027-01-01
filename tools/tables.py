@@ -40,7 +40,7 @@ import tempfile
 import zlib
 
 from mixed import ask
-from questions import attributes, constructors, conversions, functions, operators, sizes, starts, words, zeroed
+from questions import attributes, constructors, conversions, fields, fields_2026, fields_zeroed, functions, operators, sizes, starts, words, zeroed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # A line for each table, with its name, a hash that says to which questions the answers belong, and the packed answers in their order.
@@ -49,7 +49,7 @@ ANSWERS = ROOT / "conformance/tables.tsv"
 # `questions()` gives the place that a question is about, what is at this place, and the text.
 # With `NUMBERS`, a question has a function `f@()` that writes so many numbers into the buffer `numbers` from `$` on.
 # `OPTIONS` are for both compilers.
-TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes, constructors, sizes, starts, zeroed)}
+TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes, constructors, fields, fields_zeroed, fields_2026, sizes, starts, zeroed)}
 # What only slag refuses on purpose: a pattern for the table, the place and what is there, and the reason.
 # docs/scope.md leaves out programs for the host, and docs/conformance.md has a row for each of the others that a program can contain.
 KNOWN = {

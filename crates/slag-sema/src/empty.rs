@@ -83,7 +83,8 @@ impl Fx<'_> {
         let declared = self.w.type_of(field)?;
         Ok(self.has_empty_value(declared)?
             || self.has_empty_value(ty)?
-            || self.is_made_by_call(ty)?)
+            || self.is_made_by_call(ty)?
+            || self.starts_alone(field)?)
     }
     /// Whether a call without arguments makes a struct.
     ///
@@ -173,9 +174,16 @@ impl Fx<'_> {
     }
     /// Whether a struct that inherits from this one takes no values for it, and leaves it as it is.
     ///
-    /// Neither the struct nor its base says how it is made, because only the base of the base has constructors.
+    /// Neither the struct nor its base says how it is made, because only the base of the base has constructors, or promises that it needs no arguments.
     pub(crate) fn is_skipped_base(&mut self, base: TermId) -> Res<bool> {
-        Ok(!self.declares_ctor(base)? && self.given_beside(base)?.is_none())
+        if self.declares_ctor(base)? {
+            return Ok(false);
+        }
+        Ok(match self.parts(base)? {
+            Parts::Fields(Some(b), _) => self.declares_ctor(b)? || self.claims_default(b)?,
+            Parts::Fields(None, _) => false,
+            _ => true,
+        })
     }
     /// Whether some part of a struct starts with a value although nobody can give it one.
     ///
@@ -340,7 +348,7 @@ impl Fx<'_> {
     }
     /// What a part of a value starts with that nobody gives.
     fn make_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
-        match self.has_ctors_beside(ty)? {
+        match self.has_ctors_beside(ty)? && !self.takes_ctor_as_part(ty)? {
             true => self.make_without_ctor(ty, rest, span),
             false => self.make_empty(ty, rest, span),
         }
@@ -360,7 +368,12 @@ impl Fx<'_> {
         }
         self.make_without_ctor(ty, rest, span)
     }
-    fn make_without_ctor(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
+    pub(crate) fn make_without_ctor(
+        &mut self,
+        ty: TermId,
+        rest: &mut Rest,
+        span: Span,
+    ) -> Res<NodeId> {
         if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
             return Ok(self.error_node(span));
         }
@@ -688,7 +701,9 @@ impl Fx<'_> {
     }
     /// Whether the program asks for zeros, and the constructors that a struct has do not run for that.
     fn is_zeroed_beside_ctors(&mut self, ty: TermId) -> Res<bool> {
-        Ok(self.asks_for_zeros() && self.has_ctors_beside(ty)?)
+        let has_only_others =
+            self.has_ctors_beside(ty)? || self.declares_ctor(ty)? && !self.is_made_alone(ty)?;
+        Ok(self.asks_for_zeros() && has_only_others)
     }
     /// What a variable starts with that needs a value, whatever its type says. `None` when the type has nothing that can be zero, as a texture.
     ///
@@ -707,46 +722,14 @@ impl Fx<'_> {
         if is_object || is_reference || !self.w.storage(ty)?.has_data || self.w.is_endless(ty)? {
             return Ok(None);
         }
-        match self.part_starts_itself(ty)? {
+        match self.is_made_alone(ty)? {
             true => self.make_part(ty, &mut Rest::default(), span).map(Some),
             false => Ok(Some(self.node(NodeKind::Zero, ty, span))),
         }
     }
     /// Whether something says what the base of a struct starts with.
     pub(crate) fn starts_itself(&mut self, ty: TermId) -> Res<bool> {
-        Ok(self.has_empty_ctor(ty)? || self.part_starts_itself(ty)?)
-    }
-    /// Whether everything in a type says what a part of it starts with that nobody gives.
-    fn part_starts_itself(&mut self, ty: TermId) -> Res<bool> {
-        if self.is_plain(ty)?
-            || self.is_promised(ty)?
-            || !self.has_ctors_beside(ty)? && self.has_empty_ctor(ty)?
-        {
-            return Ok(true);
-        }
-        let Parts::Fields(base, fields) = self.parts(ty)? else {
-            return Ok(false);
-        };
-        // A base with constructors takes away the way to make the struct from its fields.
-        if self.declares_ctor(ty)? || base.is_some() && self.given_beside(ty)?.is_none() {
-            return Ok(false);
-        }
-        let access = self.access_to(ty);
-        let mut open = List::new();
-        if let Some(b) = base
-            && !self.is_skipped_base(b)?
-        {
-            open.push(b);
-        }
-        for (f, _) in fields {
-            let is_needed = self.w.decl(f).init.is_none() && self.w.access_of(f) >= access;
-            // The declaration does not know the arguments of the struct.
-            let declared = self.w.type_of(f)?;
-            if is_needed && !self.is_abstract(declared) {
-                open.push(declared);
-            }
-        }
-        self.all(&open, Fx::part_starts_itself)
+        Ok(self.has_empty_ctor(ty)? || self.is_made_alone(ty)?)
     }
 }
 

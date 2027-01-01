@@ -81,6 +81,16 @@ impl World {
             _ => Kept::Data,
         }
     }
+    /// Whether a type stands for something that only the host can make. Its parts do not count.
+    ///
+    /// Upstream has no such rule for what one pass hands on to the next one, and for a parameter block.
+    pub(crate) fn is_from_outside(&mut self, t: TermId) -> bool {
+        match self.kept(t) {
+            Kept::Constants(_) => true,
+            Kept::Resource => &*self.magic_of(t) != "subpass",
+            _ => false,
+        }
+    }
     /// Whether a value of this type is a search for hits, or an array of them.
     pub(crate) fn is_search(&mut self, t: TermId) -> bool {
         match self.kept(t) {

@@ -5,7 +5,7 @@
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Site};
 use crate::infer::{Infer, Unsolved};
-use crate::init::Given;
+use crate::init::{CONSTANT, Given, Parts};
 use crate::meaning::Wanted;
 use crate::modifiers::written_number;
 use crate::tree::*;
@@ -1435,6 +1435,16 @@ impl Fx<'_> {
             && let Some(f) = self.hidden_field(t, access, true)?
         {
             d = self.name_hidden(t, f, d);
+        }
+        if got > fields.len()
+            && let Parts::Fields(_, all) = self.parts(t)?
+            && let Some(&(f, _)) = all.iter().find(|f| self.w.has(f.0, CONSTANT))
+        {
+            let what = text!(
+                "'{}' never changes, so a list or a call cannot set it",
+                self.w.sym_name(f)
+            );
+            d = d.note(self.w.syms[f].span, what);
         }
         let d = self.hint_at_bits(d, t)?;
         self.report(d);

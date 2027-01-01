@@ -96,7 +96,7 @@ impl World {
                 continue;
             }
             // The constructor that every struct has takes a value for each field that its users see.
-            if !is_class && self.access_of(f) >= access {
+            if !is_class && self.takes_value(f, access) {
                 continue;
             }
             let ty = self.type_of(f)?;

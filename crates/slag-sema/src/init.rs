@@ -16,6 +16,9 @@ use slag_syntax::{Expr, ExprId};
 /// How many parts may get a value that a list does not mention. Each of them is written out.
 const MAX_FILLED: i64 = 1 << 16;
 
+/// What a field is declared with that never changes.
+pub(crate) const CONSTANT: u32 = flag::CONST | flag::LET;
+
 /// What is left of a list whose values are given to the parts of a type one after the other.
 #[derive(Default)]
 pub(crate) struct Rest<'a> {
@@ -47,11 +50,12 @@ pub(crate) enum Parts {
     None,
 }
 
-/// What makes a struct without constructors: a value for each field that everybody who sees the struct sees too, with those of its base first.
+/// What makes a struct without constructors: a value for each field that [`World::takes_value`] allows, with those of its base first.
 #[derive(Default)]
 pub(crate) struct Given {
+    pub(crate) fields: List<Sym>,
     pub(crate) types: List<TermId>,
-    /// How many of them nobody can leave out.
+    /// How many of them nobody can leave out here. Upstream can ask for more, and [`Fx::asked_values`] says for how many.
     pub(crate) least: usize,
 }
 
@@ -63,6 +67,8 @@ pub(crate) enum Asked {
     Defaults,
     Plain,
     Own,
+    Alone,
+    LikeC,
 }
 
 impl Fx<'_> {
@@ -164,14 +170,22 @@ impl Fx<'_> {
                 .filter(|c| c.proof.is_none())
                 .filter(|c| !is_magic || !self.w.has(c.sym, flag::LIBRARY))
                 .collect();
-            if let Some(made) = self.construct_first(to, &args, span)? {
+            let has_no_way = self.has_no_way(to)?;
+            if has_no_way && args.is_empty() {
+                return self
+                    .make_without_ctor(to, &mut Rest::default(), span)
+                    .map(Some);
+            }
+            if !has_no_way && let Some(made) = self.construct_first(to, &args, span)? {
                 return Ok(Some(made));
             }
+            let has_only_parts =
+                has_no_way && matches!(self.parts(to)?, Parts::Fields(_, f) if !f.is_empty());
             // A list that fits no constructor still has the values for plain data, one after the other.
             let is_read_by_parts = !ctors.is_empty()
                 && self.has_ctors_beside(to)?
                 && self.is_plain(to)?
-                && !self.has_fitting_ctor(to, &args)?;
+                && (has_only_parts || !self.has_fitting_ctor(to, &args)?);
             if !is_read_by_parts
                 && (!ctors.is_empty() || is_magic && !args.is_empty() || self.needs_content(to))
             {
@@ -389,17 +403,19 @@ impl Fx<'_> {
         let Parts::Fields(base, fields) = self.parts(ty)? else {
             return Ok(false);
         };
-        // What an extension adds to the base does not take away how the base itself is made.
-        if let Some(b) = base
-            && !self.add_fields::<true>(b, access, out)?
-        {
-            // A struct further up decides only about its own children.
+        if let Some(b) = base {
             if self.declares_ctor(b)? {
                 return Ok(false);
             }
+            // What an extension adds to the base does not take away how the base itself is made.
+            if !self.is_skipped_base(b)? {
+                let access = access.max(self.access_to(b));
+                self.add_fields::<true>(b, access, out)?;
+            }
         }
         for (f, t) in fields {
-            if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
+            if self.w.takes_value(f, access) {
+                out.fields.push(f);
                 out.types.push(t);
                 if !self.can_be_left_out(f, t)? {
                     out.least = out.types.len();
@@ -516,8 +532,8 @@ impl Fx<'_> {
     }
     /// Makes a struct from values for its fields. The others start with what their declarations say.
     ///
-    /// Nobody can give a field that is less visible than the struct, and like upstream nothing asks its type for a value either.
-    /// So it is zero unless a variable of its own would start with something, and its type may have a constructor that the struct cannot see.
+    /// Nobody can give some of the fields, as [`World::takes_value`] says, and like upstream nothing asks their types for a value either.
+    /// So such a field is zero unless a variable of its own would start with something, and its type may have a constructor that the struct cannot see.
     pub(crate) fn with_fields(
         &mut self,
         ty: TermId,
@@ -533,17 +549,21 @@ impl Fx<'_> {
         if let Some(b) = base {
             out.push(match self.is_skipped_base(b)? {
                 true => self.node(NodeKind::Zero, b, span),
-                false => self.base_with_fields(b, access, values, rest, span)?,
+                false => {
+                    let access = access.max(self.access_to(b));
+                    self.base_with_fields(b, access, values, rest, span)?
+                }
             });
         }
         for (f, t) in fields {
-            let given = match self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
+            let is_taken = self.w.takes_value(f, access);
+            let given = match is_taken {
                 true => values.next(),
                 false => None,
             };
             out.push(match given {
                 Some(n) => n,
-                None if self.w.access_of(f) < access && self.w.start_function(f)?.is_none() => {
+                None if !is_taken && self.w.start_function(f)?.is_none() => {
                     self.node(NodeKind::Zero, t, span)
                 }
                 None => self.field_default(ty, f, t, rest, span)?,
@@ -568,10 +588,11 @@ impl Fx<'_> {
         if let Some(b) = base
             && !self.is_skipped_base(b)?
         {
+            let access = access.max(self.access_to(b));
             self.add_values(b, access, values, rest, span, out)?;
         }
         for (f, t) in fields {
-            if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
+            if self.w.takes_value(f, access) {
                 out.push(match values.next() {
                     Some(n) => n,
                     None => self.field_default(ty, f, t, rest, span)?,
@@ -813,5 +834,17 @@ impl Fx<'_> {
         }
         self.quiet = quiet;
         Ok(self.w.terms.value(TermId::scalar(Scalar::I32), count))
+    }
+}
+
+impl World {
+    /// Whether the one who makes a struct gives a value to this field. `access` says who can make it.
+    ///
+    /// Nobody does for a field that not all of them see, and for one that never changes.
+    /// Like upstream, the values behind it then belong to the next fields.
+    pub(crate) fn takes_value(&self, field: Sym, access: Access) -> bool {
+        self.access_of(field) >= access
+            && !self.is_shared_by_bits(field)
+            && !self.has(field, CONSTANT)
     }
 }

@@ -1,0 +1,28 @@
+error[E39999]: too many arguments: 3 are given, and at most 2 are needed
+ --> constants_in_calls.slang:2:25
+  |
+2 | Order called() { return Order(1, 2, 3); }
+  |                         ^^^^^^^^^^^^^^
+  |
+note: candidate: Order(int, int), one for each field
+ --> constants_in_calls.slang:1:8
+  |
+1 | struct Order { int first; const int limit = 5; int last; }
+  |        -----
+  |
+note: 'limit' never changes, so a list or a call cannot set it
+ --> constants_in_calls.slang:1:37
+  |
+1 | struct Order { int first; const int limit = 5; int last; }
+  |                                     -----
+  |
+
+error[E41039]: the field 'account' refers to an object, but 'Owner' has no constructor that gives it one
+ --> constants_in_calls.slang:5:42
+  |
+5 | struct Owner { int number; const Account account; }
+  |                                          ^^^^^^^
+  |
+help: write an initial value, or a constructor that sets the field
+
+numbers of notes: E40011
