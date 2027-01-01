@@ -230,6 +230,16 @@ STEPS = [
         uses=("SLANG_BIN",),
     ),
     Step(
+        "tables",
+        "which types convert, and which types operators and functions take, against what upstream has answered",
+        [
+            "cargo build --release -p slag-cli",
+            "{python} tools/tables.py --slagc {target}/release/slagc --table conversions,operators,functions",
+        ],
+        # The names of the functions are in it.
+        needs=("SLAG_UPSTREAM_LIBRARY",),
+    ),
+    Step(
         "cost",
         "the time and the memory that a compilation takes, against upstream's library",
         ["{python} tools/cost.py --out {target}/cost"],

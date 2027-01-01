@@ -11,6 +11,7 @@
 | `rules.txt` | 出力した文字列のテストの規則のうち、同じ事実を別の書き方で調べるもの | 手で書き、`rules` で確かめる |
 | `passes.tsv` | [目的IRの実行](../docs/conformance.md#目的irの実行)で、期待する値にならないか、動かせないプログラムと、その理由 | 手で書く |
 | `reasons.md` | 台帳と `passes.tsv` に書く理由の一覧 | 手で書く |
+| `tables.tsv` | 言語の規則を表にした問いのそれぞれを、上流が受け付けるかどうか。[差分試験](../docs/conformance.md#差分試験)の1つで使う | `tools/tables.py --ask-upstream` が書く |
 | `virtual-gpu.txt` | 仮想のMacのGPUが間違えるテスト。そこでは飛ばす | 手で書く |
 
 ## 用意するもの
