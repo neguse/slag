@@ -193,7 +193,9 @@ pub fn accepts(lang: Lang, name: &str, source: &str, code: &[u8]) -> Result<(), 
     }
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);
-    let dir = std::env::temp_dir().join(format!("slag-text-{}", std::process::id()));
+    // Only code that is refused stays there, so that somebody can look at it.
+    let folder = format!("slag-text-{}-{name}-{}", std::process::id(), lang.name());
+    let dir = std::env::temp_dir().join(folder);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(format!("{name}.{}.ir", lang.name())), source).unwrap();
     for (_, e) in m.entries.iter() {
@@ -238,5 +240,6 @@ pub fn accepts(lang: Lang, name: &str, source: &str, code: &[u8]) -> Result<(), 
             break;
         }
     }
+    std::fs::remove_dir_all(&dir).unwrap();
     Ok(())
 }
