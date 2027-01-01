@@ -1,0 +1,22 @@
+error[E55202]: 'SV_VertexID' cannot be an input of a fragment shader
+ --> inputs_everywhere.slang:2:51
+  |
+2 | struct Turned { float4 at : SV_Position; float2x2 number : SV_VertexID; }
+  |                                                   ^^^^^^
+  ...
+6 | float4 turned(Turned v) : SV_Target { return v.number[0][1]; }
+  |        ------ this entry point uses it
+  |
+help: remove it, or select it with '__target_switch' for the targets that have it
+
+error[E55202]: 'SV_VertexID' cannot be an input of a fragment shader
+ --> inputs_everywhere.slang:3:48
+  |
+3 | struct Nested { float4 at : SV_Position; float number[2][2] : SV_VertexID; }
+  |                                                ^^^^^^
+  ...
+9 | float4 nested(Nested v) : SV_Target { return v.number[0][1]; }
+  |        ------ this entry point uses it
+  |
+help: remove it, or select it with '__target_switch' for the targets that have it
+

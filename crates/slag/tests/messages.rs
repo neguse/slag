@@ -243,7 +243,7 @@ fn requests_can_be_wrong() {
         change(&mut target);
         r.targets = slag::base::List::from([slag::Target::Code(target)]);
     }
-    let cases: [(&str, Change); 53] = [
+    let cases: [(&str, Change); 54] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -346,6 +346,12 @@ fn requests_can_be_wrong() {
             start(r, "turned", None);
             start(r, "named", None);
             r.ignore_capabilities = true;
+        }),
+        ("inputs_everywhere", |r| {
+            start(r, "turned", None);
+            start(r, "nested", None);
+            r.ignore_capabilities = true;
+            r.targets = slag::base::List::from([code(Platform::new(Lang::Hlsl))]);
         }),
         ("shaders_without_a_stage", |r| start(r, "Both", None)),
         ("shaders_of_another_stage", |r| {

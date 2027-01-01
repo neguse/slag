@@ -1568,8 +1568,12 @@ impl Context<'_> {
         if let Some(x) = l.io.system {
             if !has_system(self.platform, x, s.stage, l.site) {
                 // A struct that two stages share holds what only the first of them has, and the second need not read it.
-                // [`settle_absent`] says later whether it does.
-                if l.site != Site::Input {
+                // [`settle_absent`] says later whether it does, and until then only numbers can stand for it.
+                let numbers = match self.m.types.get(l.ty) {
+                    Type::Array { elem, .. } => elem,
+                    _ => l.ty,
+                };
+                if l.site != Site::Input || self.m.types.get(numbers).width().is_none() {
                     self.no_system(s, x, l.site, l.at);
                 }
                 return;
