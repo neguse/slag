@@ -93,6 +93,8 @@ class Mistake:
     # What `outputBuffer` starts with, and what it starts with if slag makes the mistake. Without these, slag does not end.
     right: tuple
     wrong: tuple = ()
+    # Another buffer, for a mistake that does not show in the others.
+    buffer: str = ""
 
     def text(self):
         return f"{COMMON}{self.declarations}\n[numthreads(1, 1, 1)]\nvoid computeMain()\n{{\n    fillOthers();\n{self.statements}}}\n"
@@ -103,6 +105,21 @@ static int calls = 0;
 int called() { calls += 1; return calls; }
 """
 TWICE = {"calls += 1": "calls += 2"}
+KEPT = """
+interface IKind { int kind(); }
+struct One : IKind { int a; int b; int kind() { return a; } }
+struct Kept { IKind what; float after; float2 last; }
+RWStructuredBuffer<Kept> kept;
+"""
+WRITTEN = """    One one = { 3, 4 };
+    Kept some;
+    some.what = one;
+    some.after = 5.0;
+    some.last = float2(6.0, 7.0);
+    kept[1] = some;
+    outputBuffer[0] = some.after;
+"""
+HOLDER = f"buffer kept 44 2 - - out{' 0' * 22}\n"
 MISTAKES = {
     "static": Mistake(
         "a 'static' variable of a function gets its value before the function runs",
@@ -373,6 +390,33 @@ int sized<T>() { return sizeof(Flag<T>); }
         right=(1,),
         wrong=(6,),
     ),
+    "place behind an interface": Mistake(
+        "a field lies at the wrong place behind a value of an interface",
+        KEPT,
+        WRITTEN,
+        {"float after; float2 last;": "float2 last; float after;"},
+        right=(5,),
+        wrong=(5,),
+        buffer=HOLDER,
+    ),
+    "gap behind an interface": Mistake(
+        "a value of an interface takes too much room",
+        KEPT,
+        WRITTEN,
+        {"IKind what; float after;": "IKind what; float gap; float after;"},
+        right=(5,),
+        wrong=(5,),
+        buffer=HOLDER,
+    ),
+    "value of an interface": Mistake(
+        "a value of an interface holds a wrong number",
+        KEPT,
+        WRITTEN,
+        {"{ 3, 4 }": "{ 3, 5 }"},
+        right=(5,),
+        wrong=(5,),
+        buffer=HOLDER,
+    ),
     "behind a discard": Mistake(
         "a value is wrong that stays because a 'discard' ends the shader",
         """
@@ -432,12 +476,12 @@ def tried(args, folder, name):
     lab = Misreading(args, mistake)
     path = folder / f"{name.replace(' ', '-')}.slang"
     path.write_text(mistake.text())
-    case = mixed_values.Case(path, mistake.text(), JOB, ())
+    case = mixed_values.Case(path, mistake.text(), JOB + mistake.buffer, ())
     for who, answer, expected in ("upstream", lab.theirs(case), mistake.right), ("slag", lab.run(lab.slagc, case), mistake.wrong):
         found = values(answer)
         if found[: len(expected)] != expected or not expected and found:
             return f"{who} has {found or answer.said or 'no end'} here, and not {expected or 'no end'}"
-    lab.jobs[path] = JOB
+    lab.jobs[path] = case.job
     kind, *_ = lab.judge(path, path)
     return None if kind and kind.isupper() else f"the tool says '{kind}'"
 

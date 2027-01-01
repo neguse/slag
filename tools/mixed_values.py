@@ -225,8 +225,11 @@ class Lab:
         if "createDynamicObject" in case.text and moved(filled, self.run(self.unset, zero, "-zero-initialize")):
             return "the program takes types by numbers that nobody has given"
         long = case.other("long", job=longer(case.job))
-        if is_same(self.run(self.slagc, long), self.theirs(long)):
+        far, beyond = self.run(self.slagc, long), self.theirs(long)
+        if is_same(far, beyond):
             return "the program goes beyond its buffers"
+        if self.is_elsewhere(long, far, beyond):
+            return "upstream's code puts the fields behind a value of an interface at other places than its reflection says"
         if SIZES.search(case.text) and is_same(self.run(self.slagc, case.other("target"), "-target", "hlsl"), theirs):
             return "the size of a type is up to the target"
         third = self.of_spirv(case, ours)
@@ -271,6 +274,29 @@ class Lab:
                 return what
         return None
 
+    def is_elsewhere(self, case, ours, theirs):
+        """Whether both have the same in every field, slag where upstream's reflection says, and upstream's code somewhere else.
+
+        This is only asked about structs that hold a value of an interface. All other buffers have to be the same."""
+        names = {name for name, _ in differing(case.text, ours, theirs) or ()}
+        mine = self.elements(self.slangc, case) if names else {}
+        if not names or not all(name in mine and holds_interface(mine[name]) for name in names):
+            return False
+        *_, hlsl = self.hlsl(self.slangc, case, "-line-directive-mode", "none")
+        made = self.elements(self.slagc, hlsl)
+        for name, other in zip(buffers_in(case.job), buffers_in(case.job, hlsl.text)):
+            if name in names and not (other in made and are_same_fields(mine[name], made[other], ours.buffers[name][1], theirs.buffers[name][1])):
+                return False
+        return True
+
+    def elements(self, compiler, case):
+        """What a compiler says about the elements of the buffers of a program that hold structs."""
+        about = case.path.with_suffix(".json")
+        words = [compiler, case.path, *case.near, "-target", "hlsl", "-entry", case.entry(), "-stage", "compute", "-matrix-layout-row-major"]
+        how, _ = mixed.ask(*words, "-o", case.path.with_suffix(".again"), "-reflection-json", about)
+        types = {p["name"]: p["type"].get("resultType", {}) for p in reflection(about)} if how == "accepts" else {}
+        return {name: ty for name, ty in types.items() if ty.get("kind") == "struct"}
+
     def of_spirv(self, case, like):
         """What upstream's SPIR-V leaves behind on the first driver of VULKAN_DRIVER that can run it, in buffers as in another answer. Without buffers if none can."""
         run, drivers = os.environ.get("VULKAN_RUN"), os.environ.get("VULKAN_DRIVER", "").split(os.pathsep)
@@ -283,8 +309,7 @@ class Lab:
         how, said = mixed.ask(*words, "-o", module, "-reflection-json", about)
         if how != "accepts":
             return Answer("refuses", said)
-        # Upstream writes this character in a way that JSON does not have.
-        places = {p["name"]: p.get("binding", {}) for p in json.loads(re.sub(r"(?<!\\)\\0", r"\\u0000", about.read_text()))["parameters"]}
+        places = {p["name"]: p.get("binding", {}) for p in reflection(about)}
         lines, bound = [], []
         for command, *words in map(str.split, case.job.splitlines()):
             if command == "dispatch":
@@ -368,6 +393,53 @@ def longer(job):
             line = " ".join([kind, name, stride, str(int(count) + 64), *rest, *more])
         out.append(line)
     return "\n".join(out) + "\n"
+
+
+def reflection(path):
+    """What a compiler says about the parameters of a program."""
+    # Upstream writes this character in a way that JSON does not have.
+    return json.loads(re.sub(r"(?<!\\)\\0", r"\\u0000", path.read_text()))["parameters"]
+
+
+def holds_interface(ty):
+    return ty["kind"] == "Interface" or ty["kind"] == "struct" and any(holds_interface(f["type"]) for f in ty["fields"])
+
+
+def fields(ours, theirs, at=0, to=0):
+    """The fields of a struct: the place and the size of each, then the same in the HLSL that upstream makes of it, and whether the field holds a value of an interface."""
+
+    def place(field):
+        found = [b for b in (field.get("binding"), *field.get("bindings", ())) if b and b["kind"] == "uniform"]
+        return (found[0]["offset"], found[0]["size"]) if found else (0, 0)
+
+    # The names in HLSL have a number at the end.
+    made = {re.sub(r"_\d+$", "", f["name"]): f for f in theirs["fields"]}
+    for field in ours["fields"]:
+        other = made.get(field["name"], {"type": {}})
+        (start, size), (begin, length) = place(field), place(other)
+        if field["type"]["kind"] == "struct" and other["type"].get("kind") == "struct":
+            yield from fields(field["type"], other["type"], at + start, to + begin)
+        else:
+            yield (at + start, size), (to + begin, length), field["type"]["kind"] == "Interface"
+
+
+def are_same_fields(ours, theirs, *words):
+    """Whether the words in a buffer of a program and those in the same buffer of upstream's HLSL mean the same. And whether the structs in it are not the same by themselves."""
+    parts = list(fields(ours, theirs))
+    steps = [next(s["value"] for s in ty["sizes"] if s["kind"] == "uniform") for ty in (ours, theirs)]
+    data = [b"".join(int(word, 16).to_bytes(4, "little") for word in all) for all in words]
+    for i in range(min(len(d) // step for d, step in zip(data, steps))):
+        for *places, is_interface in parts:
+            a, b = (d[i * step + at :][:size] for d, step, (at, size) in zip(data, steps, places))
+            if is_interface:
+                # slag says in four words which type it is, and upstream in one. If there is only one type, upstream says nothing.
+                is_equal = a[16:].startswith(b) or len(b) > 4 and a[16:].startswith(b[4:])
+            else:
+                x, y = ([f"{int.from_bytes(d[k : k + 4], 'little'):x}" for k in range(0, len(d), 4)] for d in (a, b))
+                is_equal = a == b or len(a) == len(b) and len(a) % 4 == 0 and not unlike("-", x, y, y)
+            if not is_equal:
+                return False
+    return any(a != b for a, b, _ in parts)
 
 
 def number(word):
