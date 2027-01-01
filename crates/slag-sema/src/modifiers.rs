@@ -265,6 +265,8 @@ impl World {
         self.refuse_place_of_local(ast, d);
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
+                // They have been checked at the type. Like upstream, nobody asks whether a variable could have them as well.
+                (ModKind::Attribute, _) if ast.decls[d].is_behind_type => continue,
                 (ModKind::Attribute, _) => {
                     computed.extend(self.check_attribute(unit, ast, d, m)?);
                     if m.name == self.attrs.require {

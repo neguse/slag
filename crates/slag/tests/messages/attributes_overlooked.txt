@@ -1,0 +1,88 @@
+warning[E31002]: '[sealed]' has no meaning here
+ --> attributes_overlooked.slang:4:6
+  |
+4 |     [sealed] associatedtype Point;
+  |      ^^^^^^
+  |
+help: write it before a type, or remove it
+
+warning[E31002]: '[open]' has no meaning here
+ --> attributes_overlooked.slang:5:6
+  |
+5 |     [open] [Flags] associatedtype Side;
+  |      ^^^^
+  |
+help: write it before a type, or remove it
+
+error[E31002]: '[Flags]' has no meaning here
+ --> attributes_overlooked.slang:5:13
+  |
+5 |     [open] [Flags] associatedtype Side;
+  |             ^^^^^
+  |
+help: write it before an enum, or remove it
+
+warning[E31006]: there is no function 'nothing'
+ --> attributes_overlooked.slang:6:24
+  |
+6 |     [patchconstantfunc("nothing")] void draw();
+  |                        ^^^^^^^^^
+  |
+help: name the function that computes the factors of tessellation
+
+error[E31002]: '[sealed]' has no meaning here
+  --> attributes_overlooked.slang:10:2
+   |
+10 | [sealed] int edge, corner;
+   |  ^^^^^^
+   |
+help: write it before a type, or remove it
+
+error[E31002]: '[mutating]' has no meaning here
+  --> attributes_overlooked.slang:11:11
+   |
+11 | [sealed] [mutating] struct Lid { int depth; } lid;
+   |           ^^^^^^^^
+   |
+help: write it before a function, a constructor or an accessor, or remove it
+
+warning[E30069]: 'set' has no result that a caller could drop
+  --> attributes_overlooked.slang:15:72
+   |
+15 |     property int level { [NoDiscard] get { return water; } [NoDiscard] set { water = newValue; } }
+   |                                                                        ^^^
+   |
+help: remove '[NoDiscard]'
+
+error[E30069]: 'spill' has no result that a caller could drop
+  --> attributes_overlooked.slang:17:18
+   |
+17 | [NoDiscard] void spill() {}
+   |                  ^^^^^
+   |
+help: remove '[NoDiscard]'
+
+error[E31006]: there is no function 'nothing'
+  --> attributes_overlooked.slang:19:20
+   |
+19 | [patchconstantfunc("nothing")] void divide() {}
+   |                    ^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+
+warning[E31006]: there is no function 'nothing'
+  --> attributes_overlooked.slang:21:47
+   |
+21 | [patchconstantfunc("cut")] [patchconstantfunc("nothing")] void split() {}
+   |                                               ^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+
+warning[E31006]: there is no function 'nothing'
+  --> attributes_overlooked.slang:22:39
+   |
+22 | [shader("vertex")] [patchconstantfunc("nothing")] void stand() {}
+   |                                       ^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+

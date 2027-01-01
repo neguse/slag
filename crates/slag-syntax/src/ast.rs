@@ -641,6 +641,8 @@ pub struct Decl {
     pub variadic: bool,
     /// The type comes after the name: `x: int`. Such a parameter cannot be changed.
     pub is_modern: bool,
+    /// The type of the variable is declared in front of it, with the same modifiers: `struct S { int x; } a;`.
+    pub is_behind_type: bool,
     pub ty: Option<ExprId>,
     /// The type after `throws`.
     pub throws: Option<ExprId>,
@@ -667,6 +669,7 @@ impl Decl {
             params: Range::EMPTY,
             variadic: false,
             is_modern: false,
+            is_behind_type: false,
             ty: None,
             throws: None,
             init: None,

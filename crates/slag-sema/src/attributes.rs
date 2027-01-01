@@ -233,6 +233,14 @@ fn places_of(kind: DeclKind) -> u16 {
     }
 }
 
+/// What upstream also takes a declaration for when it looks at attributes, although they mean nothing there.
+fn mistaken_for(kind: DeclKind) -> u16 {
+    match kind {
+        DeclKind::AssocType => TYPE,
+        _ => 0,
+    }
+}
+
 /// The places in a sentence: `a loop or 'if'`.
 fn show_places(at: u16) -> Text {
     let mut out = Text::new();
@@ -289,7 +297,7 @@ impl World {
         let known = Text::from(self.name(m.name));
         match rule(&known) {
             Some(rule) => {
-                if !self.check_known(ast, here, rule, m) {
+                if !self.check_known(ast, here, mistaken_for(kind), rule, m) {
                     return Ok(None);
                 }
                 match rule.0 {
@@ -308,7 +316,7 @@ impl World {
                             ));
                         }
                     }
-                    "patchconstantfunc" => self.check_patch_function(unit, ast, m)?,
+                    "patchconstantfunc" => self.check_patch_function(unit, ast, d, m)?,
                     USAGE | "KnownBuiltin" => {
                         return Ok(Some(Computed {
                             attribute: *m,
@@ -331,7 +339,16 @@ impl World {
         Ok(None)
     }
     /// Checks that `[patchconstantfunc("f")]` names one function, also when no program starts the hull shader.
-    fn check_patch_function(&mut self, unit: UnitId, ast: &Ast, m: &Modifier) -> Res<()> {
+    ///
+    /// Like upstream, it is no error where no hull shader can be: at the shader of another stage, and in an interface.
+    /// Of several such attributes only the first one counts.
+    fn check_patch_function(
+        &mut self,
+        unit: UnitId,
+        ast: &Ast,
+        d: DeclId,
+        m: &Modifier,
+    ) -> Res<()> {
         let Some(&e) = ast.args(m.args).first() else {
             return Ok(());
         };
@@ -347,12 +364,33 @@ impl World {
         {
             return Ok(());
         }
-        let d = self.no_patch_function(self.units[unit].module, name.trim(), ast.expr_spans[e]);
-        self.diags.push(d);
+        let stage = ast.attr(d, self.attrs.shader);
+        let stage = stage.and_then(|m| ast.args(m.args).first());
+        let is_other =
+            stage.is_some_and(|&e| !matches!(ast.exprs[e], Expr::Str(s) if self.name(s) == "hull"));
+        let is_asked = ast.decls[d]
+            .parent
+            .is_some_and(|p| ast.decls[p].kind == DeclKind::Interface);
+        let is_first = ast.attr(d, m.name).is_some_and(|f| f.span == m.span);
+        let mut found =
+            self.no_patch_function(self.units[unit].module, name.trim(), ast.expr_spans[e]);
+        if is_other || is_asked || !is_first {
+            found.severity = Severity::Warning;
+        }
+        self.diags.push(found);
         Ok(())
     }
     /// Does the same for one that the compiler knows, and says whether it is fine.
-    fn check_known(&mut self, ast: &Ast, here: u16, rule: &Rule, m: &Modifier) -> bool {
+    ///
+    /// At the places in `mistaken` it means nothing either, but upstream lets it through.
+    fn check_known(
+        &mut self,
+        ast: &Ast,
+        here: u16,
+        mistaken: u16,
+        rule: &Rule,
+        m: &Modifier,
+    ) -> bool {
         let &(known, least, most, at) = rule;
         // Some have several names, and the messages use the one that is written.
         let (name, place) = self.name_of_attribute(m);
@@ -392,7 +430,11 @@ impl World {
             }
         }
         if here & at == 0 {
-            let d = Diag::error(31002, place, text!("'[{name}]' has no meaning here"));
+            let what = text!("'[{name}]' has no meaning here");
+            let d = match mistaken & at == 0 {
+                true => Diag::error(31002, place, what),
+                false => Diag::warning(31002, place, what),
+            };
             self.diags
                 .push(d.help(text!("write it before {}, or remove it", show_places(at))));
             return false;
@@ -577,7 +619,7 @@ impl Fx<'_> {
         for m in mods.iter().filter(|m| m.kind == ModKind::Attribute) {
             match rule(self.w.name(m.name)) {
                 Some(rule) => {
-                    self.w.check_known(&ast, here, rule, m);
+                    self.w.check_known(&ast, here, 0, rule, m);
                 }
                 None => {
                     let place = self.w.name_of_attribute(m).1;

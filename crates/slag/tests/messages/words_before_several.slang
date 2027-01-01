@@ -22,7 +22,3 @@ float scale(float x, float y) {
     nointerpolation static float e, f;
     return a + b + c + d + w;
 }
-
-[sealed] [nonsense] struct Box { int depth; } box;
-[sealed] int edge, corner;
-[sealed] [mutating] struct Lid { int depth; } lid;

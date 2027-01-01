@@ -25,7 +25,11 @@ impl World {
                 "'{}' has no result that a caller could drop",
                 self.sym_name(s)
             );
-            let d = Diag::error(30069, d.span, what);
+            // Upstream overlooks that no `set` has one.
+            let d = match d.kind {
+                Kind::Set => Diag::warning(30069, d.span, what),
+                _ => Diag::error(30069, d.span, what),
+            };
             self.diags.push(d.help("remove '[NoDiscard]'"));
         }
         Ok(())
