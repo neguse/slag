@@ -28,6 +28,9 @@ const HEADER_SIZE: u64 = 16;
 const UNSAID: Code = Code::own(806);
 /// `sizeof` gives less than a value has.
 const TOO_SMALL: Code = Code::own(807);
+/// Whether this is the build with the variable `SLAG_UNSET`, whose results differ where a program depends on something that it does not decide.
+/// Here this is the order of the types that the request does not number, and what a number gives that no type has.
+const IS_OTHER: bool = option_env!("SLAG_UNSET").is_some();
 
 /// Whether an instruction only hands on the values that it gets.
 fn hands_on(op: Op) -> bool {
@@ -1137,6 +1140,9 @@ impl Expansion {
             }
             let own = b.members.iter().filter(|m| m.is_requested).count();
             b.members[own..].sort_by_cached_key(|m| w.full_name(m.ty));
+            if IS_OTHER {
+                b.members[own..].reverse();
+            }
             let taken: List<u32> = b.members.iter().filter_map(|m| m.asked).collect();
             let mut free = (0..).filter(|n| !taken.contains(n));
             for m in b.members.iter_mut() {
@@ -1692,7 +1698,10 @@ impl Replace<'_> {
         let interface = self.caught(interface).unwrap_or(TermId::ERROR);
         let members = self.x.members_of(self.w, interface);
         let members = self.caught(members).unwrap_or_default();
-        let nothing = to.map(|t| Val::constant(self.x.zero(t)));
+        let nothing = to.map(|t| match IS_OTHER {
+            false => Val::constant(self.x.zero(t)),
+            true => Val::constant(self.x.module.consts.add(Const::Undef(t))),
+        });
         if members.is_empty() {
             self.x.no_member(interface);
             return (out, nothing);

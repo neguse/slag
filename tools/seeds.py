@@ -17,7 +17,7 @@ Most tests stop at the first program that fails, so they go on behind it until a
 What comes from outside is what `tools/check.py --fetch-only` has got. A test that lacks something is left out.
 
 Known mistakes of other tools are no news, and programs of parts of real ones always have some failures.
-The exit code is 1 when there is more than that. With `--out` it only says whether the tests could run, because a part is too small to tell.
+The exit code is 1 when there is more than that, and the programs are shown. With `--out` it only says whether the tests could run, because a part is too small to tell.
 """
 
 import argparse
@@ -48,8 +48,10 @@ class Test:
     # What it cannot run without, and what it checks less without.
     needs: tuple = ()
     uses: tuple = ()
-    # How many of a thousand programs fail on any day: mistakes of upstream, and what slag refuses although nobody needs it.
+    # How many of a thousand programs fail on any day: what slag refuses although nobody needs it.
     rate: float = 0
+    # For how many of a thousand programs the tool itself finds the reason why slag and upstream differ.
+    explained: float = 0
 
 
 TESTS = {
@@ -73,7 +75,7 @@ TESTS = {
         400,
         needs=("SLANG_BIN", "SLANG_SOURCE"),
         uses=("VULKAN_RUN", "VULKAN_DRIVER"),
-        rate=0.6,
+        explained=2.8,
     ),
     "sources": Test("damaged sources", 3000, "slag-syntax", "random_mistakes"),
     "damaged": Test("damaged texts of the IR", 4000, "slag", "a_damaged_text"),
@@ -100,6 +102,8 @@ KNOWN = {
 NEVER = re.compile(r"slag (breaks off|finds a mistake|does not end:)|the tool ends")
 # No program of these tests keeps the machine busy for so long.
 LONGEST = 1200
+# How many programs of a test are shown, and how much of each. GitHub takes no more than a mebibyte.
+SHOWN, LETTERS = 10, 5000
 SEED = re.compile(r"\b[Ss]eed (\d+)")
 # The line of a panic, and the functions that led to it. Everybody uses the tables of `slag-base`, so its functions say nothing.
 PANIC = re.compile(r"panicked at ([^\n]*?):\d+:\d+:\n([^\n]*)")
@@ -185,12 +189,12 @@ def of_python(name, slagc, numbers, env):
     words += ["--first", str(numbers.start), "--programs", str(len(numbers))]
     done = subprocess.run(words, env=env, capture_output=True, text=True, errors="replace")
     said = done.stdout + done.stderr
-    found = re.findall(r"error: program (\d+): (.*)", said)
-    counts = {what: int(n) for n, what in re.findall(r"(?m)^ +(\d+) (\S.*)$", said)}
+    found = re.findall(r"(?m)^error: program (\d+): (.*(?:\n    .*)*)", said)
+    counts = {what: int(n) for n, what in re.findall(r"(?m)^ {,5}(\d+) (\S.*)$", said)}
     if not found and done.returncode != 0:
         why = f"the tool ends with the code {done.returncode}: {plain(said[-200:])}"
         return [Failure(name, numbers.start, why, said[-20000:])], counts
-    return [Failure(name, int(n), plain(why), why) for n, why in found], counts
+    return [Failure(name, int(n), plain(why.split("\n")[0]), why) for n, why in found], counts
 
 
 def built(names, env):
@@ -285,20 +289,25 @@ def run(options):
 
 
 def news(rows):
-    """What somebody has to look at, a line for each."""
-    programs, failures = collections.Counter(), collections.defaultdict(list)
+    """What somebody has to look at, a line for each, and the failures that are to be shown."""
+    programs, explained, failures = collections.Counter(), collections.Counter(), collections.defaultdict(list)
     for row in rows:
         programs[row["test"]] += row["programs"]
+        explained[row["test"]] += sum(n for what, n in row["counts"].items() if what.startswith("explained"))
         failures[row["test"]] += [f for f in row["failures"] if not known(f["cause"])]
-    lines = []
+    lines, shown = [], []
     for name, found in failures.items():
-        usual = TESTS[name].rate * programs[name] / 1000
-        # Chance alone hardly ever gives more than this.
-        most = int(usual + 3 * math.sqrt(usual))
-        if len(found) > most:
-            lines.append(f"{name}: {len(found)} of {programs[name]} programs fail, and up to {most} are no news")
-        lines += [f"{name} {f['number']}: {f['cause']}" for f in found if most and NEVER.match(f["cause"])]
-    return lines
+        test = TESTS[name]
+        for count, rate, what in (len(found), test.rate, "fail"), (explained[name], test.explained, "differ for a known reason"):
+            usual = rate * programs[name] / 1000
+            # Chance alone hardly ever gives more than this.
+            most = int(usual + 3 * math.sqrt(usual))
+            if count > most:
+                lines.append(f"{name}: {count} of {programs[name]} programs {what}, and up to {most} are no news")
+        always = [f for f in found if NEVER.match(f["cause"])] if test.rate else found
+        lines += [f"{name} {f['number']}: {f['cause']}" for f in always[:SHOWN]]
+        shown += always[:SHOWN]
+    return lines, shown
 
 
 def table(rows):
@@ -359,8 +368,10 @@ def main():
     for name in left_out:
         print(f"\nNobody has run {name}, because this machine lacks {', '.join(TESTS[name].needs)}.")
     if not options.out:
-        lines = news(rows)
+        lines, shown = news(rows)
         print("\nSomebody has to look at this:\n" if lines else "\nNothing of this is news.", *(f"- {line}" for line in lines), sep="\n")
+        for f in shown:
+            print(f"\n`{f['test']}` {f['number']}:\n\n~~~~~~text", f["said"][:LETTERS].rstrip(), "~~~~~~", sep="\n")
         sys.exit(bool(lines))
 
 

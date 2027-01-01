@@ -394,7 +394,11 @@ def changed(r, source):
             edits.append((start, end, new))
         if len(edits) == count:
             break
-    text = source.text
+    return replaced(source.text, edits)
+
+
+def replaced(text, edits):
+    """A text with something else at some places: where each starts and ends, and what stands there."""
     for start, end, new in sorted(edits, reverse=True):
         text = text[:start] + new + text[end:]
     return text
@@ -538,7 +542,8 @@ def report(rows):
         print(f"{count:6} {kind.lower() if kind.isupper() else kind}")
     wrong = [row for row in rows if row[1].isupper()]
     for number, kind, note in wrong:
-        print(f"error: program {number}: {kind.lower()}: {note}")
+        # Only the first line says what is wrong. The others show it.
+        print(f"error: program {number}: {kind.lower()}: {note}".replace("\n", "\n    "))
     return bool(wrong)
 
 
@@ -559,7 +564,14 @@ def work(args, function):
     with tempfile.TemporaryDirectory() as temporary, concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         folder = args.keep or pathlib.Path(temporary)
         folder.mkdir(parents=True, exist_ok=True)
-        return report(list(pool.map(lambda n: function(folder, n), range(args.first, args.first + args.programs))))
+
+        def row(number):
+            number, kind, note = function(folder, number)
+            if kind.isupper():
+                note += "\n" + (folder / f"{number}.diff").read_text(encoding="utf-8").rstrip()
+            return number, kind, note
+
+        return report(list(pool.map(row, range(args.first, args.first + args.programs))))
 
 
 def main():
