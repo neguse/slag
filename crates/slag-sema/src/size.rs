@@ -6,7 +6,8 @@
 //! There are two terms, because upstream has two answers for a `bool`.
 //! `sizeof` of a type that is known where it is written has no layout, and a `bool` is one byte in it.
 //! With a layout, a `bool` is as large as in the memory of most targets, and `sizeof(T)` of a generic parameter always has one.
-//! The size of a struct whose fields depend on generic parameters is counted like that, too.
+//! What decides is how the fields are declared, not how their struct is named.
+//! So a struct whose fields depend on generic parameters always has a layout, and one whose fields do not never has, even where its own arguments are open.
 //! Both count without the padding after the last field, unlike the layouts of memory.
 //!
 //! The first answer also counts the static variables of a struct, although no value holds them.
@@ -90,10 +91,8 @@ impl World {
         }
         let args = List::from(self.terms.list(args));
         let is_stored = args.len() > 1;
-        if self.is_open(args[0]) || is_stored && args[1] != self.scalar_layout() {
-            return Ok(t);
-        }
-        if self.is_endless(args[0])? {
+        let is_open = self.is_open(args[0]);
+        if is_stored && (is_open || args[1] != self.scalar_layout()) || self.is_endless(args[0])? {
             return Ok(t);
         }
         let mut size = None;
@@ -101,7 +100,7 @@ impl World {
             size = self.written_size(args[0], t)?;
         }
         // The other answer is also the one for what the first cannot measure.
-        if size.is_none() {
+        if size.is_none() && !is_open {
             size = self.size_of(args[0], Count::Stored, 0, &mut Map::new())?;
         }
         Ok(match size {
@@ -205,6 +204,10 @@ impl World {
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(None);
         };
+        // Another module may say what stands behind the name, and then it has other fields.
+        if !self.is_linked && self.terms.is_decided_later(sym) {
+            return Ok(None);
+        }
         if let Some(n) = self.as_number(sym) {
             return self.size_of(TermId::scalar(n), how, depth, known);
         }
@@ -231,10 +234,11 @@ impl World {
                     }
                     ty => ty?,
                 };
-                if !is_stored && self.terms.has_params(ty) {
-                    return Ok(None);
-                }
-                parts.push(self.fill(ty, args)?);
+                // Without a layout, a generic parameter in the type of a field has no size, whatever the struct has for it.
+                parts.push(match is_stored {
+                    true => self.fill(ty, args)?,
+                    false => ty,
+                });
             }
             // The answer must not depend on which of the questions in a circle came first.
             if how == Count::Written && self.circular.contains(&sym) {
@@ -299,8 +303,12 @@ impl Fx<'_> {
             },
             None => scalar,
         };
-        let is_known = layout == scalar && !self.w.is_open(t);
         let args = [t, layout];
+        let mut is_known = layout == scalar;
+        if is_known && self.w.is_open(t) {
+            let asked = self.w.terms.calc(op, int, &args[..1]);
+            is_known = self.w.written_size(t, asked)?.is_some();
+        }
         let asked = self.w.terms.calc(op, int, &args[..2 - is_known as usize]);
         // A static variable without a written type can ask for the size of its own struct, which counts the variable.
         if self.wants_type {
