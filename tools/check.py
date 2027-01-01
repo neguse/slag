@@ -238,7 +238,7 @@ STEPS = [
     ),
     Step(
         "tables",
-        "which types convert, and which types operators and functions take, against what upstream has answered",
+        "rules that are tables, such as which types convert and which constructor makes a struct, against what upstream has answered",
         [
             "cargo build --release -p slag-cli",
             "{python} tools/tables.py --slagc {target}/release/slagc",

@@ -1,11 +1,12 @@
-"""Asks slag whole tables of small questions, and compares what it accepts with what upstream accepts.
+"""Asks slag whole tables of small questions, and compares its answers with those of upstream.
 
     python3 tools/tables.py [--slagc <path>] [--table <name>,...] [--out <file>]
     python3 tools/tables.py --ask-upstream [--slangc <path>] [--slagc <path>] [--table <name>,...] [--out <file>]
 
-Many rules of the language are tables: which type converts to which, which operator takes which types.
+Many rules of the language are tables: which type converts to which, which operator takes which types, which constructor makes a struct.
 Programs that are made at random find one wrong place of such a table at a time, so this asks about all of them.
 A question is a few declarations, and the answer is whether a compiler accepts them.
+In some tables the answer is also what the declarations calculate.
 There are these tables:
 
 {tables}
@@ -16,10 +17,11 @@ It uses the compiler in the folder SLANG_BIN if no other is given, and it also s
 
 Many questions share a file, and only those with different answers are asked again alone.
 So a mistake that needs a file with one question can stay hidden.
+What a question calculates comes from slag's interpreter, which runs the question and the HLSL that upstream makes of it.
 The table `functions` takes the names from the text of upstream's library in the folder SLAG_UPSTREAM_LIBRARY, which `tools/check.py` makes.
 What only one of them refuses is put together by the message and the place, because one rule answers many questions.
 `--out` keeps all these questions with both answers, and `@` stands for a number in them that makes their names different.
-The exit code is 1 when only slag refuses a question that KNOWN does not name, or when slag crashes, hangs or finds a mistake of its own.
+The exit code is 1 when only slag refuses a question or calculates something else, and KNOWN does not name it, or when slag crashes, hangs or finds a mistake of its own.
 """
 
 import argparse
@@ -38,14 +40,15 @@ import tempfile
 import zlib
 
 from mixed import ask
-from questions import attributes, conversions, functions, operators, words
+from questions import attributes, constructors, conversions, functions, operators, sizes, words
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # A line for each table, with its name, a hash that says to which questions the answers belong, and the packed answers in their order.
 ANSWERS = ROOT / "conformance/tables.tsv"
 # Each has a `PRELUDE` that stands before the questions, and in `BATCH` how many of them go into one file.
 # `questions()` gives the place that a question is about, what is at this place, and the text.
-TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes)}
+# With `NUMBERS`, a question has a function `f@()` that writes so many numbers into the buffer `numbers` from `$` on.
+TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes, constructors, sizes)}
 # What only slag refuses on purpose: a pattern for the table, the place and what is there, and the reason.
 # docs/scope.md leaves out programs for the host, and docs/conformance.md has a row for each of the others that a program can contain.
 KNOWN = {
@@ -60,6 +63,11 @@ KNOWN = {
     r"^attributes: .* \| PrimalSubstitute\((int|S1)\)$": "upstream overlooks an attribute that names a type in the place of a function",
 }
 FILE = "questions.slang"
+# This stands before the questions of a table with numbers, and this calls them.
+BUFFER = "RWStructuredBuffer<int> numbers;\n"
+MAIN = '[shader("compute")] [numthreads(1, 1, 1)] void main()'
+# What the interpreter shows for a number that nothing has set. The second one has been a `float`.
+UNSET = (-0x32323233, -0x19B9B9A0)
 # A parser that has not understood a question goes on somewhere behind it. This stands there, so that the next question is not blamed.
 END = "struct End@ { int a; };"
 ERROR = re.compile(rf"(?m)^(fatal |internal )?error(?:\[(\w+)\])?: ([^\n]*)(?:\n +--> [^\n]*?{re.escape(FILE)}:(\d+):)?")
@@ -78,21 +86,22 @@ class Row:
     place: str
     what: str
     text: str
-    # Nothing if the compiler accepts it.
-    slag: Refusal
-    upstream: Refusal
+    # Why a compiler refuses the question, or else its numbers. `None` stands for a number that upstream leaves open.
+    slag: "Refusal | tuple"
+    upstream: "Refusal | tuple"
 
     def kind(self):
-        if self.slag and self.slag.is_broken:
+        refusals = [isinstance(answer, Refusal) for answer in (self.slag, self.upstream)]
+        if refusals[0] and self.slag.is_broken:
             return "slag breaks"
-        if self.upstream and self.upstream.is_broken:
+        if refusals[1] and self.upstream.is_broken:
             return "upstream breaks"
-        if self.slag and self.upstream:
-            return "both refuse"
-        return "only slag refuses" if self.slag else "only upstream refuses" if self.upstream else "both accept"
+        if any(refusals):
+            return "both refuse" if all(refusals) else "only slag refuses" if refusals[0] else "only upstream refuses"
+        return "both accept" if all(b in (None, a) for a, b in zip(self.slag, self.upstream)) else "other numbers"
 
 
-KINDS = ["both accept", "both refuse", "only upstream refuses", "only slag refuses", "upstream breaks", "slag breaks"]
+KINDS = ["both accept", "both refuse", "only upstream refuses", "only slag refuses", "other numbers", "upstream breaks", "slag breaks"]
 
 
 # What the file keeps of upstream's reasons.
@@ -104,21 +113,58 @@ def refusal(inside, number, message):
     return Refusal(number or "", message, inside == "internal " or number == "E99997")
 
 
-def refusals(compiler, prelude, texts, folder, asked=None):
-    """Why a compiler refuses some of the questions, by their places in the list. It accepts the others, all in one file."""
+def run(slagc, path, buffer, count):
+    """How slag ends when it runs a program, what it says, and the numbers in a buffer after that."""
+    plan = path.with_suffix(".txt")
+    plan.write_text(f"slag-job 1\nentry main\ndispatch 1 1 1\nbuffer {buffer} 4 {count} - - out{' 0' * count}\n")
+    how, said = ask(slagc, path, "-entry", "main", "-stage", "compute", "-run", plan)
+    found = re.search(r"(?m)^output .*", said)
+    words = found[0].split()[3:] if found else []
+    return how, said, [(int(word, 16) ^ 1 << 31) - (1 << 31) for word in words]
+
+
+def ask_slag(args, path, count):
+    """How slag ends, what it says, and the numbers that the questions write if they have any."""
+    return run(args.slagc, path, "numbers", count) if count else (*ask(args.slagc, path, "-no-codegen"), [])
+
+
+def ask_upstream(args, path, count):
+    if not count:
+        return *ask(args.slangc, path, "-no-codegen"), []
+    hlsl = path.with_suffix(".hlsl")
+    options = ("-target", "hlsl", "-entry", "main", "-stage", "compute", "-line-directive-mode", "none", "-o", hlsl)
+    how, said = ask(args.slangc, path, *options)
+    if how != "accepts":
+        return how, said, []
+    how, said, numbers = run(args.slagc, hlsl, "numbers_0", count)
+    return how if how == "accepts" else UNREADABLE, said, [None if n in UNSET else n for n in numbers]
+
+
+# Upstream accepts the questions, but slag cannot run the code for them.
+UNREADABLE = "writes code that cannot run"
+
+
+def answers_of(compiler, args, table, texts, folder, asked=None):
+    """What a compiler answers to some of the questions, by their places in the list. All that it accepts are in one file."""
     left, found = list(range(len(texts))) if asked is None else asked, {}
+    each = getattr(table, "NUMBERS", 0)
     while left:
-        file, starts = prelude, []
-        for i in left:
+        file, starts = table.PRELUDE, []
+        if each:
+            file += BUFFER
+        for place, i in enumerate(left):
             starts.append(file.count("\n") + 1)
-            file += f"{texts[i]}\n{END}\n".replace("@", f"_{i}")
+            text = texts[i].replace("$", str(each * place)) if each else texts[i]
+            file += f"{text}\n{END}\n".replace("@", f"_{i}")
+        if each:
+            file += f"{MAIN} {{ {' '.join(f'f_{i}();' for i in left)} }}\n"
         (folder / FILE).write_text(file)
-        how, said = ask(compiler, folder / FILE, "-no-codegen")
+        how, said, numbers = compiler(args, folder / FILE, each * len(left))
         if how == "accepts":
-            break
+            return {**found, **{i: tuple(numbers[each * place :][:each]) for place, i in enumerate(left)}}
         new = {}
         for inside, number, message, line in ERROR.findall(said) if how == "refuses" else ():
-            if line and int(line) >= starts[0]:
+            if line and starts[0] <= int(line):
                 i = left[bisect.bisect_right(starts, int(line)) - 1]
                 new.setdefault(i, refusal(inside, number, message))
         if not new and len(left) == 1:
@@ -126,13 +172,13 @@ def refusals(compiler, prelude, texts, folder, asked=None):
             # The rest of what it says is different in every run.
             end = re.search(r"panicked at [^\n]*\n[^\n]*|error\[S0002\][^\n]*", said)
             unknown = Refusal("", " ".join([f"{how}:", *end[0].split()]) if end else how, how != "refuses")
-            new[left[0]] = refusal(*first.groups()[:3]) if first else unknown
+            new[left[0]] = (None,) * each if how == UNREADABLE else refusal(*first.groups()[:3]) if first else unknown
         elif not new:
             # Nothing says which question it is, so smaller files have to.
             middle = len(left) // 2
             for part in left[:middle], left[middle:]:
-                new.update(refusals(compiler, prelude, texts, folder, part))
-            if how not in ("refuses", "does not end") and not any(r.is_broken for r in new.values()):
+                new.update(answers_of(compiler, args, table, texts, folder, part))
+            if how not in ("refuses", "does not end", UNREADABLE) and not any(isinstance(a, Refusal) and a.is_broken for a in new.values()):
                 new[left[0]] = Refusal("", f"{how}, but only together with the questions behind it", True)
             return {**found, **new}
         found.update(new)
@@ -153,57 +199,68 @@ def kept_answers():
     return {line.split("\t")[0]: line for line in lines}
 
 
-def upstream_accepts(name, table, questions):
-    """What upstream has said about each question, or nothing if it has been asked others."""
+def upstream_answers(name, table, questions):
+    """What upstream has answered to each question, or nothing if it has been asked others."""
     line = kept_answers().get(name)
     if not line or line.split("\t")[1] != hash_of(table, questions):
         return None
-    return [answer == "1" for answer in zlib.decompress(base64.b85decode(line.split("\t")[2])).decode()]
+    kept = zlib.decompress(base64.b85decode(line.split("\t")[2])).decode()
+    if not hasattr(table, "NUMBERS"):
+        return [() if answer == "1" else REFUSED for answer in kept]
+    return [tuple(None if n == "?" else int(n) for n in answer.split(" ")) if answer else REFUSED for answer in kept.split(",")]
 
 
 def keep_answers(name, table, rows):
-    answers = "".join("0" if row.upstream else "1" for row in rows)
-    packed = base64.b85encode(zlib.compress(answers.encode(), 9)).decode()
+    answers = [None if isinstance(row.upstream, Refusal) else row.upstream for row in rows]
+    if hasattr(table, "NUMBERS"):
+        text = ",".join(" ".join("?" if n is None else str(n) for n in answer or ()) for answer in answers)
+    else:
+        text = "".join("0" if answer is None else "1" for answer in answers)
+    packed = base64.b85encode(zlib.compress(text.encode(), 9)).decode()
     lines = kept_answers()
     lines[name] = "\t".join([name, hash_of(table, [(row.place, row.what, row.text) for row in rows]), packed])
     ANSWERS.write_text("".join(f"{lines[name]}\n" for name in TABLES if name in lines), encoding="ascii")
 
 
-def compare(args, table, questions, accepted):
-    """What both compilers say about each question. Upstream is asked if nobody knows what it accepts."""
+def compare(args, table, questions, kept):
+    """What both compilers answer to each question. Upstream is asked if nobody has kept its answers."""
 
-    def answers(start):
+    def rows_from(start):
         part = questions[start : start + table.BATCH]
         with tempfile.TemporaryDirectory() as temporary:
             folder, texts = pathlib.Path(temporary), [text for *_, text in part]
 
             def ask_all(compiler):
-                return refusals(compiler, table.PRELUDE, texts, folder)
+                return answers_of(compiler, args, table, texts, folder)
 
             def ask_alone(compiler, i):
-                return refusals(compiler, table.PRELUDE, [texts[i]], folder).get(0)
+                return answers_of(compiler, args, table, [texts[i]], folder)[0]
 
-            ours = ask_all(args.slagc)
-            if accepted:
-                theirs = {i: REFUSED for i in range(len(part)) if not accepted[start + i]}
-                # Another question can be the reason why slag refuses this one.
-                for i in [i for i, why in ours.items() if i not in theirs and not why.is_broken]:
-                    ours[i] = ask_alone(args.slagc, i)
-                return [Row(*question, ours.get(i), theirs.get(i)) for i, question in enumerate(part)]
-            theirs = ask_all(args.slangc)
+            def row(i):
+                return Row(*part[i], ours[i], theirs[i])
+
+            ours = ask_all(ask_slag)
+            if kept:
+                theirs = kept[start : start + table.BATCH]
+                # Another question can be the reason why slag answers something else to this one.
+                for i in range(len(part)):
+                    if row(i).kind() in ("only slag refuses", "other numbers"):
+                        ours[i] = ask_alone(ask_slag, i)
+                return [row(i) for i in range(len(part))]
+            theirs = ask_all(ask_upstream)
             seen_syntax = False
             for i in range(len(part)):
-                is_syntax = i in ours and i in theirs and any(r[i].number.startswith("E2") for r in (ours, theirs))
-                is_broken = any(i in r and r[i].is_broken for r in (ours, theirs))
+                kind = row(i).kind()
+                is_syntax = kind == "both refuse" and any(r[i].number.startswith("E2") for r in (ours, theirs))
                 # Another question can be the reason for a difference, so this one is asked again alone.
                 # A parser that does not know a word can take the next one for a new name, and then no other question may use it.
-                if not is_broken and ((i in ours) != (i in theirs) or is_syntax and seen_syntax):
-                    ours[i], theirs[i] = ask_alone(args.slagc, i), ask_alone(args.slangc, i)
+                if kind in ("only slag refuses", "only upstream refuses", "other numbers") or is_syntax and seen_syntax:
+                    ours[i], theirs[i] = ask_alone(ask_slag, i), ask_alone(ask_upstream, i)
                 seen_syntax |= is_syntax
-            return [Row(*question, ours.get(i), theirs.get(i)) for i, question in enumerate(part)]
+            return [row(i) for i in range(len(part))]
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        return [row for rows in pool.map(answers, range(0, len(questions), table.BATCH)) for row in rows]
+        return [row for rows in pool.map(rows_from, range(0, len(questions), table.BATCH)) for row in rows]
 
 
 def rules(rows, compiler):
@@ -216,6 +273,10 @@ def rules(rows, compiler):
     return sorted(groups.items(), key=lambda g: -len(g[1]))
 
 
+def numbers(answer):
+    return " ".join("?" if n is None else str(n) for n in answer)
+
+
 def report(name, rows, is_kept):
     """Shows how often there was each answer, and the rules behind the differences. Gives whether slag is wrong.
 
@@ -224,17 +285,18 @@ def report(name, rows, is_kept):
     print(f"{name}: {len(rows)} questions")
     for kind, some in by_kind.items():
         print(f"{len(some):8} {kind}")
-    known, new = collections.Counter(), []
-    for row in by_kind["only slag refuses"]:
-        reason = next((why for pattern, why in KNOWN.items() if re.search(pattern, f"{name}: {row.place} | {row.what}")), None)
-        if reason:
-            known[reason] += 1
-        else:
-            new.append(row)
+    known, new = collections.Counter(), {"only slag refuses": [], "other numbers": []}
+    for kind in new:
+        for row in by_kind[kind]:
+            reason = next((why for pattern, why in KNOWN.items() if re.search(pattern, f"{name}: {row.place} | {row.what}")), None)
+            if reason:
+                known[kind, reason] += 1
+            else:
+                new[kind].append(row)
     for kind, some, compiler in (
         ("only upstream refuses", by_kind["only upstream refuses"], "upstream"),
         ("upstream breaks", by_kind["upstream breaks"], "upstream"),
-        ("only slag refuses", new, "slag"),
+        ("only slag refuses", new["only slag refuses"], "slag"),
         ("slag breaks", by_kind["slag breaks"], "slag"),
     ):
         groups = [] if is_kept and compiler == "upstream" else rules(some, compiler)
@@ -243,13 +305,20 @@ def report(name, rows, is_kept):
         for (place, message), found in groups:
             examples = [row.what for row in found[:: -(-len(found) // 3)]]
             print(f"{len(found):8} {place}: {message}, as in {'; '.join(examples)}")
+    by_place = collections.defaultdict(list)
+    for row in new["other numbers"]:
+        by_place[row.place].append(row)
+    for place, found in by_place.items():
+        print(f"{len(found):8} other numbers in {place}, as in")
+        for row in found[:: -(-len(found) // 3)]:
+            print(f"{'':12}{row.what}: {numbers(row.slag)}, and upstream {numbers(row.upstream)}")
     accepted = {row.place for row in rows if row.kind() != "both refuse"}
     silent = [place for place in dict.fromkeys(row.place for row in rows) if place not in accepted]
     if silent:
         print(f"{len(silent):8} places say nothing, because both refuse all questions there: {', '.join(silent)}")
-    for reason, count in known.items():
-        print(f"{count:8} only slag refuses, and this is known: {reason}")
-    return bool(new or by_kind["slag breaks"])
+    for (kind, reason), count in known.items():
+        print(f"{count:8} {kind}, and this is known: {reason}")
+    return bool(any(new.values()) or by_kind["slag breaks"])
 
 
 def main():
@@ -274,13 +343,13 @@ def main():
     for name in names:
         table = TABLES[name]
         questions = list(table.questions())
-        accepted = None if args.ask_upstream else upstream_accepts(name, table, questions)
-        if not accepted and not args.ask_upstream:
+        answers = None if args.ask_upstream else upstream_answers(name, table, questions)
+        if not answers and not args.ask_upstream:
             sys.exit(f"{ANSWERS.relative_to(ROOT)} has no answers to these questions of '{name}', so `--ask-upstream` has to ask for them")
-        rows = compare(args, table, questions, accepted)
+        rows = compare(args, table, questions, answers)
         if args.ask_upstream:
             keep_answers(name, table, rows)
-        is_wrong |= report(name, rows, bool(accepted))
+        is_wrong |= report(name, rows, bool(answers))
         sys.stdout.flush()
         different = [row for row in rows if row.kind() not in ("both accept", "both refuse")]
         kept[name] = {"prelude": table.PRELUDE, "questions": len(rows), "differences": [dataclasses.asdict(row) for row in different]}
