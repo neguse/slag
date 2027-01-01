@@ -97,7 +97,11 @@ TESTS = {
 # Only what a test cannot tell by itself belongs here, because nobody looks at these programs any more.
 KNOWN = {
     r"Internal compiler error": "Apple's compiler ends with a mistake of its own",
+    # `crates/slag-emit/tests/compare/other_form.rs` says when this is so. The table names the form, so that somebody can check it.
+    r"(\S+) is only right without (.+)": r"\1 is only right with the same code without \2",
 }
+# How a test says that a driver is to blame for a program.
+THEIRS = re.compile(r"^seed (\d+): (\S+ is only right without .+)\n", re.M)
 # Causes that are always news, also in a test that has a rate: slag ends by itself or never, or a tool has not done its work.
 NEVER = re.compile(r"slag (breaks off|finds a mistake|does not end:)|the tool ends")
 # No program of these tests keeps the machine busy for so long.
@@ -134,7 +138,8 @@ def cause(said):
 
 def known(cause):
     """Which mistake of another tool this is."""
-    return next((why for pattern, why in KNOWN.items() if re.search(pattern, cause)), None)
+    found = ((re.search(pattern, cause), why) for pattern, why in KNOWN.items())
+    return next((m.expand(why) for m, why in found if m), None)
 
 
 def plain(text):
@@ -156,10 +161,13 @@ def of_rust(name, program, function, numbers, env):
             code = done.returncode
         except subprocess.TimeoutExpired:
             said, code = "it does not come to an end", None
+        theirs = [Failure(name, int(n), why, why) for n, why in THEIRS.findall(said)]
+        said = THEIRS.sub("", said)
         # The test of damaged texts goes on by itself, and only tells about mistakes that slag has found in itself.
         for number, why in re.findall(r"(\d+)\.mono-ir: (.*)", said):
             failures.append(Failure(name, int(number), plain(why), said[:20000] if why == "a panic" else why))
         if code == 0 or (failures and name == "damaged"):
+            failures += theirs
             break
         seeds = sorted({int(n) for n in SEED.findall(said) if at <= int(n) < numbers.stop})
         if seeds:
@@ -168,6 +176,7 @@ def of_rust(name, program, function, numbers, env):
             each = {int(n): why for n, why in whole} or {seeds[0]: said}
             failures += [Failure(name, n, cause(f"seed {n}: {why}" if whole else why), why[:20000]) for n, why in each.items()]
             at = max(each) + 1
+            failures += [f for f in theirs if f.number < at]
         elif PANIC.search(said):
             # The test says that its programs show too little. That is no mistake of slag, and other calls have other programs.
             break

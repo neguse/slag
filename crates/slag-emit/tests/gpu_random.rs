@@ -5,7 +5,7 @@
 use crate::compare::passes::{host::Bound, random};
 use crate::compare::{
     Kind, Outcome, Place, Shader, compare_all, differences, errors, finish, folder, is_known,
-    places,
+    other_form::right_without, places,
 };
 use slag_base::Diags;
 use slag_emit::{spirv, text};
@@ -20,7 +20,8 @@ use std::process::{Command, Output};
 struct Machine {
     lang: Lang,
     program: PathBuf,
-    driver: Option<PathBuf>,
+    /// The driver of this machine, and then the others, which can say more about code that it gets wrong.
+    drivers: Vec<PathBuf>,
     /// Begins the names of its files, so that two machines can work at the same time.
     name: String,
     /// Whether this is SwiftShader, which crashes for two things that a shader may do.
@@ -35,20 +36,21 @@ impl Machine {
         Machine {
             lang: Lang::Metal,
             program,
-            driver: None,
+            drivers: Vec::new(),
             name: "metal".into(),
             is_swiftshader: false,
         }
     }
-    fn vulkan(program: PathBuf, driver: PathBuf) -> Machine {
+    fn vulkan(program: PathBuf, drivers: Vec<PathBuf>) -> Machine {
+        let driver = &drivers[0];
         let mut asked = Command::new(&program);
-        let said = said(&asked.arg("--name").arg(&driver).output().unwrap());
+        let said = said(&asked.arg("--name").arg(driver).output().unwrap());
         println!("{}: {}", driver.display(), said.trim());
         Machine {
             lang: Lang::Spirv,
             program,
             name: driver.file_stem().unwrap().to_str().unwrap().into(),
-            driver: Some(driver),
+            drivers,
             is_swiftshader: said.contains("SwiftShader"),
         }
     }
@@ -90,7 +92,7 @@ impl Machine {
         // All threads of a random shader write to the same places. The interpreter runs one after the other, but a GPU does not.
         crate::compare::shader(seed, kind, &platform, [1, 1, 1], |shader| {
             let file = folder().join(format!("{}-{}-{seed}", kind.name(), self.name));
-            self.run(&file, &platform, &shader).map_err(|why| {
+            self.run(seed, &file, &platform, &shader).map_err(|why| {
                 let file = file.display();
                 format!("{file}: {why}\n{}", shader.print())
             })
@@ -98,7 +100,13 @@ impl Machine {
     }
 
     /// Leaves its files where the first name says when something is wrong.
-    fn run(&self, file: &Path, platform: &Platform, shader: &Shader) -> Result<Outcome, String> {
+    fn run(
+        &self,
+        seed: u64,
+        file: &Path,
+        platform: &Platform,
+        shader: &Shader,
+    ) -> Result<Outcome, String> {
         let new = &shader.new;
         let code = match self.emit(platform, shader) {
             Ok(code) => code,
@@ -117,15 +125,24 @@ impl Machine {
             _ => lines.metal(new, &mut bound, &made, &String::from_utf8(code).unwrap()),
         }
         std::fs::write(&plan, lines.finish()).unwrap();
-        let mut outcome = self.judge(&plan, file, &mut bound, shader);
-        if outcome.is_err() && self.lang == Lang::Spirv {
+        let mut outcome = self.judge(0, &plan, file, &mut bound, shader);
+        // Code that nobody has found valid can do anything, and no driver is to blame for that.
+        if let Err(wrong) = &outcome
+            && self.lang == Lang::Spirv
+            && std::env::var_os("SLAG_SPIRV_VAL").is_some()
+        {
             let code = std::fs::read(&made).unwrap();
-            if let Some(other) = without_unrolling(&code) {
-                std::fs::write(&made, other).unwrap();
-                match self.judge(&plan, file, &mut bound, shader) {
-                    Ok(Outcome::Compared) => outcome = Ok(Outcome::Theirs),
-                    _ => std::fs::write(&made, code).unwrap(),
-                }
+            let run = |form: &[u8], driver| {
+                std::fs::write(&made, form).unwrap();
+                validate(&made)?;
+                self.judge(driver, &plan, file, &mut bound, shader)
+            };
+            let without = right_without(&code, wrong, self.drivers.len(), run);
+            std::fs::write(&made, code).unwrap();
+            if let Some(what) = without {
+                // `tools/seeds.py` looks for this line.
+                println!("seed {seed}: {} is only right without {what}", self.name);
+                outcome = Ok(Outcome::Theirs);
             }
         }
         let outcome = outcome?;
@@ -138,13 +155,14 @@ impl Machine {
     /// Runs what a plan says, and compares what that leaves in the buffers with the interpreter.
     fn judge(
         &self,
+        driver: usize,
         plan: &Path,
         file: &Path,
         bound: &mut Bound,
         shader: &Shader,
     ) -> Result<Outcome, String> {
         let mut command = Command::new(&self.program);
-        let Some(ran) = finish(command.arg(plan).args(&self.driver), file) else {
+        let Some(ran) = finish(command.arg(plan).args(self.drivers.get(driver)), file) else {
             return Err("the shader does not come to an end".into());
         };
         match ran.status.code() {
@@ -224,36 +242,6 @@ fn validate(file: &Path) -> Result<(), String> {
         true => Ok(()),
         false => Err(said(&ran)),
     }
-}
-
-/// The same SPIR-V with the request at each loop not to unroll it.
-///
-/// This request never changes a result, so a machine that is only right with it contradicts itself, and the code is not to blame.
-/// But code that reads what nothing has set may have any result, and then it is. So there is nothing for code with an undefined value, or with a variable that starts without one.
-fn without_unrolling(code: &[u8]) -> Option<Vec<u8>> {
-    const UNDEF: u32 = 1;
-    const VARIABLE: u32 = 59;
-    const LOOP_MERGE: u32 = 246;
-    const DONT_UNROLL: u32 = 2;
-    // The storage classes that belong to the shader alone.
-    const OWN: [u32; 3] = [4, 6, 7];
-    let words = code.as_chunks().0.iter();
-    let mut words: Vec<u32> = words.map(|w| u32::from_le_bytes(*w)).collect();
-    let (mut at, mut loops) = (5, 0);
-    while at < words.len() {
-        let (op, len) = (words[at] & 0xffff, words[at] >> 16);
-        match op {
-            UNDEF => return None,
-            VARIABLE if len == 4 && OWN.contains(&words[at + 3]) => return None,
-            LOOP_MERGE => {
-                words[at + 3] = DONT_UNROLL;
-                loops += 1;
-            }
-            _ => {}
-        }
-        at += len as usize;
-    }
-    (loops > 0).then(|| words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
 /// Puts what a machine has left in its buffers into those of the interpreter.
@@ -419,8 +407,13 @@ fn vulkan() -> Vec<Machine> {
         return Vec::new();
     };
     let drivers = std::env::var_os("VULKAN_DRIVER").unwrap_or_default();
-    let machine = |driver| Machine::vulkan(program.clone().into(), driver);
-    std::env::split_paths(&drivers).map(machine).collect()
+    let drivers: Vec<PathBuf> = std::env::split_paths(&drivers).collect();
+    let machine = |n| {
+        let mut drivers = drivers.clone();
+        drivers[..=n].rotate_right(1);
+        Machine::vulkan(program.clone().into(), drivers)
+    };
+    (0..drivers.len()).map(machine).collect()
 }
 
 #[test]

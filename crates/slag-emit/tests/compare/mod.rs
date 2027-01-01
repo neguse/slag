@@ -1,6 +1,7 @@
 //! Random shaders and what they compute in the interpreter, for the tests that run what slag writes on another machine.
 #![allow(dead_code)]
 
+pub mod other_form;
 #[path = "../../../slag-passes/tests/common/mod.rs"]
 pub mod passes;
 
