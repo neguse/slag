@@ -704,6 +704,18 @@ impl Emitter<'_> {
         if !members.is_empty() {
             align = 8;
         }
+        // In WGSL the first member of a struct lies at its beginning, so one that says nothing takes the room before a later one.
+        let first = fields.first().and_then(|f| f.offset).unwrap_or(0);
+        if self.lang == Lang::Wgsl && first > 0 {
+            line = text!("{} : u32", self.namer.fresh("pad"));
+            if memory.align > 4 {
+                raised = true;
+                line = text!("@align({}) {line}", memory.align);
+            }
+            gaps.push((0, list![Gap::Number(Scalar::U32)]));
+            align = memory.align.max(4);
+            end = 4;
+        }
         for (i, f) in fields.iter().enumerate() {
             self.span = f.loc.or(m.structs[s].span);
             let at = f.offset.unwrap_or(end);
@@ -726,7 +738,8 @@ impl Emitter<'_> {
             let name = self.field_name(s, i as u32);
             let d = self.declare(f.ty, &name, how);
             if self.lang == Lang::Wgsl {
-                if i > 0 {
+                let is_first = line.is_empty();
+                if !is_first {
                     let size = if round_up(end, own) != at {
                         text!("@size({}) ", at.saturating_sub(start))
                     } else {
@@ -740,7 +753,7 @@ impl Emitter<'_> {
                 // The first field also gives the struct its alignment.
                 // By the specification, a struct with such a field has that alignment wherever it is.
                 // Some compilers forget this, so fields of its type repeat it.
-                let wanted = if i == 0 { own.max(memory.align) } else { own };
+                let wanted = if is_first { own.max(memory.align) } else { own };
                 line = if wanted > own || self.is_raised(f.ty, abi) {
                     raised = true;
                     text!("@align({wanted}) {d}")
@@ -888,6 +901,7 @@ impl Emitter<'_> {
                     (Lang::Glsl, Gap::Number(s @ (Scalar::U16 | Scalar::U8))) => {
                         text!("{}(0U)", self.shape_name(Type::Scalar(s)))
                     }
+                    (Lang::Wgsl, Gap::Number(_)) => "0u".into(),
                     (_, Gap::Number(_)) => "0U".into(),
                     (Lang::Hlsl, Gap::Array(n, true)) => text!("(uint4[{n}])0"),
                     (Lang::Hlsl, Gap::Array(n, false)) => text!("(uint[{n}])0"),

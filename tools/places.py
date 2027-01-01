@@ -40,8 +40,8 @@ TARGETS = {
     "metal": ("metal", ["metal-run"], WORDS + SHORT + LONG + BYTES + [POINTER], [None]),
     "hlsl": ("hlsl", ["dxc"], WORDS + SHORT + LONG + ["double"], [None]),
 }
-# These can place a member at any register, and the others only where their own rules put it.
-HAS_REGISTERS = ("spirv", "metal", "hlsl")
+# In these languages a vector has to lie at a multiple of its size, and one of three numbers at a multiple of four.
+IS_ALIGNED = ("glsl", "wgsl")
 # Where slag tells something else than upstream.
 # DXC rounds up the size of a struct in a structured buffer. In MSL, a `float3` has to be smaller where another member uses the rest of its register.
 ON_PURPOSE = {"hlsl": "/(from|first|second)/", "metal": "/registers/"}
@@ -87,17 +87,17 @@ def program(number, target):
             pointers.add(whole)
     lines += [f"ConstantBuffer<{whole}> block;", f"StructuredBuffer<{whole}> from;", f"RWStructuredBuffer<{whole}> first, second;"]
     registers, copies = [], []
-    if target in HAS_REGISTERS:
-        # Each register holds one or two vectors that leave no component between them.
-        for register in sorted(r.sample(range(8), r.randint(1, 4))):
-            at = r.randint(0, 2)
-            while at < 4:
-                n = r.randint(1, 4 - at)
-                ty = r.choice(WORDS) + (str(n) if n > 1 else "")
-                registers.append(f"    {ty} r{len(registers)} : packoffset(c{register}.{'xyzw'[at]});")
-                copies.append(f"    seen[{len(registers) - 1}] = r{len(registers) - 1}{'.x' if n > 1 else ''} ? 1 : 0;")
-                at += n
-        lines += ["cbuffer registers", "{", *registers, "}", "RWStructuredBuffer<uint> seen;"]
+    # Each register holds one or two vectors that leave no component between them.
+    for register in sorted(r.sample(range(8), r.randint(1, 4))):
+        at = r.randint(0, 2)
+        while at < 4:
+            fits = [n for n in range(1, 5 - at) if target not in IS_ALIGNED or at % [1, 2, 4, 4][n - 1] == 0]
+            n = r.choice(fits)
+            ty = r.choice(WORDS) + (str(n) if n > 1 else "")
+            registers.append(f"    {ty} r{len(registers)} : packoffset(c{register}.{'xyzw'[at]});")
+            copies.append(f"    seen[{len(registers) - 1}] = r{len(registers) - 1}{'.x' if n > 1 else ''} ? 1 : 0;")
+            at += n
+    lines += ["cbuffer registers", "{", *registers, "}", "RWStructuredBuffer<uint> seen;"]
     lines += [
         '[shader("compute")]',
         "[numthreads(1, 1, 1)]",

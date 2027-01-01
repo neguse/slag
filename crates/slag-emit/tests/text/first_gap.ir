@@ -1,0 +1,29 @@
+// wgsl
+// The first member of a struct lies at its beginning there, so one that says nothing takes the room before a later one.
+// It has the alignment of the struct then.
+struct Inner [std140 size 32 align 16] { in: float2 @16 }
+struct Block [std140 size 80 align 16] { first: float2 @16, inner: $Inner @32, last: float2 @72 }
+struct Item [std430 size 24 align 8] { one: float @4, two: float2 @16 }
+param @block: cbuffer<$Block, std140> in handle bind(descriptor 0 0)
+param @items: structured<$Item, rw, std430> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @block : cbuffer<$Block, std140>
+  %1 = const_ptr %0 : ptr<uniform, $Block>
+  %2 = field_ptr.0 %1 : ptr<uniform, float2>
+  %3 = load %2 : float2
+  %4 = field_ptr.1 %1 : ptr<uniform, $Inner>
+  %5 = field_ptr.0 %4 : ptr<uniform, float2>
+  %6 = load %5 : float2
+  %7 = field_ptr.2 %1 : ptr<uniform, float2>
+  %8 = load %7 : float2
+  %9 = load @items : structured<$Item, rw, std430>
+  %10 = buf_ptr %9, uint(3) : ptr<storage, $Item>
+  %11 = field_ptr.0 %10 : ptr<storage, float>
+  %12 = swizzle.x %3 : float
+  store %11, %12
+  %13 = field_ptr.1 %10 : ptr<storage, float2>
+  %14 = add %6, %8 : float2
+  store %13, %14
+  return
+}
+entry compute "main_cs" main threads 1 1 1

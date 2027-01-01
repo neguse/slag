@@ -1095,7 +1095,7 @@ python3 tools/device.py serve cases.bundle
 | 書き込めるテクスチャの `Load` で、読んだ場所にメモリーがあったかを受け取り、GLSLに出力する | いつも0を渡す | GLSLには、それを返す `sparseImageLoadARB` がある | `sparseImageLoadARB` で読む |
 | `RWTexture2DMS` の `Load` に、位置をずらす量を渡す | HLSLにもSPIR-Vにも、ずらす量をそのまま書く | DXCとSPIR-Vの検証器が拒否する | ずらす量を位置に足す |
 | `double` と `float` のように大きさの違う数を混ぜた構造体を、`StructuredBuffer` の要素にし、HLSLに出力する | リフレクションは、構造体の大きさを切り上げずに答える | DXCは切り上げた位置を読む | DXCが読む位置に合わせ、リフレクションにも同じ位置を返す |
-| `packoffset` でメンバーの位置を決め、Metalに出力する | コードはメンバーを順に並べるだけで、指定した位置を読まない | 上流自身のリフレクション | 指定した位置を読む。`float3` の残りにほかのメンバーがあれば、`packed_float3` を書く |
+| `packoffset` でメンバーの位置を決め、MetalかWGSLに出力する | コードはメンバーを順に並べるだけで、指定した位置を読まない | 上流自身のリフレクション | 指定した位置を読む。Metalでは、`float3` の残りにほかのメンバーがあれば、`packed_float3` を書く |
 | ミスシェーダーのように、ペイロードを受け取る段のエントリポイントが値を返す | 誰も読まない変数に入れる。HLSLにはそのまま書く | DXCが拒否する | 値を捨てて、警告を出す |
 | GLSLの出力に `layout(location = 0, index = 1)` と書いて、2色で混ぜる | `index` を無視して両方を0番のlocationに置き、場所が重なると警告する | GLSLの仕様。検証器も、場所の重なったコードを拒否する | 2つ目の色として書く。Metalでは `index(1)`、WGSLでは `@blend_src(1)` になり、Direct3Dでは次の描画先になる。出力先が混ぜられない組み合わせは拒否する |
 | GLSLの出力に `layout(location = 2)` と書き、HLSL、Metal、WGSLのどれかに出力する | `main` が書き込む順に、描画先を0から数える | GLSLの仕様と、上流のSPIR-V | 書いてある番号の描画先にし、リフレクションにも同じ番号を返す |
