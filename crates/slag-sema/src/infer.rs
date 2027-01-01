@@ -142,6 +142,27 @@ impl Infer {
             weak: false,
         });
     }
+    /// Takes parameter `j` of the declaration that asks for parameter `i`, if nothing has said anything about either and both are of one kind.
+    pub fn stand_in(&mut self, w: &mut World, cx: GenericsId, i: usize, j: u32) -> Res<()> {
+        let p = w.generics_table[self.generics].params[i];
+        let q = w.generics_table[cx].params[j as usize];
+        let mut known = self.found.iter().flatten();
+        let is_used = known.any(|f| w.terms.any_param(f.term, &mut |n| n == j));
+        if self.found[i].is_some() || is_used || p.kind != q.kind {
+            return Ok(());
+        }
+        let mut term = w.terms.param(j);
+        if p.kind == ParamKind::Value {
+            let Some(ty) = self.preview(w, p.ty)? else {
+                return Ok(());
+            };
+            if ty != q.ty {
+                term = w.terms.calc(Calc::Cast, ty, &[term]);
+            }
+        }
+        self.give(i, term);
+        Ok(())
+    }
     /// The parameter that stands for the length of an array of any length.
     pub fn length_of(&self, w: &World, p: TermId) -> Option<usize> {
         let (_, n) = w.as_array(p)?;

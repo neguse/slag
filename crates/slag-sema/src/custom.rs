@@ -834,7 +834,7 @@ impl Fx<'_> {
             let first = params.remove(0);
             this = self.samples(&[first], span).first().copied();
         }
-        let args = self.samples(&params, span);
+        let samples = self.samples(&params, span);
         let mut cands = List::new();
         for &c in &found {
             if is_extension
@@ -857,25 +857,29 @@ impl Fx<'_> {
             };
             cands.push(Cand { sym, this, ..c });
         }
-        let t = match self.find_callee(&cands, &args, span)? {
+        let t = match self.find_callee(&cands, &samples, span)? {
             Ok(t) => t,
             Err(m) if is_extension => {
                 let m = match m {
-                    Misfit::Count if self.has_too_many(&cands, args.len())? => Misfit::Generics,
+                    Misfit::Count if self.has_too_many(&cands, samples.len())? => Misfit::Generics,
                     m => m,
                 };
-                self.report_unlike(m, &args, at);
+                self.report_unlike(m, &samples, at);
                 return Ok(TermId::ERROR);
             }
             Err(m) => {
-                self.report_misfit(m, &args, None, at)?;
+                self.report_misfit(m, &samples, None, at)?;
                 return Ok(TermId::ERROR);
             }
         };
-        let Term::Ref { sym, args } = self.w.terms.get(t) else {
+        let Term::Ref { sym, mut args } = self.w.terms.get(t) else {
             self.report_requirement(31152, at);
             return Ok(TermId::ERROR);
         };
+        // An extension says for which arguments it is.
+        if !is_extension && let Some(&c) = cands.iter().find(|c| c.sym == sym) {
+            args = self.args_by_place(c, &samples)?.unwrap_or(args);
+        }
         let mut wanted = self.w.plain_sig_at(sym, args)?;
         let skip = this.is_some() as usize;
         let original = self.w.origin(sym).map_or(sym, |(_, f)| f);

@@ -773,32 +773,14 @@ impl Fx<'_> {
         a.stage = Stage::Generics;
         let total = self.w.generics_table[g].params.len();
         if total > self.w.terms.list(cand.outer).len() {
-            let mut infer = Infer::new(self.w, g);
-            infer.in_call = true;
-            for (i, &t) in List::from(self.w.terms.list(cand.outer)).iter().enumerate() {
-                infer.give(i, t);
-            }
-            let given = List::from(self.t.args(cand.given));
-            let table = &self.w.generics_table[g];
-            let start = table.outer as usize;
-            let own = &table.params[start..start + table.own as usize];
-            if given.len() > own.len() && !own.iter().any(|p| p.kind.is_pack()) {
-                a.problem = Problem::GenericCount {
-                    given: given.len(),
-                    most: own.len(),
-                };
-                a.stage = Stage::Arity;
-                return Ok(a);
-            }
-            let quiet = core::mem::replace(&mut self.quiet, true);
-            let ok = given.is_empty() || self.give_args(&mut infer, g, &given)?;
-            self.quiet = quiet;
-            if !ok {
-                a.problem = Problem::Given;
-                a.stage = Stage::Arity;
-                return Ok(a);
-            }
-            self.unify_args(&mut infer, &params, args)?;
+            let infer = match self.hear(cand, &params, args)? {
+                Ok(infer) => infer,
+                Err(problem) => {
+                    a.problem = problem;
+                    a.stage = Stage::Arity;
+                    return Ok(a);
+                }
+            };
             match infer.solve(self.w, self.cx)? {
                 Ok(s) => {
                     a.args = s.args;
@@ -896,6 +878,64 @@ impl Fx<'_> {
             a.stage = Stage::Asked;
         }
         Ok(a)
+    }
+    /// What a call says about the generic arguments of a function, before constraints and defaults count.
+    fn hear(
+        &mut self,
+        cand: Cand,
+        params: &[Param],
+        args: &[NodeId],
+    ) -> Res<Result<Infer, Problem>> {
+        let g = self.w.generics(cand.sym)?;
+        let mut infer = Infer::new(self.w, g);
+        infer.in_call = true;
+        for (i, &t) in List::from(self.w.terms.list(cand.outer)).iter().enumerate() {
+            infer.give(i, t);
+        }
+        let given = List::from(self.t.args(cand.given));
+        let table = &self.w.generics_table[g];
+        let start = table.outer as usize;
+        let own = &table.params[start..start + table.own as usize];
+        if given.len() > own.len() && !own.iter().any(|p| p.kind.is_pack()) {
+            return Ok(Err(Problem::GenericCount {
+                given: given.len(),
+                most: own.len(),
+            }));
+        }
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let ok = given.is_empty() || self.give_args(&mut infer, g, &given)?;
+        self.quiet = quiet;
+        if !ok {
+            return Ok(Err(Problem::Given));
+        }
+        self.unify_args(&mut infer, params, args)?;
+        Ok(Ok(infer))
+    }
+    /// The arguments of a function that a derivative names, where the parameters of the derivative in the same places stand for what nothing says.
+    ///
+    /// `[BackwardDerivativeOf(f)]` does not say which `N` of `float f<let N : int = 4>(float x)` it means.
+    /// With the default the derivative would belong to `f<4>` alone, and `f<7>` would silently have the one that the compiler makes.
+    pub(crate) fn args_by_place(&mut self, f: Cand, args: &[NodeId]) -> Res<Option<ListId>> {
+        let sig = self.w.sig(f.sym)?;
+        let params = self.w.sig_table[sig].params.clone();
+        let Ok(mut infer) = self.hear(f, &params, args)? else {
+            return Ok(None);
+        };
+        let g = self.w.generics(f.sym)?;
+        let (of, by) = (&self.w.generics_table[g], &self.w.generics_table[self.cx]);
+        let own = of.outer as usize..(of.outer + of.own) as usize;
+        let theirs: List<_> = (by.outer..by.outer + by.own).collect();
+        for (i, j) in own.clone().zip(theirs) {
+            infer.stand_in(self.w, self.cx, i, j)?;
+        }
+        // Who uses the function has shown what it asks for, also where the derivative asks for less.
+        for i in own.end..self.w.generics_table[g].params.len() {
+            let proved = infer.prove(self.w, self.cx, i, true)?;
+            if proved.is_err_and(|e| !matches!(e, Unsolved::Missing { .. })) {
+                infer.give(i, TermId::ERROR);
+            }
+        }
+        Ok(infer.solve(self.w, self.cx)?.ok().map(|s| s.args))
     }
     /// Whether a function can write a value of this type to an argument.
     fn is_place_for(&mut self, n: NodeId, ty: TermId) -> Res<bool> {
