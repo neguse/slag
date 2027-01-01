@@ -14,8 +14,8 @@ use crate::unset::{Globals, check_unset};
 use errors::Tried;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
-    Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Scalar, Swizzle, Sym, Term,
-    TermId, Val, ValueId, flags,
+    Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Operand, Pass, Scalar, Swizzle, Sym,
+    Term, TermId, Val, ValueId, flags,
 };
 use slag_sema::{
     Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, ParamKind, Picks, RefId,
@@ -1814,17 +1814,21 @@ impl Lower<'_> {
     }
     /// The type of what an address belongs to. `None` for a value of type `of`, which can be a pointer itself.
     fn behind_address(&mut self, v: Val, of: TermId) -> Res<Option<TermId>> {
-        let Some(v) = v.as_value() else {
-            // A global variable is a constant that stands for its address.
-            return match v.as_const().map(|t| self.w.terms.get(t)) {
-                Some(Term::Ref { sym, args }) if self.w.syms[sym].kind == Kind::Global => {
+        let ty = match v.operand() {
+            Operand::Value(v) => self.b.ty(v),
+            Operand::Const(t) => match self.w.terms.get(t) {
+                // A global variable is a constant that stands for its address.
+                Term::Ref { sym, args } if self.w.syms[sym].kind == Kind::Global => {
                     let ty = self.w.type_of(sym)?;
-                    Ok(Some(self.w.fill(ty, args)?))
+                    return Ok(Some(self.w.fill(ty, args)?));
                 }
-                _ => Ok(None),
-            };
+                // A null pointer is a constant too, and it is the address of what it would point to.
+                _ => match self.w.terms.type_of_value(t) {
+                    Some(ty) => ty,
+                    None => return Ok(None),
+                },
+            },
         };
-        let ty = self.b.ty(v);
         Ok(match self.w.terms.get(ty) {
             Term::Mode { ty, .. } => Some(ty),
             _ => (self.w.pointee(ty)).filter(|_| !self.w.same_type(ty, of)),
