@@ -6,6 +6,7 @@
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Shape, Site, literal_cost};
 use crate::infer::{LOSSY, number_cost};
+use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
@@ -1124,8 +1125,15 @@ impl Fx<'_> {
         span: Span,
     ) -> Res<NodeId> {
         let c = self.value(cond)?;
-        let y = self.value(yes)?;
-        let n = self.value(no)?;
+        let y = self.expr_as(yes, Wanted::Value)?;
+        let n = self.expr_as(no, Wanted::Value)?;
+        // Between twice the same type there is nothing to choose, and `slangc` takes it for the type.
+        if let (NodeKind::Type(a), NodeKind::Type(b)) = (self.t.nodes[y].kind, self.t.nodes[n].kind)
+            && self.w.same_type(a, b)
+        {
+            return Ok(self.node(NodeKind::Type(a), TermId::TYPE, span));
+        }
+        let (y, n) = (self.need_value(y)?, self.need_value(n)?);
         self.select_value(c, y, n, span)
     }
 

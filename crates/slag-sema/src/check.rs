@@ -1655,9 +1655,9 @@ impl<'w> Fx<'w> {
             chain.push((op, right, first));
             first = left;
         }
-        // Only `&` can stand between two types.
+        // Only `&` and a comma can stand between two types.
         let mut l = match chain.last() {
-            Some((BinaryOp::BitAnd, ..)) => self.expr(first)?,
+            Some((BinaryOp::BitAnd | BinaryOp::Comma, ..)) => self.expr(first)?,
             _ => self.value(first)?,
         };
         for (op, right, e) in chain.into_iter().rev() {
@@ -1669,9 +1669,19 @@ impl<'w> Fx<'w> {
                 l = self.node(NodeKind::Type(t), TermId::TYPE, span);
                 continue;
             }
+            if op != BinaryOp::Comma || !matches!(self.t.nodes[l].kind, NodeKind::Type(_)) {
+                l = self.need_value(l)?;
+                l = self.settled(l)?;
+            }
+            let r = self.expr_as(right, Wanted::Value)?;
+            if let (BinaryOp::Comma, NodeKind::Type(t)) = (op, self.t.nodes[r].kind) {
+                // All of it stands for the type then, and `slangc` does not run what is before the comma either.
+                self.warn_about_comma(span);
+                l = self.node(NodeKind::Type(t), TermId::TYPE, span);
+                continue;
+            }
             l = self.need_value(l)?;
-            l = self.settled(l)?;
-            let r = self.value(right)?;
+            let r = self.need_value(r)?;
             let r = self.settled(r)?;
             self.current = (span, self.ast.expr_tokens[e].start);
             l = self.binary(op, l, r, span)?;

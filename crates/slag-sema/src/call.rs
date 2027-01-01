@@ -13,7 +13,7 @@ use crate::world::*;
 use core::cmp::{Ordering, Reverse};
 use slag_base::{Diag, List, Range, Span, Text, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
-use slag_syntax::{ArgId, ExprId, ModKind};
+use slag_syntax::{ArgId, Expr, ExprId, ModKind, Stmt};
 
 /// How many candidates a message lists.
 pub(crate) const LISTED: usize = 10;
@@ -121,6 +121,11 @@ impl Fx<'_> {
                 "call the function itself",
             ));
         }
+        if args.is_empty()
+            && let Some(t) = self.type_of_lambda(func)?
+        {
+            return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
+        }
         let is_operator = self.names_operator(func);
         let f = match is_operator {
             true => None,
@@ -153,6 +158,28 @@ impl Fx<'_> {
             n = self.placed(NodeKind::Comma(b, n), node.ty, span, node.place);
         }
         Ok(n)
+    }
+    /// The type that `(() => Type)()` stands for, which `slangc` takes for one.
+    ///
+    /// Only a name is looked at, because everything else would be checked again with the lambda, and each level of lambdas would double that.
+    fn type_of_lambda(&mut self, mut func: ExprId) -> Res<Option<TermId>> {
+        while let Expr::Paren(inner) = self.ast.exprs[func] {
+            func = inner;
+        }
+        let Expr::Lambda { body, .. } = self.ast.exprs[func] else {
+            return Ok(None);
+        };
+        let Stmt::Return(Some(e)) = self.ast.stmts[body] else {
+            return Ok(None);
+        };
+        if !matches!(self.ast.exprs[e], Expr::Name(_)) {
+            return Ok(None);
+        }
+        let n = self.aside(|fx| fx.expr_as(e, Wanted::Value))?;
+        Ok(match self.t.nodes[n].kind {
+            NodeKind::Type(t) => Some(t),
+            _ => None,
+        })
     }
     /// Adds to the messages about arguments that nothing declares what the function takes in their places.
     fn say_what_is_taken(&mut self, f: NodeId, given: &[NodeId]) -> Res<()> {
