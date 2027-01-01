@@ -160,15 +160,6 @@ pub struct Unit {
     pub options: Options,
 }
 
-/// The declarations inside of the body of a function.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Inside {
-    /// They have a unit of their own, because their numbers count the declarations in the body.
-    pub unit: UnitId,
-    /// How many symbols there were before the first of them.
-    pub first: usize,
-}
-
 /// A file that has been read, on its way into a module.
 #[derive(Clone, Debug)]
 pub struct File {
@@ -699,9 +690,12 @@ pub struct World {
     pub(crate) comparisons: List<Span>,
     /// How many of them were known when the body was read. The others have turned up since then.
     pub(crate) reading: u32,
-    /// Where the declarations inside of bodies are, by the function and by [`World::reading`].
-    pub(crate) inside: Map<(Sym, u32), Inside>,
-    pub(crate) syms_inside: Map<(UnitId, DeclId), Sym>,
+    /// The units for the declarations inside of bodies, by the function and by [`World::reading`].
+    pub(crate) inside: Map<(Sym, u32), UnitId>,
+    /// The units of the expressions that come from no file, such as the name of an entry point.
+    pub(crate) texts: Map<(ModuleId, Name), UnitId>,
+    /// The declarations among statements, by the one around the code, because several variables can share the expression of a type.
+    pub(crate) syms_inside: Map<(Sym, UnitId, DeclId), Sym>,
     /// The block of each declaration inside of a body, and the block around that one, if anything is declared there.
     ///
     /// The first declaration of a block stands for the block.
@@ -720,9 +714,7 @@ pub struct World {
     /// The variables about which a warning says that nothing in their module sets them.
     pub never_set: Set<Sym>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
-    pub(crate) lambdas: Map<(UnitId, DeclId, u32), Sym>,
-    /// The number for the name of the next lambda in a declaration.
-    pub(crate) lambda_numbers: Map<Sym, usize>,
+    pub(crate) lambdas: Map<(Sym, UnitId, DeclId, u32), Sym>,
     /// The bodies of the `operator()` of lambdas. They can only be checked together with the code around them.
     pub(crate) lambda_bodies: Map<Sym, crate::tree::Checked>,
     /// The structs that are made from the values of their fields, each with the first place that does so.
@@ -1016,6 +1008,7 @@ impl World {
             comparisons: List::new(),
             reading: 0,
             inside: Map::new(),
+            texts: Map::new(),
             syms_inside: Map::new(),
             blocks_inside: Map::new(),
             around: Map::new(),
@@ -1025,7 +1018,6 @@ impl World {
             roots: Map::new(),
             sights: Map::new(),
             lambdas: Map::new(),
-            lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),
             filled: Map::new(),
             callers: Map::new(),

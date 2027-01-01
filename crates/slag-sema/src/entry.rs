@@ -40,25 +40,31 @@ struct OpenPlaces {
 impl World {
     /// Reads an expression that comes from the host and not from a source, such as `ns::main<Material>`.
     ///
-    /// It is parsed as if it stood in the first file of the module. `None` when it could not be read.
-    fn read_text(
-        &mut self,
-        m: ModuleId,
-        code: &str,
-    ) -> Res<Option<(Shared<slag_syntax::Ast>, slag_syntax::ExprId)>> {
+    /// It is parsed as if it stood in the first file of the module, and has a unit of its own.
+    fn read_text(&mut self, m: ModuleId, code: &str) -> Res<(UnitId, slag_syntax::ExprId)> {
         let root = self.modules[m].root;
-        let options = self.units[self.syms[root].unit].options;
-        self.parse_within(root, &[], |around: &mut Around, cx| {
+        let options = Options {
+            glsl: false,
+            ..self.units[self.syms[root].unit].options
+        };
+        let (ast, tokens, e) = self.parse_within(root, &[], |around: &mut Around, cx| {
             let source = cx.sources.add_file("", Text::from(code));
             let tokens: Tokens = slag_syntax::lex::lex(source, cx);
             let range = slag_base::Range::new(0, tokens.len() as u32);
-            let options = Options {
-                glsl: false,
-                ..options
-            };
             let (ast, e, _) = slag_syntax::parse_expression(&tokens, range, options, around, cx)?;
-            Ok(Some((Shared::new(ast), e)))
-        })
+            Ok((ast, tokens, e))
+        })?;
+        // Every question about the text reads it again, and has to find the same declarations in it.
+        let key = (m, self.names.add(code));
+        let unit = *self.texts.get_or_insert_with(key, || {
+            self.units.push(Unit {
+                module: m,
+                ast: Shared::new(ast),
+                tokens: Shared::new(tokens),
+                options,
+            })
+        });
+        Ok((unit, e))
     }
     /// The function that computes the factors of tessellation for a hull shader.
     ///
@@ -81,13 +87,9 @@ impl World {
     }
     /// The function of a module that the host names. `None` when there is none, or more than one.
     pub fn function_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
-        let Some((ast, e)) = self.read_text(m, code)? else {
-            return Ok(None);
-        };
+        let (unit, e) = self.read_text(m, code)?;
         let root = self.modules[m].root;
-        let unit = self.syms[root].unit;
         let mut fx = Fx::for_scope(self, unit, root);
-        fx.ast = ast;
         fx.quiet = true;
         let n = fx.expr(e)?;
         let found: List<(Sym, slag_ir::ListId)> = match fx.t.nodes[n].kind {
@@ -141,14 +143,10 @@ impl World {
         if !code.contains('<') {
             return Ok(());
         }
-        let Some((ast, e)) = self.read_text(m, code)? else {
-            return Ok(());
-        };
+        let (unit, e) = self.read_text(m, code)?;
         let root = self.modules[m].root;
-        let unit = self.syms[root].unit;
         let before = self.diags.len();
         let mut fx = Fx::for_scope(self, unit, root);
-        fx.ast = ast;
         fx.quiet = false;
         let n = fx.expr(e)?;
         if let NodeKind::Overload(set) = fx.t.nodes[n].kind {
@@ -334,13 +332,9 @@ impl World {
     }
     /// The type that the host names, seen from a module. `None` when there is none.
     pub(crate) fn type_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
-        let Some((ast, e)) = self.read_text(m, code)? else {
-            return Ok(None);
-        };
+        let (unit, e) = self.read_text(m, code)?;
         let root = self.modules[m].root;
-        let unit = self.syms[root].unit;
         let mut fx = Fx::for_scope(self, unit, root);
-        fx.ast = ast;
         fx.quiet = true;
         let t = fx.type_expr(e)?;
         Ok((!self.terms.has_error(t)).then_some(t))

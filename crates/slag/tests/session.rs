@@ -558,6 +558,36 @@ help: did you mean 'shadeAll'?
     assert!(!page(&mut s, "main").contains("did you mean"));
 }
 
+/// Each name is a text of its own, and what a lambda in one of them declares has nothing to do with the others.
+#[test]
+fn names_of_entry_points_can_contain_lambdas() {
+    let source = "interface I { int get(); }
+        struct Amount<let N : int> : I { int get() { return N; } }
+        RWStructuredBuffer<int> o;
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void main<T : I>() { T t; o[0] = t.get(); }";
+    let names = [
+        "main<Amount<(() => 3)()>>",
+        "main<Amount<(() => (() => (() => 3)())())()>>",
+        "main<Amount<(() => { struct S { int x; int get() { return x; } }; S s = { 3 }; return s.get(); })()>>",
+    ];
+    let ask = |names: &[&str]| {
+        let mut r = request_to_run("m.slang");
+        let entry = |name: &&str| slag::EntryRequest {
+            name: text(name),
+            ..r.entries[0].clone()
+        };
+        r.entries = names.iter().map(entry).collect();
+        r
+    };
+    let alone = names.map(|n| session(&[("m.slang", source)]).compile(&ask(&[n])));
+    let mut s = session(&[("m.slang", source)]);
+    for (name, alone) in names.iter().zip(&alone) {
+        assert!(codes(alone).contains(&"E38000"), "{name}");
+        assert_same(&s.compile(&ask(&[name])), alone, name);
+    }
+    assert_eq!(codes(&s.compile(&ask(&names))), ["E38000"; 3]);
+}
+
 /// Whoever only checks a module or reads its layout may leave open what the generic parameters of an entry point are.
 #[test]
 fn an_entry_point_with_open_parameters_is_a_mistake_only_for_code() {

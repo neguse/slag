@@ -1,0 +1,66 @@
+error[E39999]: the value of this expression has to be known while compiling
+ --> lambdas_outside_of_bodies.slang:5:13
+  |
+5 | [numthreads((() => 1)(), 1, 1)]
+  |             ^^^^^^^^^^^
+  |
+note: functions are not called while compiling
+
+error[E30200]: 'x' is already declared in this scope
+  --> lambdas_outside_of_bodies.slang:13:33
+   |
+13 | static int first = ((int x, int x) => 1)(1, 2);
+   |                                 ^
+   |
+note: 'x' was declared here
+  --> lambdas_outside_of_bodies.slang:13:26
+   |
+13 | static int first = ((int x, int x) => 1)(1, 2);
+   |                          -
+   |
+
+error[E30200]: 'width' is already declared in this scope
+  --> lambdas_outside_of_bodies.slang:15:60
+   |
+15 | int second(int y = (() => { struct Size { int width; float width; }; return 1; })())
+   |                                                            ^^^^^
+   |
+note: 'width' was declared here
+  --> lambdas_outside_of_bodies.slang:15:47
+   |
+15 | int second(int y = (() => { struct Size { int width; float width; }; return 1; })())
+   |                                               -----
+   |
+
+error[E30073]: '-' finds operators only outside of types, so nothing can use this one
+  --> lambdas_outside_of_bodies.slang:23:59
+   |
+23 |     int x = (() => { struct Size { int width; int operator-(int by) { return width; } }; return 1; })();
+   |                                                           ^
+   |
+help: move 'operator-' out of the type, and give it the left side as its first parameter
+
+error[E31006]: there is no function '(() => 3)'
+  --> lambdas_outside_of_bodies.slang:39:20
+   |
+39 | [patchconstantfunc("(() => 3)")]
+   |                    ^^^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+
+error[E31006]: there is no function '(() => (() => (() => 3)())())'
+  --> lambdas_outside_of_bodies.slang:50:20
+   |
+50 | [patchconstantfunc("(() => (() => (() => 3)())())")]
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+
+error[E31006]: there is no function 'origin.x<3>(1)'
+  --> lambdas_outside_of_bodies.slang:59:28
+   |
+59 |         [patchconstantfunc("origin.x<3>(1)")]
+   |                            ^^^^^^^^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+

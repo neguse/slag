@@ -228,13 +228,12 @@ impl World {
             false => unreached(&ast, root),
         };
         fx.ast = Shared::new(ast);
+        fx.body = Some((s, fx.w.reading));
         let root = fx.stmt(root)?;
         let root = fx.with_result(root, fx.w.syms[s].span);
         fx.report_uncovered();
         let tree = core::mem::take(&mut fx.t);
-        if let Some(&inside) = self.inside.get(&(s, self.reading)) {
-            self.check_inside(inside)?;
-        }
+        fx.check_declared()?;
         Ok(Checked {
             tree,
             params,
@@ -1581,13 +1580,16 @@ impl Fx<'_> {
     /// A check that starts again has to find the same symbols, because it waits for an answer about one of them.
     fn sym_inside(&mut self, d: DeclId) -> Option<Sym> {
         let unit = self.unit_inside();
-        if let Some(&s) = self.w.syms_inside.get(&(unit, d)) {
+        let key = (self.scope, unit, d);
+        if let Some(&s) = self.w.syms_inside.get(&key) {
+            self.declared.insert(s);
             return Some(s);
         }
         let ast = self.ast.clone();
         let s = self.w.declare(unit, &ast, d, self.scope)?;
+        self.declared.insert(s);
         self.w.syms[s].flags |= flag::LOCAL;
-        self.w.syms_inside.insert((unit, d), s);
+        self.w.syms_inside.insert(key, s);
         let block = self.block_inside(s);
         self.w.blocks_inside.insert(s, block);
         Some(s)
@@ -1606,20 +1608,32 @@ impl Fx<'_> {
             None => (s, last(&self.names[..start]).map_or(Sym::NONE, |b| b.0)),
         }
     }
-    /// The unit for the declarations in the body that is being checked.
+    /// The unit whose tree has the code that is being checked.
+    ///
+    /// What the code declares has to be in this one, because the number of a declaration counts those of its tree.
     pub(crate) fn unit_inside(&mut self) -> UnitId {
-        let key = (self.scope, self.w.reading);
-        if let Some(inside) = self.w.inside.get(&key) {
-            return inside.unit;
+        let Some(body) = self.body else {
+            return self.unit;
+        };
+        if let Some(&unit) = self.w.inside.get(&body) {
+            return unit;
         }
-        let first = self.w.syms.len();
         let outer = self.w.units[self.unit].clone();
         let unit = self.w.units.push(Unit {
             ast: self.ast.clone(),
             ..outer
         });
-        self.w.inside.insert(key, Inside { unit, first });
+        self.w.inside.insert(body, unit);
         unit
+    }
+    /// Checks everything that the code has declared so far.
+    pub(crate) fn check_declared(&mut self) -> Res<()> {
+        let declared = core::mem::take(&mut self.declared);
+        // Nobody would hear of it, and whoever asks for the messages checks the code again.
+        if self.quiet {
+            return Ok(());
+        }
+        self.w.check_with_members(&declared)
     }
     /// Warns about a member of a `cbuffer` in this body when the block around it has declared the name before, or the other way round.
     ///

@@ -9,7 +9,7 @@ use crate::modifiers::written_number;
 use crate::near::distance;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Loc, Map, Name, Range, Severity, Shared, Span, Text, text};
+use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Severity, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclKind, Expr, ExprId, FloatSuffix, ModId, ModKind, Special, Via,
@@ -91,6 +91,11 @@ pub struct Fx<'w> {
     pub(crate) lambdas: List<crate::lambda::Around>,
     /// How often each lambda has been checked.
     pub(crate) lambda_counts: Map<slag_syntax::DeclId, u32>,
+    /// The function whose body this is, and [`World::reading`].
+    /// Only a body has a tree of its own, and all other code stands in the tree of its unit.
+    pub(crate) body: Option<(Sym, u32)>,
+    /// What the code declares besides its variables.
+    pub(crate) declared: Set<Sym>,
     /// The code belongs to a function that is marked as differentiable.
     pub(crate) differentiable: bool,
     /// Derivatives are made from this body, so it must not write to parts of shared variables.
@@ -148,6 +153,8 @@ impl<'w> Fx<'w> {
             answers: Answers::default(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
+            body: None,
+            declared: Set::new(),
             differentiable: false,
             guards_shared: false,
             sees_all: false,
@@ -202,6 +209,8 @@ impl<'w> Fx<'w> {
             answers: Answers::default(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
+            body: None,
+            declared: Set::new(),
             differentiable: false,
             guards_shared: false,
             sees_all: false,

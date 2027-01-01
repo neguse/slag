@@ -71,7 +71,16 @@ impl World {
 
 impl Fx<'_> {
     pub(crate) fn lambda(&mut self, decl: DeclId, body: StmtId, span: Span) -> Res<NodeId> {
+        let n = self.value_of_lambda(decl, body, span)?;
+        // A body does this at its end, and outside of bodies nobody else knows what a lambda declares.
+        if self.body.is_none() && self.lambdas.is_empty() {
+            self.check_declared()?;
+        }
+        Ok(n)
+    }
+    fn value_of_lambda(&mut self, decl: DeclId, body: StmtId, span: Span) -> Res<NodeId> {
         let owner = self.lambda_struct(decl)?;
+        self.declared.insert(owner);
         let call = self.w.children_of(owner)[0];
         let g = self.w.generics(call)?;
         self.lambdas.push(Around {
@@ -167,12 +176,14 @@ impl Fx<'_> {
     }
     /// The struct for a lambda. A body that is checked again has to find the same one.
     fn lambda_struct(&mut self, d: DeclId) -> Res<Sym> {
+        let before = self.lambda_counts.iter().map(|(_, n)| n).sum();
         // The same lambda is another one in each copy of a loop that runs while the program is compiled.
         let count = self.lambda_counts.get_or_insert_with(d, || 0);
         let copy = *count;
         *count += 1;
         let unit = self.unit_inside();
-        if let Some(&s) = self.w.lambdas.get(&(unit, d, copy)) {
+        let key = (self.scope, unit, d, copy);
+        if let Some(&s) = self.w.lambdas.get(&key) {
             return Ok(s);
         }
         let ast = self.ast.clone();
@@ -180,25 +191,28 @@ impl Fx<'_> {
             .w
             .declare(unit, &ast, d, self.scope)
             .expect("the parser has made a struct");
+        // Outside of bodies the questions come in any order, so a number would change with what else has been asked.
+        let name = match self.body {
+            Some(_) => self.name_in_body(before),
+            None => Text::from("_slang_Lambda_"),
+        };
+        self.w.syms[s].name = self.w.names.add(&name);
+        self.w.syms[s].flags |= flag::LOCAL;
+        self.w.lambdas.insert(key, s);
+        Ok(s)
+    }
+    /// The name of a lambda in this body, which comes after so many others.
+    fn name_in_body(&self, before: u32) -> Text {
         // Upstream counts the members of the function before it, and the parameters are among them.
         let params = match self.w.kind(self.scope) {
             Kind::Func | Kind::Ctor => self.w.decl(self.scope).params.len(),
             _ => 0,
         };
-        let before = self
-            .w
-            .lambda_numbers
-            .get_or_insert_with(self.scope, || params);
-        let number = *before;
-        *before += 1;
-        let name = match self.w.sym_name(self.scope) {
+        let number = params + before as usize;
+        match self.w.sym_name(self.scope) {
             "" => text!("_slang_Lambda_{number}"),
             f => text!("_slang_Lambda_{f}_{number}"),
-        };
-        self.w.syms[s].name = self.w.names.add(&name);
-        self.w.syms[s].flags |= flag::LOCAL;
-        self.w.lambdas.insert((unit, d, copy), s);
-        Ok(s)
+        }
     }
     /// Declares the parameters. Their types can be those that the code around has declared.
     fn lambda_params(&mut self, call: Sym, members: Range<MemberId>) -> Res<List<Param>> {

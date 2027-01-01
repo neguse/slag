@@ -1,7 +1,7 @@
 //! Checks all declarations of a module, also those that nobody uses.
 
 use crate::world::*;
-use slag_base::{Diag, Loc, Span, text};
+use slag_base::{Diag, List, Loc, Set, Span, text};
 use slag_ir::{Sym, Term, TermId};
 use slag_syntax::DeclKind;
 
@@ -14,7 +14,7 @@ impl World {
         self.check_rest(m)
     }
     /// The declarations of a module that have been found so far. The code of functions can bring more.
-    pub fn declared_in(&self, m: ModuleId) -> slag_base::List<Sym> {
+    pub fn declared_in(&self, m: ModuleId) -> List<Sym> {
         let all = self.syms.iter().filter(|(s, _)| !s.is_none());
         let own = all.filter(|(_, d)| self.units[d.unit].module == m);
         own.map(|(s, _)| s).collect()
@@ -22,14 +22,14 @@ impl World {
     /// Checks what a module says besides its declarations.
     pub fn check_rest(&mut self, m: ModuleId) -> Res<()> {
         // Otherwise only a name that is not found would show what is wrong with a `using`.
-        let scopes: slag_base::List<Sym> = self.usings.iter().map(|(&s, _)| s).collect();
+        let scopes: List<Sym> = self.usings.iter().map(|(&s, _)| s).collect();
         for s in scopes {
             if self.module_of(s) == m {
                 self.opened_by(s)?;
             }
         }
         let units = self.units.iter().filter(|(_, u)| u.module == m);
-        let units: slag_base::List<UnitId> = units.map(|(id, _)| id).collect();
+        let units: List<UnitId> = units.map(|(id, _)| id).collect();
         for u in units {
             let ast = self.units[u].ast.clone();
             for d in crate::need::of_kind(&ast, DeclKind::ModuleName) {
@@ -41,12 +41,12 @@ impl World {
         }
         Ok(())
     }
-    /// Does the same for the types inside of a function, which are declared while its body is read.
-    pub(crate) fn check_inside(&mut self, inside: Inside) -> Res<()> {
-        let all = self.syms.iter().skip(inside.first);
-        let all = all.filter(|(_, d)| d.unit == inside.unit).map(|(s, _)| s);
-        for s in all.collect::<slag_base::List<Sym>>() {
+    /// Does the same for some declarations and everything in them.
+    pub(crate) fn check_with_members(&mut self, declared: &Set<Sym>) -> Res<()> {
+        let mut todo: List<Sym> = declared.iter().rev().copied().collect();
+        while let Some(s) = todo.pop() {
             self.check_declaration(s)?;
+            todo.extend(self.children_of(s).iter().rev().copied());
         }
         Ok(())
     }
