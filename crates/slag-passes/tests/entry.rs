@@ -19,15 +19,22 @@ fn legal_at(
     let mut diags = Diags::new();
     let places = places(&mut m, &platform, &mut names);
     let done = entry::legalize_entries(&mut m, &platform, &mut names, &mut diags, &*places);
-    if done.is_none() {
+    if done.is_some() {
+        let clean_all = |m: &mut Module<Mono>| {
+            let (mut t, funcs) = split(m);
+            for (_, f) in funcs.iter_mut() {
+                clean(&mut f.body, &mut t);
+            }
+        };
+        clean_all(&mut m);
+        entry::settle_absent(&mut m, &platform, &mut diags);
+        clean_all(&mut m);
+    }
+    if diags.errors() > 0 {
         return Err(diags
             .iter()
             .map(|d| format!("{}: {}\n", d.code, d.message))
             .collect());
-    }
-    let (mut t, funcs) = split(&mut m);
-    for (_, f) in funcs.iter_mut() {
-        clean(&mut f.body, &mut t);
     }
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
     let m: Module<Mono> = compact::compact(&m, &order);
@@ -458,6 +465,52 @@ fn values_that_a_target_does_not_have_are_reported() {
         error(Lang::Metal, "bool sys(SV_InnerCoverage 0)", "%2"),
         None
     );
+}
+
+/// A vertex shader gives the distances, and both stages can share the struct. Metal has them only on the way to the rasterizer.
+#[test]
+fn an_input_that_a_target_does_not_have_only_matters_when_it_is_read() {
+    let text = r#"
+struct V { at: float4 sys(SV_Position 0), cut: float[2] sys(SV_ClipDistance 0), tint: float4 io(TINT 0) }
+fn shade(%0/v: $V) -> float4 {
+  %1 = field.2 %0 : float4
+  %2 = field.1 %0 : float[2]
+  %3 = elem %2, int(1) : float
+  %4 = make %3, %3, %3, %3 : float4
+  %5 = mul %1, WHAT : float4
+  return %5
+}
+fn main(%0/v: $V) -> float4 sys(SV_Target 0) {
+  %1 = call shade(%0) : float4
+  return %1
+}
+entry fragment "main" main
+"#;
+    check(
+        Lang::Metal,
+        &text.replace("WHAT", "%1"),
+        r#"struct V#0 { at: float4 sys(SV_Position 0), cut: float[2] sys(SV_ClipDistance 0), tint: float4 io(TINT 0) }
+struct V#1 { tint: float4 io(TINT 0 loc 0) }
+fn shade(%0/v: $V#0) -> float4 {
+  %1 = field.2 %0 : float4
+  %2 = mul %1, %1 : float4
+  return %2
+}
+fn main(%0/v_at: float4 sys(SV_Position 0), %1/v: $V#1) -> float4 sys(SV_Target 0 loc 0) {
+  %2 = field.0 %1 : float4
+  %3/v = make %0, undef<float[2]>, %2 : $V#0
+  %4 = call shade(%3) : float4
+  return %4
+}
+entry fragment "main" main
+"#,
+    );
+    let read = text.replace("WHAT", "%4");
+    assert_eq!(
+        legal(Lang::Metal, &read).err().unwrap(),
+        "E55202: 'SV_ClipDistance' is not supported as an input of a fragment shader for Metal\n"
+    );
+    assert!(legal(Lang::Hlsl, &read).is_ok());
 }
 
 /// The hardware can have a value in one place and not in another, and each target has other places.

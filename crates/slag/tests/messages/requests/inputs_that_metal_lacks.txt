@@ -1,0 +1,14 @@
+error[E55202]: 'SV_ClipDistance' is not supported as an input of a fragment shader for Metal
+  --> inputs_that_metal_lacks.slang:6:11
+   |
+ 6 |     float below : SV_ClipDistance;
+   |           ^^^^^
+   ...
+14 |     return v.color * saturate(v.below);
+   |                              - this reads it
+   ...
+18 | float4 paint(Vertex v) : SV_Target
+   |        ----- this entry point uses it
+   |
+help: hand on the same number in a field with a semantic of your own, and read that one here
+

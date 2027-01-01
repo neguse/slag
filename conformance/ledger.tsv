@@ -11703,7 +11703,7 @@ tests/language-feature/capability/host-cpp-target-switch.slang	0	c29dfdb62a5e	te
 tests/language-feature/capability/host-cpp-target-switch.slang	1	c29dfdb62a5e	text	text=合格	text=対象外:out-cpp
 tests/language-feature/capability/host-cpp-target-switch.slang	2	c29dfdb62a5e	text	text=合格	text=対象外:out-cuda
 tests/language-feature/capability/intrinsic-texture-ignore-capability.slang	0	75b8bd509a26	text	text=合格	text=合格
-tests/language-feature/capability/intrinsic-texture-ignore-capability.slang	1	75b8bd509a26	text	text=合格	text=既知の差:stage-inputs
+tests/language-feature/capability/intrinsic-texture-ignore-capability.slang	1	75b8bd509a26	text	text=合格	text=合格
 tests/language-feature/capability/no-spurious-capability-for-inverse.slang	0	4d5a0a63c807	text	text=合格	text=合格
 tests/language-feature/capability/profile-implicitly-upgraded.slang	0	e36996c0cc06	text	text=合格	text=既知の差:version-limit
 tests/language-feature/capability/profile-implicitly-upgraded.slang	1	e36996c0cc06	text	text=合格	text=既知の差:version-limit

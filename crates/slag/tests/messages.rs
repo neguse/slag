@@ -243,7 +243,7 @@ fn requests_can_be_wrong() {
         change(&mut target);
         r.targets = slag::base::List::from([slag::Target::Code(target)]);
     }
-    let cases: [(&str, Change); 51] = [
+    let cases: [(&str, Change); 52] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -375,6 +375,10 @@ fn requests_can_be_wrong() {
             target(r, Platform::new(Lang::Metal), |t| {
                 t.layout.platform.version = (3, 9);
             });
+        }),
+        ("inputs_that_metal_lacks", |r| {
+            start(r, "paint", None);
+            target(r, Platform::new(Lang::Metal), |_| {});
         }),
         ("positions_never_given", |r| {
             start(r, "move", None);

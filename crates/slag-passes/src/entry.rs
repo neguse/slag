@@ -18,7 +18,7 @@ use crate::systems::{
 };
 use crate::versions;
 use slag_base::{
-    Code, Diag, Diags, List, Loc, Map, Name, Names, Severity, Span, Table, Text, text,
+    Code, Diag, Diags, List, Loc, Map, Name, Names, Set, Severity, Span, Table, Text, text,
 };
 use slag_ir::*;
 
@@ -1567,7 +1567,11 @@ impl Context<'_> {
         let hlsl = self.platform.lang.is_d3d();
         if let Some(x) = l.io.system {
             if !has_system(self.platform, x, s.stage, l.site) {
-                self.no_system(s, x, l.site, l.at);
+                // A struct that two stages share holds what only the first of them has, and the second need not read it.
+                // [`settle_absent`] says later whether it does.
+                if l.site != Site::Input {
+                    self.no_system(s, x, l.site, l.at);
+                }
                 return;
             }
             let group = param.filter(|_| hlsl);
@@ -1658,46 +1662,8 @@ impl Context<'_> {
     }
     /// Reports a value of the hardware in a place where the target has none.
     fn no_system(&mut self, s: &Shell, x: System, site: Site, at: Span) {
-        let (name, lang) = (x.name(), self.platform.lang.title());
-        let shader = s.stage.title();
-        let place = match (site, s.stage) {
-            (Site::Input, _) => text!("an input of {shader}"),
-            (Site::Corner, Stage::Geometry) => text!("a value of each vertex that {shader} takes"),
-            (Site::Corner, _) => text!("a value of each point that {shader} takes"),
-            (Site::Fold, _) => "an input of the function that runs once for a patch".into(),
-            (Site::Output, Stage::Hull) => text!("a value of each point that {shader} gives"),
-            (Site::Output, Stage::Mesh) => "a value of each vertex of a mesh".into(),
-            (Site::Output, _) => text!("an output of {shader}"),
-            (Site::Patch, _) => "a value of a whole patch".into(),
-            (Site::Primitive, _) => "a value of each primitive of a mesh".into(),
-        };
-        let has = |l: &Lang| has_system(&Platform::new(*l), x, s.stage, site);
-        let what = match Lang::ALL.iter().any(has) {
-            true => text!("'{name}' is not supported as {place} for {lang}"),
-            false => text!("'{name}' cannot be {place}"),
-        };
-        let help = match other_site(self.platform, x, s.stage, site) {
-            Some(Site::Input) if site == Site::Fold => {
-                "take it as a parameter of the entry point, which runs once for each point"
-            }
-            Some(Site::Input) => {
-                "take it as a parameter of the entry point, because it is the same for all of them"
-            }
-            Some(Site::Corner) if s.stage == Stage::Geometry => {
-                "take it from the vertices, because each has its own"
-            }
-            Some(Site::Corner) => "take it from the points, because each has its own",
-            Some(Site::Patch) => "return it from the function that runs once for a patch",
-            Some(Site::Primitive) => "move it into the struct of an 'out primitives' parameter",
-            Some(_) => "move it to the vertices, because each has its own",
-            None if site == Site::Patch => "give it a semantic of its own, without 'SV_'",
-            None => "remove it, or select it with '__target_switch' for the targets that have it",
-        };
-        let code = match site {
-            Site::Fold => FOLD_INPUT,
-            _ => 55202,
-        };
-        self.misplaced(s, code, at, what, help);
+        let d = no_system(self.platform, (s.stage, s.span), x, site, at);
+        self.diags.push(d);
     }
     /// Reports a value of the program in a place where no shader has any, and says whether the target takes it nevertheless.
     fn no_value(&mut self, s: &Shell, l: &Leaf) -> bool {
@@ -1731,7 +1697,7 @@ impl Context<'_> {
         // A module of SPIR-V can declare it. Its value means nothing then, but the rest of the shader works.
         let is_first = matches!(s.stage, Stage::Compute | Stage::Amplification | Stage::Mesh);
         let is_taken = is_first && self.platform.lang == Lang::Spirv;
-        let mut d = placed(s, code, l.at, what, help);
+        let mut d = placed(s.span, code, l.at, what, help);
         if is_taken {
             d.severity = Severity::Warning;
         }
@@ -1758,7 +1724,7 @@ impl Context<'_> {
         }
     }
     fn misplaced(&mut self, s: &Shell, code: u32, at: Span, what: Text, help: &str) {
-        self.diags.push(placed(s, code, at, what, help));
+        self.diags.push(placed(s.span, code, at, what, help));
     }
     /// The type in which the target passes a value of the program, or has it in a render target.
     fn passed(&mut self, ty: TypeId, is_colour: bool) -> TypeId {
@@ -2572,13 +2538,160 @@ fn is_one_size(a: &EntryPoint, b: &EntryPoint) -> bool {
 }
 
 /// A mistake in what an entry point takes or gives.
-fn placed(s: &Shell, code: u32, at: Span, what: Text, help: &str) -> Diag {
-    Diag::error(code, at.or(s.span), what)
-        .because(s.span, "this entry point uses it")
+fn placed(shader: Span, code: u32, at: Span, what: Text, help: &str) -> Diag {
+    Diag::error(code, at.or(shader), what)
+        .because(shader, "this entry point uses it")
         .help(help)
 }
 
-/// Where the source declares a parameter.
+/// Says that the target has no such value of the hardware in this place. `shader` is where the entry point is declared.
+fn no_system(
+    platform: &Platform,
+    (stage, shader): (Stage, Span),
+    x: System,
+    site: Site,
+    at: Span,
+) -> Diag {
+    let (name, lang) = (x.name(), platform.lang.title());
+    let title = stage.title();
+    let place = match (site, stage) {
+        (Site::Input, _) => text!("an input of {title}"),
+        (Site::Corner, Stage::Geometry) => text!("a value of each vertex that {title} takes"),
+        (Site::Corner, _) => text!("a value of each point that {title} takes"),
+        (Site::Fold, _) => "an input of the function that runs once for a patch".into(),
+        (Site::Output, Stage::Hull) => text!("a value of each point that {title} gives"),
+        (Site::Output, Stage::Mesh) => "a value of each vertex of a mesh".into(),
+        (Site::Output, _) => text!("an output of {title}"),
+        (Site::Patch, _) => "a value of a whole patch".into(),
+        (Site::Primitive, _) => "a value of each primitive of a mesh".into(),
+    };
+    let has = |l: &Lang| has_system(&Platform::new(*l), x, stage, site);
+    let what = match Lang::ALL.iter().any(has) {
+        true => text!("'{name}' is not supported as {place} for {lang}"),
+        false => text!("'{name}' cannot be {place}"),
+    };
+    let help = match other_site(platform, x, stage, site) {
+        Some(Site::Input) if site == Site::Fold => {
+            "take it as a parameter of the entry point, which runs once for each point"
+        }
+        Some(Site::Input) => {
+            "take it as a parameter of the entry point, because it is the same for all of them"
+        }
+        Some(Site::Corner) if stage == Stage::Geometry => {
+            "take it from the vertices, because each has its own"
+        }
+        Some(Site::Corner) => "take it from the points, because each has its own",
+        Some(Site::Patch) => "return it from the function that runs once for a patch",
+        Some(Site::Primitive) => "move it into the struct of an 'out primitives' parameter",
+        Some(_) => "move it to the vertices, because each has its own",
+        None if site == Site::Patch => "give it a semantic of its own, without 'SV_'",
+        None if site == Site::Input && is_given_before(x, stage) => {
+            "hand on the same number in a field with a semantic of your own, and read that one here"
+        }
+        None => "remove it, or select it with '__target_switch' for the targets that have it",
+    };
+    let code = match site {
+        Site::Fold => FOLD_INPUT,
+        _ => 55202,
+    };
+    placed(shader, code, at, what, help)
+}
+
+/// Whether the stage before can have given this to the hardware.
+fn is_given_before(x: System, stage: Stage) -> bool {
+    let gives = |l: &Lang| has_system(&Platform::new(*l), x, Stage::Vertex, Site::Output);
+    stage == Stage::Fragment && Lang::ALL.iter().any(gives)
+}
+
+/// Reports the inputs that the target does not have and that the shader reads, and lets go of the others.
+///
+/// Only the code that is left tells this, so what has no use has to be gone.
+pub fn settle_absent(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
+    let mut unread: List<(FuncId, ValueId)> = List::new();
+    for (_, e) in m.entries.iter() {
+        let f = &m.funcs[e.func];
+        for id in f.body.walk() {
+            let i = &f.body.insts[id];
+            let asked = System::ALL.get(i.data as usize);
+            let Some(&x) = asked.filter(|_| i.op == Op::SystemValue) else {
+                continue;
+            };
+            let v = i.results.at(0);
+            let Some(reader) = reader(m, e.func, v) else {
+                unread.push((e.func, v));
+                continue;
+            };
+            let d = no_system(
+                platform,
+                (e.stage, f.span),
+                x,
+                Site::Input,
+                Span::from(i.loc),
+            );
+            // What the source does not have itself has the place of the entry point.
+            diags.push(match Span::from(reader).apart_from(f.span.start.into()) {
+                Some(reader) => d.label(reader, "this reads it"),
+                None => d,
+            });
+        }
+    }
+    let (mut t, funcs) = split(m);
+    for (f, v) in unread {
+        let b = &mut funcs[f].body;
+        let none = Facts::<Mono>::undef(&mut t, b.values[v]);
+        for &id in b.order.as_slice() {
+            for a in b.args.slice_mut(b.insts[id].args) {
+                if a.as_value() == Some(v) {
+                    *a = none;
+                }
+            }
+        }
+    }
+}
+
+/// The place of the first instruction that reads a value.
+///
+/// A struct can go to a function as a whole, and that only reads the value when it looks at the field with it.
+fn reader(m: &Module<Mono>, f: FuncId, v: ValueId) -> Option<Loc> {
+    // The values that have it inside, with the numbers of the fields that lead to it. The last one is the outermost.
+    let mut open: List<(FuncId, ValueId, List<u32>)> = List::from([(f, v, List::new())]);
+    let mut seen = Set::new();
+    while let Some(next) = open.pop() {
+        if !seen.insert(next.clone()) {
+            continue;
+        }
+        let (f, v, path) = next;
+        let b = &m.funcs[f].body;
+        for id in b.walk() {
+            let i = &b.insts[id];
+            let args = b.args(id).iter().enumerate();
+            for (k, _) in args.filter(|(_, a)| a.as_value() == Some(v)) {
+                let mut path = path.clone();
+                let (f, v) = match i.op {
+                    Op::Make => {
+                        path.push(k as u32);
+                        (f, i.results.at(0))
+                    }
+                    Op::Field => match path.pop() {
+                        Some(field) if field == i.data => (f, i.results.at(0)),
+                        Some(_) => continue,
+                        None => return Some(i.loc),
+                    },
+                    Op::Call => {
+                        let callee = FuncId(i.data);
+                        (callee, m.funcs[callee].body.params().at(k))
+                    }
+                    // A debugger shows it, and the shader does the same without it.
+                    Op::Tell => continue,
+                    _ => return Some(i.loc),
+                };
+                open.push((f, v, path));
+            }
+        }
+    }
+    None
+}
+
 /// Reports that a value is in the way of another one, and shows both. `why` is what to say at the value.
 ///
 /// One declaration can be passed twice, and then only the entry point has both.
@@ -3151,6 +3264,13 @@ impl Inner<'_, '_> {
             }
             Tree::Leaf(l) => {
                 if let Some(x) = l.io.system {
+                    if !has_system(self.platform, x, self.s.stage, l.site) {
+                        // This stands for the value until [`settle_absent`] has seen whether anybody reads it.
+                        let loc = core::mem::replace(&mut self.out.loc, l.at.start);
+                        let v = self.out.val(Op::SystemValue, x as u32, &[], l.ty);
+                        self.out.loc = loc;
+                        return v;
+                    }
                     let mut out = core::mem::replace(&mut self.out, Builder::new(&[]));
                     let (s, first, piece, back) = (self.s, self.first, self.piece, self.back);
                     let v = compute(

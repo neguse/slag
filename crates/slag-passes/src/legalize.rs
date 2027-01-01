@@ -252,6 +252,7 @@ pub(crate) fn legalize(
     }
     // By now the branches for other stages are gone, and what they ask for with them.
     abilities::settle(&mut m, &order, platform, diags);
+    entry::settle_absent(&mut m, platform, diags);
     arrivals::check(&mut m, &order, platform, diags);
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;

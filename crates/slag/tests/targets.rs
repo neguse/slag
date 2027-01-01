@@ -2375,6 +2375,26 @@ fn a_fragment_shader_knows_how_often_it_runs() {
     assert!(metal.messages.iter().all(|m| &*m.code == "E55202"));
 }
 
+/// Two stages often share a struct, and the second one need not read what only the hardware gets from the first one.
+#[test]
+fn a_struct_can_hold_what_the_next_stage_does_not_have() {
+    let source = "struct V { float4 at : SV_Position; float cut : SV_ClipDistance; float far : SV_CullDistance; float4 tint : TINT; }
+[noinline] float4 shade(V v) { return v.tint * 2; }
+[shader(\"pixel\")] float4 main(V v) : SV_Target { V w = v; w.tint.x = 1; return shade(w); }";
+    let main = [("main", Stage::Fragment)];
+    for lang in [Lang::Metal, Lang::Wgsl] {
+        let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[lang]));
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    }
+    // Who reads such a value gets an error and no number that means nothing.
+    let source = source.replace("v.tint * 2", "v.tint * v.cut");
+    for lang in [Lang::Metal, Lang::Wgsl] {
+        let a = session(&[("m.slang", &source)]).compile(&request_for("m.slang", &main, &[lang]));
+        let codes: Vec<&str> = a.messages.iter().map(|m| &*m.code).collect();
+        assert_eq!(codes, ["E55202"], "{}", pages(&a));
+    }
+}
+
 /// A handle is a number, and the array that it counts in has the type of the resource.
 #[test]
 fn handles_name_subpass_inputs() {

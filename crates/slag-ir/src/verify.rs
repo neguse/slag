@@ -1232,7 +1232,14 @@ impl<P: Expanded> Verifier<'_, P> {
                 let w = Wave::from_bits(i.data);
                 results.len() == 1 && self.is_wave(w, args) && self.wave_gives(w, args, results[0])
             }
-            Op::SystemValue => one(0) && self.m.ty(results[0]).width().is_some(),
+            Op::SystemValue => {
+                // Distances to planes that cut can be an array.
+                let t = match self.m.ty(results[0]) {
+                    Type::Array { elem, .. } => self.m.ty(elem),
+                    t => t,
+                };
+                one(0) && t.width().is_some()
+            }
             Op::Attribute => {
                 let what = Attribute::from_bits(i.data);
                 let place = match args.get(1) {
