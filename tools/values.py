@@ -2,12 +2,13 @@
 
     python3 tools/values.py [--slagc <path>] [--slangc <path>] [--programs <number>] [--first <number>] [--keep <folder>]
 
-Several rules decide about `T v;`, `T v = {}`, `T v[2] = {}`, `T()`, `(T)0` and the like, and they also depend on constructors, bases, interfaces and generic arguments.
+Several rules decide about `T v;`, `T v = {}`, `T v[2] = {}`, `T()`, `(T)0` and the like, and they also depend on constructors, extensions, bases, interfaces and generic arguments.
 A shader runs with either value, so nobody notices that it is not the one of upstream's compiler.
 Slag's interpreter runs both the program and the HLSL that upstream makes of it, where every value is written out. So it also shows which of upstream's values are undefined.
 A number stands for one program, which is the same on every machine.
 Upstream's compiler is the one in the folder SLANG_BIN if no other is given.
-The exit code is 1 when a value differs, or when only upstream accepts a program.
+With SLAG_DXC, a program does not count if DXC cannot read upstream's code for it either.
+The exit code is 1 when a value differs, or when only upstream accepts a program and sets every value in it.
 """
 
 import argparse
@@ -25,6 +26,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # What the interpreter shows for an `int` that nothing has set, and for such a `float` that becomes an `int`.
 UNSET = ("cdcdcdcd", "e6464660")
+# The warning of upstream for a field that no constructor without arguments can make.
+UNMADE = "E41021"
 # The buffer that a program writes to has room for this many numbers.
 MOST = 64
 # This can stand for a parameter that asks for a constructor without arguments.
@@ -57,19 +60,32 @@ class Struct:
         for i in range(r.randint(1, 3)):
             self.fields.append(self.field(r, f"f{n}{'abc'[i]}", i, see, known))
         number = next((name for _, ty, name, _ in self.fields if ty in ("int", "float")), None)
-        sets = lambda value: f"{{ {number} = {value}; }}" if number else "{ }"
+
+        def ctor(params, value, generic="", see=see):
+            return f"{see}__init{generic}({params}) {{ {f'{number} = {value};' if number else ''} }}"
+
         value, x = 50 + n, r.random()
-        if 0.55 <= x < 0.73:
-            self.ctors = [f"{see}__init() {sets(value)}"]
+        if 0.5 <= x < 0.63:
+            self.ctors = [ctor("", value)]
             self.is_default = r.random() < 0.3
-        elif 0.73 <= x < 0.86:
-            self.ctors = [f"{see}__init(int x) {sets(f'x + {value}')}"]
-        elif 0.86 <= x < 0.92:
-            self.ctors = [f"{see}__init(int x = 3) {sets(f'x + {value}')}"]
-        elif 0.92 <= x < 0.97:
-            self.ctors = [f"{see}__init() {sets(value)}", f"{see}__init(int x, int y) {sets('x + y')}"]
-        elif 0.97 <= x:
-            self.ctors = [f"private __init() {sets(value)}"]
+        elif 0.63 <= x < 0.72:
+            self.ctors = [ctor("int x", f"x + {value}")]
+        elif 0.72 <= x < 0.77:
+            self.ctors = [ctor("int x = 3", f"x + {value}")]
+        elif 0.77 <= x < 0.81:
+            self.ctors = [ctor("", value), ctor("int x, int y", "x + y")]
+        elif 0.81 <= x < 0.83:
+            self.ctors = [ctor("", value, see="private ")]
+        elif 0.83 <= x < 0.87:
+            self.ctors = [ctor("", value, r.choice(["<let N : int = 3>", "<X : __BuiltinArithmeticType = int>"]))]
+        elif 0.87 <= x < 0.91:
+            self.ctors = [ctor("X x", f"int(x) + {value}", "<X : __BuiltinArithmeticType>")]
+        elif 0.91 <= x < 0.94:
+            self.ctors = [ctor("int x = 3", f"x + {value}", "<let N : int = 3>")]
+        elif 0.94 <= x:
+            self.ctors = [ctor("X x", f"int(x) + {value}", "<X : __BuiltinArithmeticType>"), ctor("", value)]
+        # The fields stay a way to make the struct when only extensions have constructors.
+        self.is_extended = bool(self.ctors) and not self.is_default and r.random() < 0.3
 
     def field(self, r, name, i, see, known):
         """How visible a field is, its type, its name and its value."""
@@ -96,6 +112,8 @@ class Struct:
         lines = [f"{self.see}struct {self.name}{'' if self.param is None else f'<T{self.param}>'}{' : ' * bool(above)}{', '.join(above)}", "{"]
         for see, ty, name, value in self.fields:
             lines.append(f"    {see}{declared(ty, name)}{'' if value is None else f' = {value}'};")
+        if self.is_extended:
+            lines += ["}", f"extension {self.name}" if self.param is None else f"extension<T{self.param}> {self.name}<T>", "{"]
         return [*lines, *(f"    {c}" for c in self.ctors), "}"]
 
 
@@ -135,6 +153,9 @@ WAYS = [
     ("", "$ v = $();", "$", "v"),
     ("", "$ v = ($)0;", "$", "v"),
     ("", "$ v = { 1 };", "$", "v"),
+    ("", "$ v = { 1, 2 };", "$", "v"),
+    ("", "$ v = $(1);", "$", "v"),
+    ("", "$ v = $(1.5);", "$", "v"),
     ("", "$ v = $({});", "$", "v"),
     ("static $ v;", "", "$", "v"),
     ("static $ v[2] = {};", "", "$[2]", "v"),
@@ -208,15 +229,19 @@ def compare(args, folder, number):
         return (found[0].split()[3:], said) if is_fine and found else (None, said)
 
     ours, said = values(source, "result", *options)
-    is_fine, theirs = run(args.slangc, source, "-target", "hlsl", "-entry", "test", "-stage", "compute", *options, "-line-directive-mode", "none", "-o", hlsl)
+    is_fine, heard = run(args.slangc, source, "-target", "hlsl", "-entry", "test", "-stage", "compute", *options, "-line-directive-mode", "none", "-o", hlsl)
     if not is_fine:
-        why = error_of(theirs)
+        why = error_of(heard)
         return number, "upstream breaks off" if not why else "only slag accepts it" if ours else "both refuse", why
+    theirs, unread = values(hlsl, "result_0")
     if not ours:
-        return number, "ONLY UPSTREAM", error_of(said) or "slag breaks off"
-    theirs, said = values(hlsl, "result_0")
+        # Upstream also accepts some structs that it cannot make, and warns that it leaves a field alone.
+        is_left = UNMADE in heard and theirs and set(theirs) & set(UNSET)
+        return number, "upstream accepts it, but leaves a field unset" if is_left else "ONLY UPSTREAM", error_of(said) or "slag breaks off"
     if not theirs:
-        return number, "UPSTREAM'S CODE CANNOT RUN", error_of(said)
+        dxc = os.environ.get("SLAG_DXC")
+        is_code = not dxc or run(dxc, "-T", "cs_6_6", "-E", "test", hlsl)[0]
+        return number, "UPSTREAM'S CODE CANNOT RUN" if is_code else "upstream's code is wrong", error_of(unread)
     # Nobody can rely on a value that upstream leaves undefined.
     if any(a != b and a not in UNSET for a, b in zip(theirs, ours)):
         return number, "OTHER VALUES", f"{' '.join(theirs)} | {' '.join(ours)}"

@@ -216,6 +216,7 @@ STEPS = [
         "what a value starts with that a program does not write, against upstream",
         ["cargo build --release -p slag-cli", "{python} tools/values.py --slagc {target}/release/slagc"],
         needs=("SLANG_BIN",),
+        uses=("SLAG_DXC",),
     ),
     Step(
         "inference",

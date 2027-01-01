@@ -56,7 +56,7 @@ class Test:
 
 TESTS = {
     "inference": Test("which types generic parameters become, against upstream", 300, needs=("SLANG_BIN",)),
-    "values": Test("what a value starts with that a program does not write, against upstream", 400, needs=("SLANG_BIN",)),
+    "values": Test("what a value starts with that a program does not write, against upstream", 400, needs=("SLANG_BIN",), uses=("SLAG_DXC",)),
     "gradients": Test("derivatives, against mathematics", 2000, uses=("SLANG_BIN",)),
     "places": Test(
         "where the fields of structs lie, by the compilers of the platforms",
