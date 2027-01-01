@@ -164,20 +164,19 @@ impl Fx<'_> {
                 .filter(|c| c.proof.is_none())
                 .filter(|c| !is_magic || !self.w.has(c.sym, flag::LIBRARY))
                 .collect();
-            if !ctors.is_empty() && args.is_empty() && self.is_promised(to)? {
-                return self.default_value(to, span).map(Some);
-            }
-            if !ctors.is_empty()
-                && let Some(made) = self.construct_first(to, &args, span)?
-            {
+            if let Some(made) = self.construct_first(to, &args, span)? {
                 return Ok(Some(made));
             }
-            if !ctors.is_empty() || is_magic && !args.is_empty() || self.needs_content(to) {
+            // A list that fits no constructor still has the values for plain data, one after the other.
+            let is_read_by_parts = !ctors.is_empty()
+                && self.has_ctors_beside(to)?
+                && self.is_plain(to)?
+                && !self.has_fitting_ctor(to, &args)?;
+            if !is_read_by_parts
+                && (!ctors.is_empty() || is_magic && !args.is_empty() || self.needs_content(to))
+            {
                 return self.list_to_constructor(to, &args, span);
             }
-        }
-        if args.is_empty() && self.is_promised(to)? {
-            return self.default_value(to, span).map(Some);
         }
         if self.has_base_with_ctor(to)? {
             return self.report_base_with_ctor(to, span).map(Some);
@@ -464,7 +463,9 @@ impl Fx<'_> {
                 for &(f, _) in &fields {
                     types.push(self.w.type_of(f)?);
                 }
+                // What a struct promises about itself counts like a constructor.
                 Ok(!self.declares_ctor(ty)?
+                    && !self.promises(ty)?
                     && self.has_one_access(ty)
                     && self.all(&types, Fx::is_plain)?)
             }

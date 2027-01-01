@@ -473,6 +473,8 @@ pub enum Made {
     /// Uses whatever the type has under this name, because nothing there is exactly what an interface asks for.
     /// The accessors of a property or subscript that stands for this reason say it, too.
     Forward(TermId, Name),
+    /// Makes a value of this struct without arguments, as it promises with `IDefaultInitializable`.
+    Promised(TermId),
     /// Gives the value that a function declares for one of its parameters.
     Default(Sym, u32),
     /// Gives the initial value of a variable or field.

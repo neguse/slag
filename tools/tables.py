@@ -40,7 +40,7 @@ import tempfile
 import zlib
 
 from mixed import ask
-from questions import attributes, constructors, conversions, functions, operators, sizes, words
+from questions import attributes, constructors, conversions, functions, operators, sizes, starts, words, zeroed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # A line for each table, with its name, a hash that says to which questions the answers belong, and the packed answers in their order.
@@ -48,7 +48,8 @@ ANSWERS = ROOT / "conformance/tables.tsv"
 # Each has a `PRELUDE` that stands before the questions, and in `BATCH` how many of them go into one file.
 # `questions()` gives the place that a question is about, what is at this place, and the text.
 # With `NUMBERS`, a question has a function `f@()` that writes so many numbers into the buffer `numbers` from `$` on.
-TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes, constructors, sizes)}
+# `OPTIONS` are for both compilers.
+TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, functions, words, attributes, constructors, sizes, starts, zeroed)}
 # What only slag refuses on purpose: a pattern for the table, the place and what is there, and the reason.
 # docs/scope.md leaves out programs for the host, and docs/conformance.md has a row for each of the others that a program can contain.
 KNOWN = {
@@ -113,27 +114,27 @@ def refusal(inside, number, message):
     return Refusal(number or "", message, inside == "internal " or number == "E99997")
 
 
-def run(slagc, path, buffer, count):
+def run(slagc, path, buffer, count, *options):
     """How slag ends when it runs a program, what it says, and the numbers in a buffer after that."""
     plan = path.with_suffix(".txt")
     plan.write_text(f"slag-job 1\nentry main\ndispatch 1 1 1\nbuffer {buffer} 4 {count} - - out{' 0' * count}\n")
-    how, said = ask(slagc, path, "-entry", "main", "-stage", "compute", "-run", plan)
+    how, said = ask(slagc, path, "-entry", "main", "-stage", "compute", *options, "-run", plan)
     found = re.search(r"(?m)^output .*", said)
     words = found[0].split()[3:] if found else []
     return how, said, [(int(word, 16) ^ 1 << 31) - (1 << 31) for word in words]
 
 
-def ask_slag(args, path, count):
+def ask_slag(args, path, count, options):
     """How slag ends, what it says, and the numbers that the questions write if they have any."""
-    return run(args.slagc, path, "numbers", count) if count else (*ask(args.slagc, path, "-no-codegen"), [])
+    return run(args.slagc, path, "numbers", count, *options) if count else (*ask(args.slagc, path, "-no-codegen", *options), [])
 
 
-def ask_upstream(args, path, count):
+def ask_upstream(args, path, count, options):
     if not count:
-        return *ask(args.slangc, path, "-no-codegen"), []
+        return *ask(args.slangc, path, "-no-codegen", *options), []
     hlsl = path.with_suffix(".hlsl")
-    options = ("-target", "hlsl", "-entry", "main", "-stage", "compute", "-line-directive-mode", "none", "-o", hlsl)
-    how, said = ask(args.slangc, path, *options)
+    code = ("-target", "hlsl", "-entry", "main", "-stage", "compute", "-line-directive-mode", "none", "-o", hlsl)
+    how, said = ask(args.slangc, path, *options, *code)
     if how != "accepts":
         return how, said, []
     how, said, numbers = run(args.slagc, hlsl, "numbers_0", count)
@@ -159,7 +160,7 @@ def answers_of(compiler, args, table, texts, folder, asked=None):
         if each:
             file += f"{MAIN} {{ {' '.join(f'f_{i}();' for i in left)} }}\n"
         (folder / FILE).write_text(file)
-        how, said, numbers = compiler(args, folder / FILE, each * len(left))
+        how, said, numbers = compiler(args, folder / FILE, each * len(left), getattr(table, "OPTIONS", ()))
         if how == "accepts":
             return {**found, **{i: tuple(numbers[each * place :][:each]) for place, i in enumerate(left)}}
         new = {}
@@ -190,7 +191,8 @@ def hash_of(table, questions):
     """What the answers of upstream depend on."""
     pinned = (ROOT / "conformance/pinned.tsv").read_text(encoding="utf-8")
     release = re.search(r"(?m)^release\t.*", pinned)[0]
-    return hashlib.sha256(json.dumps([release, table.PRELUDE, questions]).encode()).hexdigest()
+    asked = [release, table.PRELUDE, questions, *getattr(table, "OPTIONS", ())]
+    return hashlib.sha256(json.dumps(asked).encode()).hexdigest()
 
 
 def kept_answers():

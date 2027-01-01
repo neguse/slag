@@ -381,6 +381,10 @@ impl World {
                 fx.quiet = true;
                 fx.forwarded(s, ty, name, &args, span)?
             }
+            Made::Promised(ty) => {
+                fx.quiet = true;
+                fx.promised_value(ty, span)?
+            }
             Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Zero(ty) => fx.made_zero(ty, sig.result, span)?,
             Made::Sum(ty) => fx.made_sum(ty, sig.result, &args, span)?,
@@ -439,7 +443,7 @@ impl World {
             member: None,
             unfit: None,
         };
-        let Some(&Made::Forward(ty, name)) = self.made.get(&s) else {
+        let Some(&made) = self.made.get(&s) else {
             return Ok(found);
         };
         if matches!(self.kind(s), Kind::Property | Kind::Subscript) {
@@ -457,7 +461,11 @@ impl World {
         fx.quiet = true;
         let params = fx.enter_function(s)?;
         let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
-        let (n, stored) = fx.forwarded_to(s, ty, name, &args, span)?;
+        let (n, stored) = match made {
+            Made::Forward(ty, name) => fx.forwarded_to(s, ty, name, &args, span)?,
+            Made::Promised(ty) => (fx.promised_value(ty, span)?, None),
+            _ => return Ok(found),
+        };
         found.member = fx.member_of_use(n);
         let unfit = fx.unfit(s, &sig, n, stored, found.member)?;
         found.unfit = unfit.map(|why| (s, why));

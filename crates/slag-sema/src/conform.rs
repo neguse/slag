@@ -1023,7 +1023,12 @@ impl World {
             if made.is_none() {
                 (made, parent) = (s, s);
             }
-            self.made.insert(s, Made::Forward(ty, name));
+            let is_promise = self.syms[req].parent == self.known.default_initializable;
+            let how = match is_promise {
+                true => Made::Promised(ty),
+                false => Made::Forward(ty, name),
+            };
+            self.made.insert(s, how);
             self.generics.insert(s, Some(cx));
             let id = self.sig_table.push(sig);
             self.sigs.insert(s, Fact::Done(id));

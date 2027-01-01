@@ -404,7 +404,12 @@ impl World {
         let found = self.stored_answer(duty.proof, r)?;
         // Another declaration may answer: the one that a member was made for, or the default of the interface.
         let answer = match self.terms.get(found) {
-            Term::Ref { sym, .. } if matches!(self.made.get(&sym), Some(Made::Forward(..))) => {
+            Term::Ref { sym, .. }
+                if matches!(
+                    self.made.get(&sym),
+                    Some(Made::Forward(..) | Made::Promised(_))
+                ) =>
+            {
                 self.forwards(sym)?
             }
             Term::Ref { sym, .. }

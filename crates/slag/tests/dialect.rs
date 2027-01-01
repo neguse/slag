@@ -300,6 +300,34 @@ fn variables_can_start_with_zeros() {
     assert_eq!(printed, "0 0.000000 0\n5 0\n0 0 0\n9 0\n0 5\n0 0\n6\n");
 }
 
+const BESIDE: &str = "struct Point { int a; int b = 9; }
+extension Point { __init(int x = 7) { a = x + 50; } }
+struct Sure : IDefaultInitializable { int a; int b = 9; }
+struct Made { Point v; __init() { } }
+struct Below : Point { int w = 4; }
+struct Pair { Sure v[2]; }
+struct Row { Point v[2]; }
+static Point kept;
+void main()
+{
+    Point a; Made b; Below c; Sure d; Pair e; Row f;
+    printf(\"%d %d %d\\n\", a.a, kept.a, b.v.a);
+    printf(\"%d %d %d\\n\", c.a, c.b, c.w);
+    printf(\"%d %d %d\\n\", d.b, e.v[1].b, f.v[1].b);
+    Point g = {};
+    printf(\"%d %d\\n\", g.a, Point().a);
+}
+";
+
+/// The option looks only for what a struct says itself, and for a base it makes a call, which finds the constructors of extensions too.
+#[test]
+fn constructors_of_extensions_do_not_give_the_zeros() {
+    let mut r = request_to_run("a.slang");
+    zeroed(&mut r);
+    let printed = run(&session(&[("a.slang", BESIDE)]).compile(&r));
+    assert_eq!(printed, "0 0 0\n57 9 4\n9 0 9\n57 57\n");
+}
+
 /// There is no texture that is zero, and all threads of a group would set the variable that they share.
 #[test]
 fn some_variables_have_no_value_to_start_with() {

@@ -301,10 +301,7 @@ impl Fx<'_> {
         if own {
             let cands: List<Cand> = cands.into_iter().filter(|c| c.proof.is_none()).collect();
             if args.is_empty() && !self.any_without_args(&cands)? {
-                return match self.is_promised(t)? {
-                    true => self.default_value(t, span),
-                    false => self.report_empty(t, span),
-                };
+                return self.report_empty(t, span);
             }
             return self.choose(Some(t), cands, args, span, span);
         }

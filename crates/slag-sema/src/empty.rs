@@ -5,6 +5,9 @@
 //! What a list leaves out, as the elements in `T a[4] = {}`, never runs a constructor of its own type.
 //!
 //! A struct that conforms to `IDefaultInitializable` can always be made without arguments, and all of its fields start with something.
+//!
+//! Constructors in extensions, and generic ones, say less about a struct than those that it declares itself.
+//! They run for a value and a variable of their own type, but not for a field that nobody gives when its struct is made, and not for the zeros that a program asks for.
 
 use crate::beside::First;
 use crate::check::Fx;
@@ -43,11 +46,11 @@ impl Fx<'_> {
         if self.has_base_with_ctor(ty)? || self.field_in_the_way(ty)?.is_some() {
             return Ok(false);
         }
-        if self.has_empty_ctor(ty)? {
+        let is_from_fields = self.has_ctors_beside(ty)?;
+        if !is_from_fields && self.has_empty_ctor(ty)? {
             return Ok(true);
         }
-        let ctors = self.members(ty, None, self.w.attrs.ctor)?;
-        let has_ctor = ctors.iter().any(|c| c.proof.is_none());
+        let has_ctor = !is_from_fields && self.has_own_ctor(ty)?;
         Ok(match self.parts(ty)? {
             _ if has_ctor => false,
             Parts::Same(e, _) => self.has_empty_value(e)?,
@@ -89,7 +92,10 @@ impl Fx<'_> {
         if let Some(&known) = self.known_parts.get(&(Asked::Call, ty)) {
             return Ok(known);
         }
-        let given = self.given(ty)?;
+        let given = match self.has_ctors_beside(ty)? {
+            true => self.given_beside(ty)?,
+            false => self.given(ty)?,
+        };
         let found = given.is_some_and(|g| g.least == 0 && !g.types.is_empty());
         self.known_parts.insert((Asked::Call, ty), found);
         Ok(found)
@@ -99,9 +105,13 @@ impl Fx<'_> {
         Ok(!self.empty_ctors(ty)?.is_empty())
     }
     fn empty_ctors(&mut self, ty: TermId) -> Res<List<Cand>> {
+        let mut empty = List::new();
+        // What a struct promises about itself comes before all that an extension adds.
+        if self.has_ctors_beside(ty)? && self.promises(ty)? {
+            return Ok(empty);
+        }
         // What an interface asks for says something only about a type that nobody knows yet.
         let is_open = self.is_abstract(ty);
-        let mut empty = List::new();
         for c in self.members(ty, None, self.w.attrs.ctor)? {
             if (is_open || c.proof.is_none()) && self.any_without_args(&[c])? {
                 empty.push(c);
@@ -117,7 +127,7 @@ impl Fx<'_> {
         Ok(empty)
     }
     /// Whether a struct promises that its variables start with a value.
-    fn promises(&mut self, ty: TermId) -> Res<bool> {
+    pub(crate) fn promises(&mut self, ty: TermId) -> Res<bool> {
         // When the program asks for zeros, a struct that names a base or an interface promises this too.
         if self.asks_for_zeros()
             && let Some((sym, _)) = self.w.head(ty)
@@ -199,7 +209,11 @@ impl Fx<'_> {
     }
     /// Whether a struct can be made without arguments only because it promises that.
     pub(crate) fn is_promised(&mut self, ty: TermId) -> Res<bool> {
-        if !self.promises(ty)? || self.has_empty_ctor(ty)? {
+        Ok(self.keeps_promise(ty)? && !self.has_empty_ctor(ty)?)
+    }
+    /// Whether a struct promises that it can be made without arguments, and its fields allow that.
+    fn keeps_promise(&mut self, ty: TermId) -> Res<bool> {
+        if !self.promises(ty)? {
             return Ok(false);
         }
         // Nothing can take the place of a texture.
@@ -258,8 +272,8 @@ impl Fx<'_> {
         if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {
             return Ok(None);
         }
-        for c in self.members(ty, None, self.w.attrs.ctor)? {
-            if self.any_without_args(&[c])? && !self.w.is_visible(c.sym, self.scope, self.unit)? {
+        for c in self.empty_ctors(ty)? {
+            if !self.w.is_visible(c.sym, self.scope, self.unit)? {
                 return Ok(Some(c.sym));
             }
         }
@@ -315,11 +329,21 @@ impl Fx<'_> {
     pub(crate) fn default_value(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
         self.make_empty(ty, &mut Rest::default(), span)
     }
-    /// The same for a part of a value, behind the end of the list.
-    fn empty_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
-        let n = self.make_empty(ty, rest, span)?;
-        self.t.nodes[n].hidden = true;
-        Ok(n)
+    /// What a struct gives to a function that knows only its promise.
+    ///
+    /// Like upstream, a constructor whose parameters all have a default does not count there.
+    pub(crate) fn promised_value(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
+        match self.keeps_promise(ty)? {
+            true => self.make_without_ctor(ty, &mut Rest::default(), span),
+            false => self.construct(ty, &[], span),
+        }
+    }
+    /// What a part of a value starts with that nobody gives.
+    fn make_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
+        match self.has_ctors_beside(ty)? {
+            true => self.make_without_ctor(ty, rest, span),
+            false => self.make_empty(ty, rest, span),
+        }
     }
     fn make_empty(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if self.w.terms.has_error(ty) {
@@ -334,6 +358,9 @@ impl Fx<'_> {
             self.not_visible(ctor, self.token_of(span));
             return Ok(self.error_node(span));
         }
+        self.make_without_ctor(ty, rest, span)
+    }
+    fn make_without_ctor(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
             return Ok(self.error_node(span));
         }
@@ -353,7 +380,7 @@ impl Fx<'_> {
         if self.is_too_much(1, rest, span) {
             return Ok(self.error_node(span));
         }
-        if !self.is_promised(ty)? {
+        if !self.keeps_promise(ty)? {
             self.note_filled(ty, span);
             let access = self.access_to(ty);
             return self.with_fields(ty, access, &mut core::iter::empty(), rest, span);
@@ -361,10 +388,12 @@ impl Fx<'_> {
         let mut out = List::new();
         if let Some(b) = base {
             // Where the struct is declared, there is a warning about a base whose constructors need arguments.
-            out.push(match self.starts_itself(b)? {
-                true => self.empty_part(b, rest, span)?,
+            let n = match self.starts_itself(b)? {
+                true => self.make_empty(b, rest, span)?,
                 false => self.node(NodeKind::Zero, b, span),
-            });
+            };
+            self.t.nodes[n].hidden = true;
+            out.push(n);
         }
         for (f, t) in fields {
             out.push(self.field_default(ty, f, t, rest, span)?);
@@ -375,7 +404,8 @@ impl Fx<'_> {
     /// What a field gets that nobody gives a value, in a struct that is made as a whole.
     ///
     /// Only the declaration counts, which does not know the arguments of the struct.
-    /// So a field `T value;` is zero, unless a constraint says that there is a constructor.
+    /// So a field `T value;` is zero, unless a constraint promises a value.
+    /// Then it has what the argument gives for that promise, which can be something else than what its own variables start with.
     pub(crate) fn field_default(
         &mut self,
         owner: TermId,
@@ -408,14 +438,20 @@ impl Fx<'_> {
             span
         };
         let declared = self.w.type_of(field)?;
-        let is_open = declared != ty
-            && match self.is_abstract(declared) {
-                true => self.w.start_function(field)?.is_none(),
-                false => !matches!(self.parts(declared)?, Parts::Fields(..)),
-            };
+        if self.is_abstract(declared)
+            && !self.has_only_numbers(ty)
+            && self.w.start_function(field)?.is_some()
+        {
+            return self.own_value(field, args, ty, span);
+        }
+        let is_open = declared != ty && !matches!(self.parts(declared)?, Parts::Fields(..));
         match is_open {
             true => self.left_out(declared, Some((field, args)), rest, at),
-            false => self.empty_part(ty, rest, at),
+            false => {
+                let n = self.make_part(ty, rest, at)?;
+                self.t.nodes[n].hidden = true;
+                Ok(n)
+            }
         }
     }
     /// Whether a field without a value starts with zeros only because its declaration does not know the argument of the struct.
@@ -436,6 +472,7 @@ impl Fx<'_> {
         // A constructor needs no function around its call, unless only the declaration can see it or knows less about the type.
         if self.w.decl(field).init.is_none()
             && self.w.type_of(field)? == ty
+            && !self.is_zeroed_beside_ctors(ty)?
             && self.has_empty_ctor(ty)?
             && let Some(n) = self.try_construct(ty, &[], span)?
         {
@@ -635,6 +672,9 @@ impl Fx<'_> {
         if !is_zeroed && self.w.head(ty).is_none() && !self.is_abstract(ty) {
             return Ok(None);
         }
+        if is_zeroed && self.is_zeroed_beside_ctors(ty)? {
+            return self.zeroed_value(ty, span);
+        }
         if let Some(n) = self.call_empty_ctor(ty, 30622, span)? {
             return Ok(Some(n));
         }
@@ -646,12 +686,17 @@ impl Fx<'_> {
             false => Ok(None),
         }
     }
+    /// Whether the program asks for zeros, and the constructors that a struct has do not run for that.
+    fn is_zeroed_beside_ctors(&mut self, ty: TermId) -> Res<bool> {
+        Ok(self.asks_for_zeros() && self.has_ctors_beside(ty)?)
+    }
     /// What a variable starts with that needs a value, whatever its type says. `None` when the type has nothing that can be zero, as a texture.
     ///
     /// Upstream makes such a value only as a whole.
     /// When one field cannot say how it starts, because its type has a constructor that needs arguments, all of them start with zeros.
     fn zeroed_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
         if !self.quiet
+            && !self.has_ctors_beside(ty)?
             && let Some(ctor) = self.hidden_empty_ctor(ty)?
         {
             self.not_visible(ctor, self.token_of(span));
@@ -662,20 +707,28 @@ impl Fx<'_> {
         if is_object || is_reference || !self.w.storage(ty)?.has_data || self.w.is_endless(ty)? {
             return Ok(None);
         }
-        match self.starts_itself(ty)? {
-            true => self.default_value(ty, span).map(Some),
+        match self.part_starts_itself(ty)? {
+            true => self.make_part(ty, &mut Rest::default(), span).map(Some),
             false => Ok(Some(self.node(NodeKind::Zero, ty, span))),
         }
     }
-    /// Whether everything in a type says what a variable of it starts with.
+    /// Whether something says what the base of a struct starts with.
     pub(crate) fn starts_itself(&mut self, ty: TermId) -> Res<bool> {
-        if self.is_plain(ty)? || self.has_empty_ctor(ty)? || self.is_promised(ty)? {
+        Ok(self.has_empty_ctor(ty)? || self.part_starts_itself(ty)?)
+    }
+    /// Whether everything in a type says what a part of it starts with that nobody gives.
+    fn part_starts_itself(&mut self, ty: TermId) -> Res<bool> {
+        if self.is_plain(ty)?
+            || self.is_promised(ty)?
+            || !self.has_ctors_beside(ty)? && self.has_empty_ctor(ty)?
+        {
             return Ok(true);
         }
         let Parts::Fields(base, fields) = self.parts(ty)? else {
             return Ok(false);
         };
-        if self.has_own_ctor(ty)? || self.has_base_with_ctor(ty)? {
+        // A base with constructors takes away the way to make the struct from its fields.
+        if self.declares_ctor(ty)? || base.is_some() && self.given_beside(ty)?.is_none() {
             return Ok(false);
         }
         let access = self.access_to(ty);
@@ -693,7 +746,7 @@ impl Fx<'_> {
                 open.push(declared);
             }
         }
-        self.all(&open, Fx::starts_itself)
+        self.all(&open, Fx::part_starts_itself)
     }
 }
 

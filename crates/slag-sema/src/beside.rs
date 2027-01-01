@@ -42,7 +42,10 @@ impl Fx<'_> {
         Ok(found)
     }
     /// Whether a struct has constructors, but still takes a value for each field.
-    fn has_ctors_beside(&mut self, ty: TermId) -> Res<bool> {
+    ///
+    /// As a part of another value that nobody gives, it is always made from its fields.
+    /// Like upstream, nothing looks for the constructors there.
+    pub(crate) fn has_ctors_beside(&mut self, ty: TermId) -> Res<bool> {
         let Some((s, _)) = self.w.head(ty) else {
             return Ok(false);
         };
@@ -89,12 +92,17 @@ impl Fx<'_> {
         })
     }
     /// Makes a struct in the way that comes before the others. `None` when its constructors are all that counts.
+    ///
+    /// Without arguments, a promise of the struct itself comes first.
     pub(crate) fn construct_first(
         &mut self,
         ty: TermId,
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
+        if args.is_empty() && self.is_promised(ty)? {
+            return self.default_value(ty, span).map(Some);
+        }
         match self.first_way(ty, args)? {
             Some(First::Fields(given)) => self.set_fields(ty, &given, args, span).map(Some),
             Some(First::Ctors(cands)) => self.choose(Some(ty), cands, args, span, span).map(Some),
