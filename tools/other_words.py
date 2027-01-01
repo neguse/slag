@@ -11,6 +11,7 @@ import itertools
 import re
 
 NAME = re.compile(r"[A-Za-z_]\w*")
+GIVEN = re.compile(r"\b(?:ForwardDerivative|BackwardDerivative|PrimalSubstitute)(?:Of)?\s*\(")
 NUMBER = re.compile(r"(?:\d+\.\d*|\.\d+|\d+(?=[eE]))(?:[eE][+-]?\d+)?([fFhHlL]*)")
 # The buffer that `trace` writes to. The job has to have it.
 ROUNDS = "roundsOfLoops"
@@ -80,8 +81,12 @@ def statics(s):
 
 
 def forwards(s):
-    """A derivative backwards comes from those forwards, one for each argument. Upstream makes them in another way."""
+    """A derivative backwards comes from those forwards, one for each argument. Upstream makes them in another way.
+
+    If somebody gives a function its derivative, the two directions may have other values on purpose."""
     found = []
+    if GIVEN.search(s.text):
+        return found
     for one in s.parts["s"]:
         call = re.fullmatch(r"(?:__)?bwd_diff\s*\(([^()]*)\)\s*\((.*\))\s*;", s.cut(one), re.DOTALL)
         if not call:
@@ -126,6 +131,17 @@ def digits(s):
     return [(e.start, e.end, f"({m[0]} * 1.0000002{m[1]})") for e, m in numbers if m]
 
 
+def divisors(s):
+    """Nothing is divided by zero. What a derivative is where it would be is open, and each compiler leaves out other parts of it."""
+    found = []
+    for o in s.parts["o"]:
+        after = [e for e in s.parts["e"] if e.start >= o.end and not s.text[o.end : e.start].strip()]
+        if s.cut(o) == "/" and after:
+            one = max(after, key=lambda e: e.end - e.start)
+            found += [(one.start, one.end, "1")] if re.fullmatch(r"[(\s]*0(?:\.0*)?[a-zA-Z]*[)\s]*", s.cut(one)) else []
+    return found
+
+
 def sums(s):
     """Derivatives of an own type are added the other way round. Nothing says in which order this happens."""
     found = []
@@ -134,6 +150,22 @@ def sums(s):
         if len(given) == 2:
             found += [(a.start, a.end, s.cut(b)) for a, b in (given, given[::-1])]
     return found
+
+
+def endings(s):
+    """Functions that end without a result give a variable that nothing has set. Or, for a type without such variables, they have none."""
+    variables, nothing = [], []
+    for d in s.parts["d"]:
+        names = [n for n in s.parts["n"] if d.start <= n.start < d.end and n.word == d.word]
+        if not d.word.startswith("Func:") or not names or s.text[d.end - 1] != "}":
+            continue
+        types = [t for t in s.parts["t"] if d.start <= t.start < t.end <= names[0].start and not s.text[t.end : names[0].start].strip()]
+        given = max(types, key=lambda t: t.end - t.start, default=None)
+        if given and s.cut(given) != "void":
+            variables.append((d.end - 1, d.end - 1, f" {{ {s.cut(given)} missing; return missing; }} "))
+            if not re.search(r"\breturn\b", s.text[names[0].end : d.end]):
+                nothing.append((given.start, given.end, "void"))
+    return [changes for changes in (variables, nothing) if changes]
 
 
 def trace(s):

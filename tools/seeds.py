@@ -75,7 +75,7 @@ TESTS = {
         400,
         needs=("SLANG_BIN", "SLANG_SOURCE"),
         uses=("VULKAN_RUN", "VULKAN_DRIVER"),
-        explained=2.8,
+        explained=2.9,
     ),
     "sources": Test("damaged sources", 3000, "slag-syntax", "random_mistakes"),
     "damaged": Test("damaged texts of the IR", 4000, "slag", "a_damaged_text"),

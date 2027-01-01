@@ -230,6 +230,13 @@ STEPS = [
         uses=("SLANG_BIN",),
     ),
     Step(
+        "mistakes",
+        "whether the tool that compares values with upstream's would tell a mistake of slag",
+        ["{python} tools/mistakes.py"],
+        needs=("SLANG_BIN",),
+        uses=("VULKAN_RUN", "VULKAN_DRIVER"),
+    ),
+    Step(
         "tables",
         "which types convert, and which types operators and functions take, against what upstream has answered",
         [

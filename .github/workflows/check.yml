@@ -98,7 +98,7 @@ jobs:
         # GitHub runs only five machines with macOS at once.
         # The step `cost` is missing, because the time that something takes says little on a machine that others use too.
         include:
-          - { os: ubuntu-24.04, steps: tests }
+          - { os: ubuntu-24.04, steps: tests mistakes }
           - { os: ubuntu-24.04, steps: format clippy library modules bare windows places mono }
           - { os: ubuntu-24.04, steps: wasm }
           - { os: ubuntu-24.04, steps: packages }

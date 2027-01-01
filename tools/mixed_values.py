@@ -12,7 +12,7 @@ A reason has to cover every word that differs. Then the answer starts with `expl
 Everything else is reported, because slag may be wrong there.
 
 A second build decides otherwise what a program leaves open: `SLAG_UNSET=1 cargo build -p slag-cli`, whose slagc has to be beside the usual one with the name `slagc-unset`.
-With VULKAN_RUN, the program of `tools/vulkan-run.c`, the SPIR-V that upstream makes runs too, on the driver VULKAN_DRIVER.
+With VULKAN_RUN, the program of `tools/vulkan-run.c`, the SPIR-V that upstream makes runs too, on one of the drivers in VULKAN_DRIVER.
 `cargo build -p slag-syntax --example parts` and `cargo build -p slag-conformance` make what else has to be there.
 
 Upstream's tests are in the folder SLANG_SOURCE, and its compiler is in the folder SLANG_BIN if no other is given.
@@ -40,8 +40,11 @@ LONGEST = 15
 WHILE_RUNNING = ("S03", "E52")
 UNBOUND = "E52013"
 EXPLAINED = "explained: "
-# Questions about a type whose answer can be up to the target.
-SIZES = re.compile(r"\b(?:sizeof|alignof|__sizeOf|__alignOf|__offsetOf)\b")
+# Questions about a type whose answer can be up to the target, such as `sizeof` and `__naturalStrideOf`.
+SIZES = re.compile(r"(?i)(?:size|align|alignment|stride|offset)of\b")
+DERIVATIVES = re.compile(r"(?:fwd|bwd)_diff\b")
+# The numbers for a function that can end without a result, and for a loop that upstream gives up to unroll.
+NO_RESULT, NOT_UNROLLED = "E41010", "E40020"
 # What slag and upstream take for the same in other words, and the words for it.
 SAME = {
     other_words.parameters: "without words before its parameters",
@@ -57,6 +60,7 @@ INSTEAD = {other_words.masks: "a mask of threads"}
 OPEN = {
     other_words.rounds: "a loop has more rounds than it says",
     other_words.digits: "the last digits of its numbers decide",
+    other_words.divisors: "it divides by zero, and a derivative of that is open",
     other_words.sums: "the order decides in which its derivatives are added",
 }
 
@@ -95,22 +99,13 @@ def numbers(said):
 
 
 class Lab:
-    """The compilers, and what the tests run with."""
+    """The compilers, and the job of each program that runs as it is."""
 
-    def __init__(self, args):
-        self.slagc, self.slangc = args.slagc.resolve(), args.slangc
+    def __init__(self, args, jobs):
+        self.slagc, self.slangc, self.jobs = args.slagc.resolve(), args.slangc, jobs
         self.unset = self.slagc.with_name("slagc-unset")
         if not self.unset.exists():
             sys.exit(f"there is no {self.unset}. `SLAG_UNSET=1 cargo build -p slag-cli` makes it")
-        source = pathlib.Path(os.environ["SLANG_SOURCE"])
-        judge = self.slagc.with_name("slag-conformance")
-        said = subprocess.run([str(judge), "jobs", "--source", str(source)], capture_output=True, text=True, check=True).stdout
-        self.jobs = {}
-        for one in re.split(r"(?m)^test ", said)[1:]:
-            path, job = one.split("\n", 1)
-            # A test runs in several ways, mostly with the same buffers. Other things than these would need names of the program.
-            if all(line.split(" ")[0] in ("slag-job", "entry", "dispatch", "buffer") for line in job.splitlines()):
-                self.jobs.setdefault(str(source / path), job)
 
     def run(self, slagc, case, *options):
         """What comes out of a program in the interpreter."""
@@ -177,12 +172,12 @@ class Lab:
         places = differing(text, ours, theirs)
         if not places:
             return "no values" if places is None else "the same values", "", said
-        why = is_explained and self.reason(case, hlsl, ours, theirs, places)
+        why = is_explained and self.reason(case, hlsl, ours, theirs, places, numbers(said))
         if why:
             return EXPLAINED + why, "", said
         values = [f"{who} {name}: {' '.join(words)}" for name in ours.buffers for who, a in (("slag    ", ours), ("upstream", theirs)) for _, words in [a.buffers.get(name, ("", []))]]
         note = "\n".join([pathlib.Path(test).name, *values])
-        if differing(text, ours, self.run(self.unset, case)):
+        if places & (differing(text, ours, self.run(self.unset, case)) or set()):
             return "SLAG READS WHAT NOTHING HAS SET, AND UPSTREAM'S CODE DOES NOT", note, said
         return "OTHER VALUES, AND NOTHING EXPLAINS THEM", note, said
 
@@ -191,12 +186,21 @@ class Lab:
         return next(iter(mixed.apart(self.slagc, [case.path])), None)
 
     def loops_forever(self, case):
-        """Whether upstream's code does not end either as soon as each loop does something that somebody can see."""
+        """Whether upstream's code does not end either, or cannot be made, as soon as each loop does something that somebody can see."""
         source = self.parts(case)
-        job = f"{case.job}buffer {other_words.ROUNDS} 4 1 - - in 0\n"
-        return source and self.theirs(case.other("trace", mixed.replaced(source.text, other_words.trace(source)), job)).how == "does not end"
+        if not source:
+            return False
+        trace, job = other_words.trace(source), f"{case.job}buffer {other_words.ROUNDS} 4 1 - - in 0\n"
+        # Backwards, upstream also leaves out what a function writes. Forwards, it does not.
+        for change in [None, *other_words.forwards(source)]:
+            # A loop around the derivative stays as it is.
+            kept = [c for c in trace if not change or c[1] <= change[0] or c[0] >= change[1]]
+            answer = self.theirs(case.other("trace", mixed.replaced(source.text, [*kept, *filter(None, [change])]), job))
+            if answer.how == "does not end" or NOT_UNROLLED in numbers(answer.said):
+                return True
+        return False
 
-    def reason(self, case, hlsl, ours, theirs, places):
+    def reason(self, case, hlsl, ours, theirs, places, said):
         """Why a program has other values in upstream's code, as far as anything shows it. Nothing if slag may be wrong."""
 
         def is_same(a, b):
@@ -221,7 +225,7 @@ class Lab:
         if SIZES.search(case.text) and is_same(self.run(self.slagc, case.other("target"), "-target", "hlsl"), theirs):
             return "the size of a type is up to the target"
         pairs = [(answer.buffers[name][0], number(answer.buffers[name][1][i])) for name, i in places for answer in (ours, theirs)]
-        if re.search(r"(?:fwd|bwd)_diff\b", case.text) and all(ty == "float" and not math.isfinite(value) for ty, value in pairs):
+        if DERIVATIVES.search(case.text) and all(ty == "float" and not math.isfinite(value) for ty, value in pairs):
             return "a derivative is no number on either side"
         third = self.of_spirv(case, ours)
         if is_same(ours, third):
@@ -231,6 +235,11 @@ class Lab:
         source = self.parts(case)
         if not source:
             return None
+        for changes in other_words.endings(source) if NO_RESULT in said else ():
+            other = case.other("ending", mixed.replaced(source.text, changes))
+            filled = self.run(self.slagc, other, "-zero-initialize")
+            if is_same(filled, theirs) or moved(filled, self.run(self.slagc, other)) or is_same(filled, self.theirs(other, "-zero-initialize")):
+                return "a function of the program ends without a result"
         for rule, what in SAME.items():
             changes = []
             for change in rule(source):
@@ -244,10 +253,11 @@ class Lab:
             other = (changes := rule(source)) and case.other("instead", mixed.replaced(source.text, changes))
             if other and is_same(theirs, self.run(self.slagc, other)) and is_same(theirs, self.theirs(other)):
                 return f"upstream does not look at {what}"
-        # Without a word that is a little different, it is not the last digits that decide.
+        # Without a word that is a little different, it is not the last digits that decide. Outside of derivatives, a division by zero has a result.
         is_rounded = any(a != b for name in ours.buffers if name in theirs.buffers for i, (a, b) in enumerate(zip(ours.buffers[name][1], theirs.buffers[name][1])) if (name, i) not in places)
+        is_possible = {other_words.digits: is_rounded, other_words.divisors: DERIVATIVES.search(case.text)}
         for rule, what in OPEN.items():
-            changes = rule(source) if is_rounded or rule != other_words.digits else ()
+            changes = is_possible.get(rule, True) and rule(source)
             if not changes:
                 continue
             other = case.other("open", mixed.replaced(source.text, changes))
@@ -257,8 +267,8 @@ class Lab:
         return None
 
     def of_spirv(self, case, like):
-        """What upstream's SPIR-V leaves behind on the driver of VULKAN_DRIVER, in buffers as in another answer. Without buffers if it does not get that far."""
-        run, driver = os.environ.get("VULKAN_RUN"), os.environ.get("VULKAN_DRIVER", "").split(os.pathsep)[0]
+        """What upstream's SPIR-V leaves behind on the first driver of VULKAN_DRIVER that can run it, in buffers as in another answer. Without buffers if none can."""
+        run, drivers = os.environ.get("VULKAN_RUN"), os.environ.get("VULKAN_DRIVER", "").split(os.pathsep)
         if not run:
             return Answer("refuses")
         module, about, plan = (case.path.with_name(f"{case.path.stem}.upstream.{ending}") for ending in ("spv", "json", "plan"))
@@ -268,11 +278,8 @@ class Lab:
         how, said = mixed.ask(*words, "-o", module, "-reflection-json", about)
         if how != "accepts":
             return Answer("refuses", said)
-        try:
-            places = {p["name"]: p.get("binding", {}) for p in json.loads(about.read_text())["parameters"]}
-        except ValueError:
-            # Upstream writes some characters in a way that JSON does not have, such as `\0`.
-            return Answer("refuses", said)
+        # Upstream writes this character in a way that JSON does not have.
+        places = {p["name"]: p.get("binding", {}) for p in json.loads(re.sub(r"(?<!\\)\\0", r"\\u0000", about.read_text()))["parameters"]}
         lines, bound = [], []
         for command, *words in map(str.split, case.job.splitlines()):
             if command == "dispatch":
@@ -285,8 +292,11 @@ class Lab:
                     bound.append((name, f"set job {places[name].get('space', 0)} {places[name]['index']} 0 {name}"))
         lines += [f"program module {module}", f"compute job module {' '.join(groups)}", *(line for _, line in bound), "run job"]
         plan.write_text("\n".join([*lines, *(f"show {name}" for name, _ in bound)]) + "\n")
-        how, said = mixed.ask(run, plan, *filter(None, [driver]), seconds=LONGEST)
-        if how != "accepts":
+        for driver in drivers:
+            how, said = mixed.ask(run, plan, *filter(None, [driver]), seconds=LONGEST)
+            if how == "accepts":
+                break
+        else:
             return Answer("refuses", said)
         found = {}
         for name, data in re.findall(r"(?m)^(\S+) ([0-9a-f]+)$", said):
@@ -313,6 +323,18 @@ class Lab:
                 return number, kind, note
             last = kind[2:] if kind else last
         return number, last, ""
+
+
+def jobs_of_tests(slagc, source):
+    """What upstream's compute tests run with, by their files."""
+    judge, jobs = slagc.resolve().with_name("slag-conformance"), {}
+    said = subprocess.run([str(judge), "jobs", "--source", str(source)], capture_output=True, text=True, check=True).stdout
+    for one in re.split(r"(?m)^test ", said)[1:]:
+        path, job = one.split("\n", 1)
+        # A test runs in several ways, mostly with the same buffers. Other things than these would need names of the program.
+        if all(line.split(" ")[0] in ("slag-job", "entry", "dispatch", "buffer") for line in job.splitlines()):
+            jobs.setdefault(str(source / path), job)
+    return jobs
 
 
 def buffers_in(job, hlsl=None):
@@ -388,7 +410,7 @@ def main():
     args = parser.parse_args()
     if not args.slangc or "SLANG_SOURCE" not in os.environ:
         parser.error("SLANG_BIN and SLANG_SOURCE have to say where upstream's compiler and its tests are")
-    lab = Lab(args)
+    lab = Lab(args, jobs_of_tests(args.slagc, pathlib.Path(os.environ["SLANG_SOURCE"])))
     mixer = mixed.Mixer(mixed.apart(args.slagc, sorted(lab.jobs)), lab.is_right)
     return mixed.work(args, lambda folder, number: lab.compare(mixer, folder, number))
 
