@@ -239,8 +239,8 @@ class Lab:
             return None
         for changes in other_words.endings(source) if NO_RESULT in said else ():
             other = case.other("ending", mixed.replaced(source.text, changes))
-            filled = self.run(self.slagc, other, "-zero-initialize")
-            if is_same(filled, theirs) or moved(filled, self.run(self.slagc, other)) or is_same(filled, self.theirs(other, "-zero-initialize")):
+            given, filled = self.run(self.slagc, other), self.run(self.slagc, other, "-zero-initialize")
+            if is_same(filled, theirs) or moved(filled, given) or is_same(ours, given) and is_same(ours, self.theirs(other)):
                 return "a function of the program ends without a result"
         for rule, what in SAME.items():
             changes = []

@@ -363,6 +363,16 @@ int sized<T>() { return sizeof(Flag<T>); }
         right=(1,),
         wrong=(5,),
     ),
+    "behind a missing result": Mistake(
+        "a sum is wrong in a function that ends without a result, after which upstream stops",
+        "[ForceInline] int counted(float x) { outputBuffer[0] += x; }\n",
+        """    counted(1.0);
+    counted(2.0);
+""",
+        {"outputBuffer[0] += x": "outputBuffer[0] += x + x"},
+        right=(1,),
+        wrong=(6,),
+    ),
     "behind a discard": Mistake(
         "a value is wrong that stays because a 'discard' ends the shader",
         """
