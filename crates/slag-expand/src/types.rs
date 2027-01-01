@@ -37,6 +37,13 @@ pub(crate) fn has_number(t: Type) -> bool {
 }
 
 impl Expansion {
+    /// What the target has that reads the memory of the program.
+    ///
+    /// The host fills it for the code of that target, also when the program only runs in the place of the code.
+    fn reader(&self) -> &Need {
+        let target = &self.program.target;
+        target.stands_for.as_ref().unwrap_or(&target.has)
+    }
     /// Reports something about the place that is being expanded.
     pub(crate) fn unsupported(
         &mut self,
@@ -49,7 +56,7 @@ impl Expansion {
     /// Reports a coherent resource that only a number names, because no target can say it of what the number finds.
     pub(crate) fn check_coherent(&mut self, w: &mut World, coherent: bool, ty: TermId) -> Res<()> {
         // Memory of Metal has the resource itself.
-        let is_metal = || self.program.target.has.only_target() == Cap::find("metal");
+        let is_metal = || self.reader().only_target() == Cap::find("metal");
         if coherent && !is_metal() && w.holds_handle(ty)? {
             w.diags.push(Diag::unsupported(
                 self.at,
@@ -409,12 +416,12 @@ impl Expansion {
             // Memory of Metal has the resource itself.
             "descriptor" => {
                 self.uses_target = true;
-                if self.program.target.has.only_target() == Cap::find("metal") {
+                if self.reader().only_target() == Cap::find("metal") {
                     let id = self.ty(w, arg(0))?;
                     return Ok(self.module.types.get(id));
                 }
                 let is_native = Cap::find("spvBindlessTextureNV");
-                if is_native.is_some_and(|c| self.program.target.has.mentions(c)) {
+                if is_native.is_some_and(|c| self.reader().mentions(c)) {
                     let id = self.ty(w, arg(0))?;
                     if has_number(self.module.types.get(id)) {
                         return Ok(Type::Scalar(Scalar::U64));

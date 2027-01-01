@@ -153,8 +153,9 @@ public enum BindlessDescriptorOptions
 [__op("descriptor")] T __descriptor<T : IOpaqueDescriptor>(uint2 handle);
 [__magic("same_bits")] uint2 __numbersOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
 
-// In Metal a handle is the resource.
+// In Metal a handle is the resource, and so it is for the interpreter when it runs a program in the place of Metal.
 [__magic("same_value")] T __resourceOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
+[__magic("is_resource")] bool __isResource<T>();
 
 // The device knows these resources by the number itself, so no array is needed.
 [__magic("same_bits")] uint64_t __numberOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
@@ -187,15 +188,12 @@ T getDescriptorFromDescriptorHeapEXT<T : IOpaqueDescriptor>(uint2 handle) { retu
 bool __isBindlessTextureNVEncodable<T>() { return __isTextureOrSampler<T>(); }
 [__magic("encodable")] bool __isTextureOrSampler<T>();
 
+// The type decides, because it is that of the code also when the interpreter runs the program.
+[__magic("is_number")] bool __isNumber<T>();
 [ForceInline]
 bool usesNativeSpirvDescriptorHandle<T : IOpaqueDescriptor>()
 {
-    __target_switch
-    {
-    case spvBindlessTextureNV: return __isBindlessTextureNVEncodable<T>();
-    case spirv:
-    default: return false;
-    }
+    return __isNumber<DescriptorHandle<T>>();
 }
 [ForceInline]
 bool __isOneNumber<T : IOpaqueDescriptor>()
@@ -253,7 +251,10 @@ T defaultGetDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> hand
         default: break;
         }
         return getDescriptorFromDescriptorHeapEXT<T>(uint2(handleValue));
-    default: return __descriptor<T>(__numbersOfHandle(handleValue));
+    default:
+        if (__isResource<DescriptorHandle<T>>())
+            return __resourceOfHandle(handleValue);
+        return __descriptor<T>(__numbersOfHandle(handleValue));
     }
 }
 

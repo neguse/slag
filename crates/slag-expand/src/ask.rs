@@ -36,10 +36,14 @@ impl Replace<'_> {
                     .consts
                     .add(Const::Scalar(Scalar::Bool, yes as u64))
             }
-            "encodable" => {
+            "encodable" | "is_resource" | "is_number" => {
                 let t = self.known_type(*types.first()?);
                 let t = self.x.module.types.get(t);
-                let yes = has_number(t);
+                let yes = match word {
+                    "encodable" => has_number(t),
+                    "is_resource" => t.is_resource(),
+                    _ => matches!(t, Type::Scalar(_)),
+                };
                 self.x
                     .module
                     .consts

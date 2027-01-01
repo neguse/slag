@@ -6,7 +6,7 @@
 use crate::common::*;
 use slag::base::{List, Meter};
 use slag::interp::{Event, Image, Options};
-use slag::ir::{Format, Lang, Platform, Rules, TexShape};
+use slag::ir::{Cap, Format, Lang, Platform, Rules, TexShape};
 use slag::{Answer, CodeTarget, EntryRequest, Inputs, Lines, Profile, Status, Target};
 use slag_layout::Shape;
 
@@ -765,6 +765,67 @@ fn raw_buffers_lie_as_the_options_for_the_code_say() {
     }
 }
 
+/// A handle is the resource itself on Metal, one number with `spvBindlessTextureNV`, and two numbers elsewhere.
+/// Raw buffers have no reflection, so the places are those that the code has in its text.
+#[test]
+fn what_follows_a_handle_lies_where_the_code_finds_it() {
+    let texture = ("Texture2D<float>.Handle", "h.Load(int3(0, 0, 0))");
+    let buffer = ("StructuredBuffer<float>.Handle", "h[0]");
+    let pair = ("Sampler2D<float>.Handle", "h.Load(int3(0, 0, 0))");
+    let itself = ("StructuredBuffer<float>", "h[0]");
+    let (items, raw) = ("StructuredBuffer<B> p;", "ByteAddressBuffer p;");
+    for (lang, capability, (ty, used), kind, handle, place) in [
+        (Lang::Metal, "", texture, items, 8, 16),
+        (Lang::Metal, "", texture, raw, 8, 16),
+        (Lang::Metal, "", buffer, items, 8, 16),
+        (Lang::Metal, "", buffer, raw, 8, 16),
+        (Lang::Metal, "", pair, items, 8, 24),
+        (Lang::Metal, "", pair, raw, 8, 24),
+        (Lang::Metal, "", itself, items, 8, 16),
+        (Lang::Metal, "", itself, raw, 8, 16),
+        (Lang::Spirv, "spvBindlessTextureNV", texture, items, 8, 16),
+        (Lang::Spirv, "spvBindlessTextureNV", texture, raw, 8, 16),
+        (Lang::Spirv, "spvBindlessTextureNV", buffer, raw, 4, 12),
+        (Lang::Spirv, "", texture, items, 8, 16),
+        (Lang::Spirv, "", texture, raw, 4, 12),
+        (Lang::Glsl, "", texture, raw, 4, 12),
+    ] {
+        let what = format!("{lang:?} {capability} {ty} {kind}");
+        let element = if kind == raw { "p.Load<B>(0)" } else { "p[0]" };
+        let outside = format!("struct B {{ float a; {ty} h; float e; }}; {kind}");
+        let value = format!("{element}.e + {element}.{used}");
+        let mut target = usual(lang);
+        target.capabilities = Cap::find(capability).into_iter().collect();
+        let (said, run) = both(&shows(&outside, "", &value), &target);
+        assert_eq!(run.status, Status::Ok, "{what} {said}");
+        let read = written(&run, |inputs| {
+            let found = match used.starts_with("h[") {
+                true => inputs.host.add_buffer(&1000.0f32.to_le_bytes()),
+                false => inputs.host.add_image(texel(1000.0)),
+            };
+            let mut bytes = ruler();
+            bytes[handle..handle + 8].copy_from_slice(&found.0.to_le_bytes());
+            inputs.buffer("p", &bytes, 0, None).unwrap();
+        });
+        assert_eq!(read.unwrap()[0], 1000.0 + place as f32, "{what}");
+    }
+}
+
+/// One number has its high half first in the order, and two numbers begin with the low one.
+#[test]
+fn handles_are_ordered_as_in_the_code() {
+    let handle = "Texture2D<float>.Handle";
+    let less = format!("{handle}(uint2(2, 1)) < {handle}(uint2(1, 2)) ? 1.0 : 0.0");
+    let native = "usesNativeSpirvDescriptorHandle<Texture2D<float>>() ? 10.0 : 0.0";
+    for (capability, wanted) in [("", 0.0), ("spvBindlessTextureNV", 11.0)] {
+        let mut target = usual(Lang::Spirv);
+        target.capabilities = Cap::find(capability).into_iter().collect();
+        let (said, run) = both(&shows("", "", &format!("({less}) + ({native})")), &target);
+        assert_eq!(said, "");
+        assert_eq!(written(&run, |_| ()).unwrap()[0], wanted, "{capability}");
+    }
+}
+
 /// No parameter leads to a pointer that comes from a number, so no reflection says what is behind it.
 /// SPIR-V states these places in its decorations, and the padding that C puts behind `Inner` tells the rules apart.
 #[test]
@@ -786,6 +847,14 @@ StructuredBuffer<uint64_t> addresses;";
     }
 }
 
+/// A texture with one texel.
+fn texel(n: f32) -> Image {
+    let format = Format::from_name("r32f").unwrap();
+    let mut image = Image::new(TexShape::D2, format, [1, 1, 1], 1, 1, 1).unwrap();
+    image.texels.copy_from_slice(&n.to_le_bytes());
+    image
+}
+
 /// A target gives resources no bytes, so the host names them. Each of them is found again, also one of an array and one inside of a buffer.
 #[test]
 fn resources_are_found_by_their_names() {
@@ -794,19 +863,6 @@ fn resources_are_found_by_their_names() {
 struct S { float first; Inner inner[2]; Texture2D<float> last; };
 ParameterBlock<S> p;";
     let value = "p.inner[1].one.Load(int3(0, 0, 0)) * p.inner[1].scale + p.inner[0].many[1][2] + p.last.Load(int3(0, 0, 0)) + p.first";
-    let texel = |n: f32| {
-        let mut image = Image::new(
-            TexShape::D2,
-            Format::from_name("r32f").unwrap(),
-            [1, 1, 1],
-            1,
-            1,
-            1,
-        )
-        .unwrap();
-        image.texels.copy_from_slice(&n.to_le_bytes());
-        image
-    };
     for lang in TARGETS {
         let (messages, run) = both(&shows(outside, "", value), &usual(lang));
         if run.status != Status::Ok {

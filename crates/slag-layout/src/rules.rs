@@ -398,6 +398,20 @@ impl Family {
             Family::KhronosC | Family::Cpu => self.constant(Rules::Target, options),
         }
     }
+    /// What is loaded from a raw buffer or stored there.
+    ///
+    /// The code for Metal finds a resource by the number that the host has written, as in all of its memory.
+    pub fn raw(self, rules: Rules, options: &Options) -> RuleSet {
+        let set = self.constant(Rules::Target, options);
+        RuleSet {
+            values: Values::Bytes(rules),
+            resources: match set.resources {
+                Resources::Metal => Resources::MetalBytes,
+                r => r,
+            },
+            ..set
+        }
+    }
     /// What a pointer points to. Its rules do not depend on where the pointer is stored.
     ///
     /// Metal and C++ have plain structs there, with one-byte `bool`.

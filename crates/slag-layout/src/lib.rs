@@ -484,7 +484,8 @@ impl Layouts {
         ty: TypeId,
         diags: &mut Diags,
     ) -> LayoutId {
-        self.of(module, ty, self.raw_rules(), diags)
+        let set = Family::of(self.options.platform.lang).raw(self.raw_rules(), &self.options);
+        self.with_rules(module, ty, set, diags)
     }
     /// The layout that counts bytes. In a Metal argument buffer, that of the parameter itself counts members.
     pub fn in_bytes(&self, id: LayoutId) -> LayoutId {
