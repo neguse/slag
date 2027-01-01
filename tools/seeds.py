@@ -290,25 +290,24 @@ def run(options):
 
 
 def news(rows):
-    """What somebody has to look at, a line for each, and the failures that are to be shown."""
+    """What somebody has to look at: the failures of each test that are not among its usual ones, and a line for each count that is greater than usual."""
     programs, explained, failures = collections.Counter(), collections.Counter(), collections.defaultdict(list)
     for row in rows:
         programs[row["test"]] += row["programs"]
         explained[row["test"]] += sum(n for what, n in row["counts"].items() if what.startswith("explained"))
         failures[row["test"]] += [f for f in row["failures"] if not known(f["cause"])]
-    lines, shown = [], []
-    for name, found in failures.items():
+    found, lines = {}, []
+    for name, failed in failures.items():
         test = TESTS[name]
-        for count, rate, what in (len(found), test.rate, "fail"), (explained[name], test.explained, "differ for a known reason"):
+        found[name] = [f for f in failed if NEVER.match(f["cause"])] if test.rate else failed
+        for count, rate, what in (len(failed), test.rate, "fail"), (explained[name], test.explained, "differ for a known reason"):
             usual = rate * programs[name] / 1000
             # Chance alone hardly ever gives more than this.
             most = int(usual + 3 * math.sqrt(usual))
             if count > most:
                 lines.append(f"{name}: {count} of {programs[name]} programs {what}, and up to {most} are no news")
-        always = [f for f in found if NEVER.match(f["cause"])] if test.rate else found
-        lines += [f"{name} {f['number']}: {f['cause']}" for f in always[:SHOWN]]
-        shown += always[:SHOWN]
-    return lines, shown
+                found[name] = failed if what == "fail" else found[name]
+    return found, lines
 
 
 def table(rows):
@@ -326,6 +325,7 @@ def table(rows):
     for name in [n for n in TESTS if n in counts]:
         of_test = [found for (test, _), found in causes.items() if test == name]
         lines.append(f"| {name} | {counts[name]} | {sum(map(len, of_test))} | {len(of_test)} | {times[name]:.0f} |")
+    lines += ["", f"Programs that fail for no known reason, so that somebody has to look at them: {sum(map(len, news(rows)[0].values()))}"]
     for some, head in (causes, "Cause"), (others, "Known mistake of another tool"):
         if some:
             lines += ["", f"| Test | Failures | {head} | The first programs |", "|---|---|---|---|"]
@@ -369,7 +369,9 @@ def main():
     for name in left_out:
         print(f"\nNobody has run {name}, because this machine lacks {', '.join(TESTS[name].needs)}.")
     if not options.out:
-        lines, shown = news(rows)
+        found, lines = news(rows)
+        shown = [f for failed in found.values() for f in failed[:SHOWN]]
+        lines += [f"{f['test']} {f['number']}: {f['cause']}" for f in shown]
         print("\nSomebody has to look at this:\n" if lines else "\nNothing of this is news.", *(f"- {line}" for line in lines), sep="\n")
         for f in shown:
             print(f"\n`{f['test']}` {f['number']}:\n\n~~~~~~text", f["said"][:LETTERS].rstrip(), "~~~~~~", sep="\n")
