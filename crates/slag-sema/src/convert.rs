@@ -28,6 +28,15 @@ pub enum Site {
     Implicit,
     Argument,
     Explicit,
+    /// `int x = { y }`, which is as explicit as `int(y)`, but leaves out no conversion between.
+    Listed,
+}
+
+impl Site {
+    /// Whether the program asks for the conversion, so that it may lose something.
+    pub(crate) fn is_explicit(self) -> bool {
+        matches!(self, Site::Explicit | Site::Listed)
+    }
 }
 
 /// How the elements of a number type are arranged.
@@ -121,7 +130,8 @@ impl Fx<'_> {
     /// The lists in a list are tried before the list itself is made, so the answers for lists are kept.
     pub(crate) fn cost_of(&mut self, n: NodeId, to: TermId, site: Site) -> Res<Option<u32>> {
         let is_list = matches!(self.t.nodes[n].kind, NodeKind::List(_));
-        if is_list && let Some(fits) = self.answers.fits(n, to) {
+        let is_cast = site == Site::Explicit;
+        if is_list && let Some(fits) = self.answers.fits(n, to, is_cast) {
             return Ok(fits.then_some(0));
         }
         let quiet = core::mem::replace(&mut self.quiet, true);
@@ -132,12 +142,11 @@ impl Fx<'_> {
         self.answers.truncate(marks.0);
         self.quiet = quiet;
         if is_list && let Ok(r) = &r {
-            self.answers.keep_fits(n, to, r.is_some());
+            self.answers.keep_fits(n, to, is_cast, r.is_some());
         }
-        let limit = if site == Site::Explicit {
-            u32::MAX
-        } else {
-            EXPLICIT
+        let limit = match site.is_explicit() {
+            true => u32::MAX,
+            false => EXPLICIT,
         };
         Ok(r?.map(|(_, c)| c).filter(|&c| c < limit))
     }
@@ -152,9 +161,9 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         if let Some((r, cost)) = self.try_convert(n, to, site)?
-            && (cost < EXPLICIT || site == Site::Explicit)
+            && (cost < EXPLICIT || site.is_explicit())
         {
-            if site != Site::Explicit && !self.quiet {
+            if !site.is_explicit() && !self.quiet {
                 self.warn_about_loss(n, to, cost)?;
                 self.warn_about_double(n, to, site);
             }
@@ -445,7 +454,7 @@ impl Fx<'_> {
             return Ok(Some((self.error_node(span), 0)));
         }
         if let NodeKind::List(items) = node.kind {
-            let r = self.fill_from_list(items, to, span)?;
+            let r = self.fill_from_list(items, to, site, span)?;
             // While candidates are only tried, a list with a mistake is one that does not fit.
             let fits = r.filter(|&n| !self.quiet || !self.is_error(n));
             return Ok(fits.map(|n| (n, 0)));
@@ -543,7 +552,7 @@ impl Fx<'_> {
             if let Some((_, elem)) = self.w.shape(to) {
                 // Without being asked, an enum becomes nothing but the type that stores it, and `bool`.
                 let is_hlsl = self.w.units[self.unit].options.hlsl;
-                let fits = site == Site::Explicit
+                let fits = site.is_explicit()
                     || elem == tag
                     || elem == TermId::BOOL
                     || is_hlsl && elem == to && self.w.is_unscoped(e);
@@ -558,7 +567,7 @@ impl Fx<'_> {
                 }));
             }
         }
-        if site == Site::Explicit
+        if site.is_explicit()
             && let Some(e) = self.w.is_enum(to)
         {
             let tag = self.w.tag_type(e)?;
@@ -647,7 +656,7 @@ impl Fx<'_> {
         let Some((s, a)) = self.w.shape(from).or(single) else {
             return Ok(None);
         };
-        let explicit = site == Site::Explicit;
+        let explicit = site.is_explicit();
         let elem = match (a.as_scalar(), b.as_scalar()) {
             _ if self.w.same_type(a, b) => Some(0),
             (Some(_), Some(_)) => number_cost(a, b),
@@ -777,15 +786,18 @@ impl Fx<'_> {
         if self.w.head(to).is_none() && !self.is_abstract(to) || self.w.is_class(to) {
             return Ok(None);
         }
-        if site == Site::Explicit {
+        if site.is_explicit() {
             let (args, span) = (&[n], self.span(n));
             let mut made = self.try_construct(to, args, span)?;
-            if made.is_none() && self.quiet {
+            if made.is_none()
+                && let Some(given) = self.given(to)?
+                && self.takes(&given, args)?
+            {
                 made = self
                     .construct_from_fields(to, args, span)?
                     .filter(|&n| !self.is_error(n));
             }
-            if made.is_none() {
+            if made.is_none() && site == Site::Explicit {
                 made = self.construct_from_converted(to, n, span)?;
             }
             return Ok(made.map(|n| (n, EXPLICIT)));
@@ -862,11 +874,26 @@ impl Fx<'_> {
         n: NodeId,
         span: Span,
     ) -> Res<Option<NodeId>> {
+        let (from, is_number) = (self.ty(n), self.w.shape(to).is_some());
         // What becomes a number does so in its own way. A pointer goes through `bool`, although it could also become its address.
-        if self.w.shape(to).is_some() {
+        if is_number && self.w.pointee(from).is_some() {
             return Ok(None);
         }
         let mut between = List::new();
+        // The library does not declare how numbers become each other and addresses, because the compiler knows it.
+        if to.as_scalar().is_some() {
+            between.extend(Scalar::ALL.iter().map(|&s| TermId::scalar(s)));
+        } else if self.w.pointee(to).is_some() {
+            between.push(TermId::scalar(Scalar::U64));
+        }
+        // The constructor that takes a matrix for four components takes it in every order, and only the value has one.
+        if let (Some((elem, count)), Some([_, _, _, order])) =
+            (self.w.as_vector(to), self.w.as_matrix(from))
+            && count == self.w.terms.int(4)
+        {
+            let (matrix, two) = (self.w.known.matrix, self.w.terms.int(2));
+            between.push(self.w.terms.reference(matrix, &[elem, two, two, order]));
+        }
         for c in self.members(to, None, self.w.attrs.ctor)? {
             let sig = self.w.sig(c.sym)?;
             let mut params = self.w.sig_table[sig].params.iter();
@@ -876,6 +903,11 @@ impl Fx<'_> {
                 && self.w.is_visible(c.sym, self.scope, self.unit)?
             {
                 let first = self.w.fill(first.ty, c.outer)?;
+                let is_pack = self.w.terms.is_pack_type(first);
+                let first = match is_pack.then(|| self.w.terms.entries(first)) {
+                    Some(only) if only.len() == 1 => only[0],
+                    _ => first,
+                };
                 match c.proof {
                     None => between.push(first),
                     // A constructor that a constraint promises may take the value as it is.
@@ -899,7 +931,9 @@ impl Fx<'_> {
                 return Ok(None);
             }
             // With two of them, nothing says which one was meant.
-            if self.could_be_made_from(t, n)? && found.replace(t).is_some() {
+            let is_one = self.could_be_made_from(t, n)?
+                || self.w.shape(t).is_some() && self.has_exact_ctor(t, from)?;
+            if is_one && found.replace(t).is_some_and(|other| other != t) {
                 return Ok(None);
             }
         }
@@ -918,7 +952,15 @@ impl Fx<'_> {
             }
             None => return Ok(None),
         };
-        self.construct_directly(to, inner, span)
+        // The constructors of a number take an `int`, which a longer number would be cut to first.
+        if to.as_scalar().is_some() || self.w.pointee(to).is_some() {
+            return self.convert(inner, to, Site::Explicit).map(Some);
+        }
+        let made = self.construct_directly(to, inner, span)?;
+        if made.is_none() && self.cost_of(inner, to, Site::Implicit)?.is_some() {
+            return self.convert(inner, to, Site::Implicit).map(Some);
+        }
+        Ok(made)
     }
     /// A vector or a matrix of one number that is made from `n`, which is no number itself.
     fn repeat_made(&mut self, to: TermId, n: NodeId, span: Span) -> Res<Option<NodeId>> {
@@ -1024,7 +1066,9 @@ impl Fx<'_> {
         let Some((sym, _)) = self.w.head(to) else {
             return Ok(false);
         };
-        if self.has_length(to) {
+        // No number becomes one of these, but both have an empty value.
+        let is_empty = matches!(&*self.w.magic_of(to), "atomic" | "block");
+        if is_empty || self.has_length(to) {
             return Ok(true);
         }
         Ok(self.w.kind(sym) == Kind::Struct
@@ -1103,10 +1147,12 @@ impl Fx<'_> {
     }
     /// `(ty)value`
     pub(crate) fn cast(&mut self, to: TermId, n: NodeId, value: ExprId, span: Span) -> Res<NodeId> {
-        let is_zero = self.is_zero(n);
         if !self.has_digits_of_zero(n, value) {
             return self.cast_from(to, n, false, span);
         }
+        // Where the number itself is of no use, only the reading of `slangc` is left.
+        let is_zero = self.is_zero(n)
+            || self.starts_from_zero(to)? && self.cost_of(n, to, Site::Explicit)?.is_none();
         if !is_zero && !self.is_error(n) {
             self.warn_about_digits(to, self.ast.expr_spans[value], span);
         }
@@ -1238,15 +1284,10 @@ impl Fx<'_> {
                 false => self.needs_new(to, span),
             };
         }
-        // An array is made from an array, and a matrix from a matrix or a number. `slangc` reads every other value as the list `{x}`.
-        let has_parts = self.has_length(to) || self.w.as_matrix(to).is_some();
-        if has_parts && self.cost_of(n, to, Site::Explicit)?.is_none() {
-            let items = self.refs(&[n]);
-            let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
-            if self.fits(list, to)? {
-                return self.convert(list, to, Site::Explicit);
-            }
-        }
+        let (is_list, to) = match self.t.nodes[n].kind {
+            NodeKind::List(items) => (true, self.with_length_of(to, items)?),
+            _ => (false, to),
+        };
         let any = self.is_hidden(to);
         if !any && self.cost_of(n, to, Site::Implicit)?.is_none() {
             if self.has_base_with_ctor(to)? {
@@ -1258,20 +1299,23 @@ impl Fx<'_> {
             if let Some(n) = self.construct_from_converted(to, n, span)? {
                 return Ok(n);
             }
-            if let Some(given) = self.given(to)? {
-                if self.takes(&given, &[n])? {
-                    // The program asks for the conversion, so nothing has to be said about what it loses.
-                    let first = given.types[0];
-                    let site = match self.cost_of(n, first, Site::Explicit)? {
-                        Some(_) => Site::Explicit,
-                        // Only an argument can forget its length.
-                        None => Site::Argument,
-                    };
-                    let first = self.convert(n, first, site)?;
-                    return self.set_fields(to, &given, &[first], span);
-                }
-                // Where no field takes the value as it is, `slangc` reads it as the list `{x}`.
+            if let Some(given) = self.given(to)?
+                && self.takes(&given, &[n])?
+            {
+                // The program asks for the conversion, so nothing has to be said about what it loses.
+                let first = given.types[0];
+                let site = match self.cost_of(n, first, Site::Explicit)? {
+                    Some(_) => Site::Explicit,
+                    // Only an argument can forget its length.
+                    None => Site::Argument,
+                };
+                let first = self.convert(n, first, site)?;
+                return self.set_fields(to, &given, &[first], span);
+            }
+            // Where nothing takes the value as it is, `slangc` reads it as the list `{x}`.
+            if self.cost_of(n, to, Site::Explicit)?.is_none() {
                 let items = self.refs(&[n]);
+                let to = self.with_length_of(to, items)?;
                 let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
                 if self.fits(list, to)? {
                     return self.convert(list, to, Site::Explicit);
@@ -1281,7 +1325,9 @@ impl Fx<'_> {
                 return Ok(n);
             }
         }
-        if self.w.shape(to).is_none() && self.cost_of(n, to, Site::Explicit)?.is_none() {
+        // A list gives a number or an enum its value without a constructor.
+        let is_number = self.w.shape(to).is_some() || is_list && self.w.is_enum(to).is_some();
+        if !is_number && self.cost_of(n, to, Site::Explicit)?.is_none() {
             let ctors = self.members(to, None, self.w.attrs.ctor)?;
             let ctors = ctors.into_iter().filter(|c| any || c.proof.is_none());
             let ctors: slag_base::List<Cand> = ctors.collect();

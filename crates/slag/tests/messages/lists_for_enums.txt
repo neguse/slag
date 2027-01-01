@@ -1,0 +1,40 @@
+error[E30019]: a value of type 'Kind' is needed here, but this is 'int'
+ --> lists_for_enums.slang:8:21
+  |
+8 |     Kind number = { 5 };
+  |                     ^
+  |
+help: 'Kind(...)' converts it
+
+error[E30523]: the list has 2 values, but 'Kind' takes only 1
+ --> lists_for_enums.slang:9:16
+  |
+9 |     Kind two = { Kind.First, Kind.Second };
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                              ----------- this value is left over
+  |
+
+error[E30523]: the list has 2 values, but 'Kind' takes only 1
+  --> lists_for_enums.slang:10:23
+   |
+10 |     Kind cast = (Kind){ 1, 2 };
+   |                       ^^^^^^^^
+   |                            - this value is left over
+   |
+
+error[E30019]: a value of type 'Kind' is needed here, but this is 'int'
+  --> lists_for_enums.slang:11:21
+   |
+11 |     Kind deep = { { 1 } };
+   |                     ^
+   |
+help: 'Kind(...)' converts it
+
+error[E30523]: the list has 2 values, but 'int' takes only 1
+  --> lists_for_enums.slang:12:19
+   |
+12 |     int several = { 1, 2 };
+   |                   ^^^^^^^^
+   |                        - this value is left over
+   |
+

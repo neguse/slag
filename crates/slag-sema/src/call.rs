@@ -239,14 +239,13 @@ impl Fx<'_> {
         if let Some(n) = self.construct_object(t, args, span)? {
             return Ok(n);
         }
-        if let Some((elem, TermId::UNSIZED)) = self.w.as_array(t)
+        if let Some((_, TermId::UNSIZED)) = self.w.as_array(t)
             && let Some(&first) = args.first()
             && self.w.as_array(self.ty(first)).is_none()
         {
             // `float[](1.0, 2.0)` is as long as the list.
             let items = self.refs(args);
-            let n = self.count_elements(elem, items)?;
-            let t = self.w.array(elem, n);
+            let t = self.with_length_of(t, items)?;
             let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
             return self.convert(list, t, Site::Explicit);
         }
@@ -302,7 +301,8 @@ impl Fx<'_> {
         n: NodeId,
         span: Span,
     ) -> Res<Option<NodeId>> {
-        if !matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.w.shape(t).is_some() {
+        let is_number = self.w.shape(t).is_some() || self.w.is_enum(t).is_some();
+        if !matches!(self.t.nodes[n].kind, NodeKind::List(_)) || is_number {
             return Ok(None);
         }
         // The list has the parts of the value inside, unlike one that an optional variable starts with.

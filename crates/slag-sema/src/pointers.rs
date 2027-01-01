@@ -283,7 +283,7 @@ impl Fx<'_> {
         site: Site,
     ) -> Res<Option<(NodeId, u32)>> {
         let is_number = to.as_scalar().is_some_and(|s| s != Scalar::Bool);
-        if site != Site::Explicit || !is_number || self.w.pointee(self.ty(n)).is_none() {
+        if !site.is_explicit() || !is_number || self.w.pointee(self.ty(n)).is_none() {
             return Ok(None);
         }
         let Some((flag, _)) = self.try_convert(n, TermId::BOOL, Site::Argument)? else {

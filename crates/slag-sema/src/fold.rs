@@ -22,8 +22,8 @@ pub(crate) enum Folded {
 #[derive(Default)]
 pub(crate) struct Answers {
     folds: Table<NodeId, Folded>,
-    /// For a list, the types that somebody wanted it for, and whether it can give them a value.
-    fits: Table<NodeId, List<(TermId, bool)>>,
+    /// For a list, the types that somebody wanted it for, whether by a cast, and whether it can give them a value.
+    fits: Table<NodeId, List<(TermId, bool, bool)>>,
 }
 
 impl Answers {
@@ -33,15 +33,16 @@ impl Answers {
         self.fits.truncate(len);
     }
     /// Whether a list can give a value to a type, if somebody has asked before.
-    pub(crate) fn fits(&self, list: NodeId, to: TermId) -> Option<bool> {
+    pub(crate) fn fits(&self, list: NodeId, to: TermId, is_cast: bool) -> Option<bool> {
         let known = self.fits.get(list)?;
-        known.iter().find(|k| k.0 == to).map(|k| k.1)
+        let known = known.iter().find(|k| (k.0, k.1) == (to, is_cast));
+        known.map(|k| k.2)
     }
-    pub(crate) fn keep_fits(&mut self, list: NodeId, to: TermId, fits: bool) {
+    pub(crate) fn keep_fits(&mut self, list: NodeId, to: TermId, is_cast: bool, fits: bool) {
         if self.fits.len() <= list.index() {
             self.fits.resize(list.index() + 1, List::new());
         }
-        self.fits[list].push((to, fits));
+        self.fits[list].push((to, is_cast, fits));
     }
 }
 

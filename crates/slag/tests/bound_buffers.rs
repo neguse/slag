@@ -189,6 +189,31 @@ uint second(__UnsizedStructuredBuffer<Row> rows) { return uint(rows[1].b); }
     );
 }
 
+/// A handle becomes a number through all of its 64 bits, of which the lower half may be zero.
+#[test]
+fn handles_become_numbers() {
+    let source = "RWStructuredBuffer<uint> result;
+enum Small : uint8_t { Low, High = 200 }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    DescriptorHandle<Texture2D> far = DescriptorHandle<Texture2D>(uint2(result[0], 1));
+    DescriptorHandle<Texture2D> near = (DescriptorHandle<Texture2D>)Small.High;
+    uint2 bits = uint2(near);
+    result[0] = (bool)far ? 1 : 2;
+    result[1] = uint(far);
+    result[2] = uint((uint64_t)far >> 32);
+    result[3] = bits.x + bits.y;
+    result[4] = uint((float)near * 2);
+    result[5] = uint((Small)near);
+    result[6] = uint((uint64_t)(int*)far >> 32);
+}
+";
+    for lang in [None, Some(Lang::Spirv)] {
+        let words = result_of(source, lang, &[("result", vec![0; 28])]);
+        assert_eq!(words, [1, 0, 1, 200, 400, 200, 1]);
+    }
+}
+
 /// Those targets have atomic operations on such buffers, for which they have to be resources.
 #[test]
 fn a_buffer_without_a_length_is_a_resource_on_a_gpu() {

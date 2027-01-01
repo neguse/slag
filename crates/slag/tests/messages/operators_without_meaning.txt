@@ -220,14 +220,6 @@ error[E30523]: the list has 2 values, but 'bool' takes only 1
    |                        - this value is left over
    |
 
-warning[E30081]: this conversion from 'int' to 'bool' may lose something
-  --> operators_without_meaning.slang:47:21
-   |
-47 |     let denied = !{ 1, 2 };
-   |                     ^
-   |
-help: write 'bool(...)' if that is what you want
-
 error[E30523]: the list has 2 values, but 'bool' takes only 1
   --> operators_without_meaning.slang:48:18
    |
@@ -235,13 +227,5 @@ error[E30523]: the list has 2 values, but 'bool' takes only 1
    |                  ^^^^^^^^
    |                       - this value is left over
    |
-
-warning[E30081]: this conversion from 'int' to 'bool' may lose something
-  --> operators_without_meaning.slang:48:20
-   |
-48 |     let either = { 1, 2 } || {};
-   |                    ^
-   |
-help: write 'bool(...)' if that is what you want
 
 numbers of notes: E40011 E40018

@@ -122,6 +122,7 @@ impl Fx<'_> {
         &mut self,
         items: Range<RefId>,
         to: TermId,
+        site: Site,
         span: Span,
     ) -> Res<Option<NodeId>> {
         let args = List::from(self.t.args(items));
@@ -129,7 +130,7 @@ impl Fx<'_> {
             return Ok(Some(self.error_node(span)));
         }
         if let Term::Norm { ty, .. } = self.w.terms.get(to) {
-            let made = self.fill_from_list(items, ty, span)?;
+            let made = self.fill_from_list(items, ty, site, span)?;
             return Ok(made.map(|n| self.place_as(n, to)));
         }
         if self.w.is_class(to) {
@@ -152,6 +153,7 @@ impl Fx<'_> {
         if let Some((sym, _)) = self.w.head(to)
             && self.w.shape(to).is_none()
             && self.w.as_array(to).is_none()
+            && self.w.is_enum(to).is_none()
             && sym != self.w.known.tuple
         {
             // What the compiler knows by itself, such as a texture, has no parts that a list could fill.
@@ -201,7 +203,13 @@ impl Fx<'_> {
             return self.default_value(to, span).map(Some);
         }
         if self.is_abstract(to) {
-            // The interface says which constructors every type has.
+            // The interface says which constructors every type has. Without one, a value that has the type already is all that fits.
+            if let &[n] = &args[..]
+                && self.cost_of_ctor(to, &args)?.is_none()
+                && self.cost_of(n, to, Site::Implicit)?.is_some()
+            {
+                return self.convert(n, to, Site::Implicit).map(Some);
+            }
             return self.list_to_constructor(to, &args, span);
         }
         if self.w.shape(to).is_some() && to.as_scalar().is_none() {
@@ -209,7 +217,7 @@ impl Fx<'_> {
             let made = match &args[..] {
                 &[n] if !matches!(self.t.nodes[n].kind, NodeKind::List(_)) => {
                     let quiet = core::mem::replace(&mut self.quiet, true);
-                    let made = self.try_convert(n, to, Site::Explicit);
+                    let made = self.try_convert(n, to, Site::Listed);
                     self.quiet = quiet;
                     made?.map(|(n, _)| n)
                 }
@@ -229,12 +237,19 @@ impl Fx<'_> {
         let made = match self.parts(to)? {
             Parts::None => {
                 let is_scalar = to.as_scalar().is_some();
+                let is_enum = self.w.is_enum(to).is_some();
                 let has_parts =
                     !is_scalar && self.w.shape(to).is_some() || self.w.as_array(to).is_some();
+                // `{x}` means `int(x)`, but only a cast makes an enum of a number.
+                let site = match () {
+                    _ if is_scalar => Site::Listed,
+                    _ if is_enum && site == Site::Explicit => Site::Explicit,
+                    _ => Site::Implicit,
+                };
                 if let &[n] = &args[..]
                     && (!has_parts || self.cost_of(n, to, Site::Implicit)?.is_some())
                 {
-                    return self.convert(n, to, Site::Implicit).map(Some);
+                    return self.convert(n, to, site).map(Some);
                 }
                 if has_parts {
                     let t = self.show(to);
@@ -245,12 +260,12 @@ impl Fx<'_> {
                     );
                     return Ok(Some(self.error_node(span)));
                 }
-                if !is_scalar {
+                if !is_scalar && !is_enum {
                     let first = self.span(args[0]);
                     return Ok(Some(self.report_no_list(to, first, span)));
                 }
                 rest.at = 1;
-                self.convert(args[0], to, Site::Implicit)?
+                self.convert(args[0], to, site)?
             }
             parts => self.flat_part(to, parts, &mut rest, span)?,
         };
@@ -739,6 +754,16 @@ impl Fx<'_> {
             }
         };
         Ok(self.w.array(elem, n))
+    }
+    /// The type of an array without a length, once a list says how many elements it has. Other types stay as they are.
+    pub(crate) fn with_length_of(&mut self, ty: TermId, items: Range<RefId>) -> Res<TermId> {
+        Ok(match self.w.as_array(ty) {
+            Some((elem, TermId::UNSIZED)) => {
+                let len = self.count_elements(elem, items)?;
+                self.w.array(elem, len)
+            }
+            _ => ty,
+        })
     }
     /// How many elements of a type a list makes.
     pub(crate) fn count_elements(&mut self, elem: TermId, items: Range<RefId>) -> Res<TermId> {
