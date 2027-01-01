@@ -6,6 +6,7 @@
 //!
 //! A struct that conforms to `IDefaultInitializable` can always be made without arguments, and all of its fields start with something.
 
+use crate::beside::First;
 use crate::check::Fx;
 use crate::init::{Asked, Parts, Rest};
 use crate::tree::*;
@@ -106,8 +107,12 @@ impl Fx<'_> {
                 empty.push(c);
             }
         }
-        if !empty.is_empty() && self.fields_before_ctors(ty, &[])?.is_some() {
-            empty.clear();
+        if !empty.is_empty() {
+            match self.first_way(ty, &[])? {
+                Some(First::Fields(_)) => empty.clear(),
+                Some(First::Ctors(cands)) => empty = cands,
+                None => {}
+            }
         }
         Ok(empty)
     }
@@ -229,6 +234,9 @@ impl Fx<'_> {
         if empty.is_empty() {
             return Ok(None);
         }
+        if let Some(First::Ctors(cands)) = self.first_way(ty, &[])? {
+            return self.resolve(cands, &[], span, span).map(Some);
+        }
         let made = self.try_construct(ty, &[], span)?;
         if made.is_some() {
             return Ok(made);
@@ -275,6 +283,11 @@ impl Fx<'_> {
             Parts::Same(e, _) => List::from([e]),
             Parts::Fields(base, fields) => {
                 if fields.iter().any(|f| self.w.decl(f.0).init.is_some()) {
+                    return Ok(true);
+                }
+                if let Some(b) = base
+                    && self.is_base_from_ctor(b)?
+                {
                     return Ok(true);
                 }
                 let fields = fields.iter().map(|f| f.1);

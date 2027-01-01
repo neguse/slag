@@ -276,8 +276,8 @@ impl Fx<'_> {
             let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
             return self.convert(list, t, Site::Explicit);
         }
-        if let Some(given) = self.fields_before_ctors(t, args)? {
-            return self.set_fields(t, &given, args, span);
+        if let Some(n) = self.construct_first(t, args, span)? {
+            return Ok(n);
         }
         if let &[n] = args {
             if let Some(made) = self.construct_from_list(t, n, span)? {
@@ -451,21 +451,32 @@ impl Fx<'_> {
             _ => Ok(None),
         }
     }
-    /// How well the best constructor fits, and whether it finds generic arguments for that.
-    pub(crate) fn cost_of_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<Option<(u32, bool)>> {
+    /// The constructors that can take the arguments, and how well each of them fits.
+    pub(crate) fn costs_of_ctors(&mut self, t: TermId, args: &[NodeId]) -> Res<List<(Cand, u32)>> {
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let tried = self.try_ctors(t, args);
+        self.quiet = quiet;
+        let fitting = tried?.into_iter().filter(|a| a.stage == Stage::Fits);
+        Ok(fitting.map(|a| (a.cand, a.cost)).collect())
+    }
+    /// Whether one constructor fits better than all others.
+    pub(crate) fn has_fitting_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<bool> {
         let quiet = core::mem::replace(&mut self.quiet, true);
         let found = self.fitting_ctor(t, args);
         self.quiet = quiet;
-        let Some((tried, i)) = found? else {
-            return Ok(None);
-        };
-        let is_generic = self.has_own_params(tried[i].cand.sym)?;
-        Ok(Some((tried[i].cost, is_generic)))
+        Ok(found?.is_some())
     }
     fn fitting_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<Option<(List<Attempt>, usize)>> {
+        let tried = self.try_ctors(t, args)?;
+        let best = self.best(&tried)?;
+        let fits = best.filter(|&i| tried[i].stage == Stage::Fits);
+        Ok(fits.map(|i| (tried, i)))
+    }
+    /// What comes of calling each constructor that can be seen here.
+    fn try_ctors(&mut self, t: TermId, args: &[NodeId]) -> Res<List<Attempt>> {
         // Only `new` makes an object, so nothing that is made without it can call a constructor of a class.
         if self.w.is_class(t) {
-            return Ok(None);
+            return Ok(List::new());
         }
         let any = self.is_abstract(t) || self.is_hidden(t);
         let cands: List<Cand> = self
@@ -473,19 +484,13 @@ impl Fx<'_> {
             .into_iter()
             .filter(|c| any || c.proof.is_none())
             .collect();
-        if cands.is_empty() {
-            return Ok(None);
-        }
         let mut usable = List::new();
         for c in cands {
             if self.w.is_visible(c.sym, self.scope, self.unit)? {
                 usable.push(c);
             }
         }
-        let tried = self.attempt_all(&usable, args)?;
-        let best = self.best(&tried)?;
-        let fits = best.filter(|&i| tried[i].stage == Stage::Fits);
-        Ok(fits.map(|i| (tried, i)))
+        self.attempt_all(&usable, args)
     }
     /// `Generic(args)`, where the arguments decide the generic arguments.
     pub(crate) fn construct_generic(

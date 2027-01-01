@@ -1237,6 +1237,9 @@ impl Fx<'_> {
         if let Some(made) = self.construct_from_list(to, n, span)? {
             return Ok(made);
         }
+        if let Some(made) = self.construct_first(to, &[n], span)? {
+            return Ok(made);
+        }
         let made = self.cast_value(to, n, span)?;
         if !self.is_error(made) {
             self.warn_about_rest(to, n, span)?;

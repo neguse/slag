@@ -168,9 +168,9 @@ impl Fx<'_> {
                 return self.default_value(to, span).map(Some);
             }
             if !ctors.is_empty()
-                && let Some(given) = self.fields_before_ctors(to, &args)?
+                && let Some(made) = self.construct_first(to, &args, span)?
             {
-                return self.set_fields(to, &given, &args, span).map(Some);
+                return Ok(Some(made));
             }
             if !ctors.is_empty() || is_magic && !args.is_empty() || self.needs_content(to) {
                 return self.list_to_constructor(to, &args, span);
@@ -205,7 +205,7 @@ impl Fx<'_> {
         if self.is_abstract(to) {
             // The interface says which constructors every type has. Without one, a value that has the type already is all that fits.
             if let &[n] = &args[..]
-                && self.cost_of_ctor(to, &args)?.is_none()
+                && !self.has_fitting_ctor(to, &args)?
                 && self.cost_of(n, to, Site::Implicit)?.is_some()
             {
                 return self.convert(n, to, Site::Implicit).map(Some);
@@ -532,7 +532,7 @@ impl Fx<'_> {
         if let Some(b) = base {
             out.push(match self.is_skipped_base(b)? {
                 true => self.node(NodeKind::Zero, b, span),
-                false => self.with_fields(b, access, values, rest, span)?,
+                false => self.base_with_fields(b, access, values, rest, span)?,
             });
         }
         for (f, t) in fields {
@@ -550,6 +550,34 @@ impl Fx<'_> {
         }
         let parts = self.refs(&out);
         Ok(self.node(NodeKind::Make(parts), ty, span))
+    }
+    /// The values for all fields that [`Self::with_fields`] would ask for, also for those that nobody gives.
+    pub(crate) fn add_values(
+        &mut self,
+        ty: TermId,
+        access: Access,
+        values: &mut dyn Iterator<Item = NodeId>,
+        rest: &mut Rest,
+        span: Span,
+        out: &mut List<NodeId>,
+    ) -> Res<()> {
+        let Parts::Fields(base, fields) = self.parts(ty)? else {
+            return Ok(());
+        };
+        if let Some(b) = base
+            && !self.is_skipped_base(b)?
+        {
+            self.add_values(b, access, values, rest, span, out)?;
+        }
+        for (f, t) in fields {
+            if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
+                out.push(match values.next() {
+                    Some(n) => n,
+                    None => self.field_default(ty, f, t, rest, span)?,
+                });
+            }
+        }
+        Ok(())
     }
     fn list_to_constructor(
         &mut self,
