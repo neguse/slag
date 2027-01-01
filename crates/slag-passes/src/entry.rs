@@ -243,7 +243,7 @@ impl Slot {
     fn is_same_system(&self, io: &Io, each: u32) -> bool {
         let is_single = self.io.system.is_some_and(|x| !has_number(x));
         is_single
-            && self.io.system == io.system
+            && (self.io.system, self.io.index) == (io.system, io.index)
             && self.io.interp.per_patch == io.interp.per_patch
             && self.each == each
     }
@@ -1288,9 +1288,11 @@ impl Context<'_> {
             self.diags
                 .push(Diag::unsupported(s.span, what, "use another semantic"));
         }
-        if io.system.is_some_and(|x| !has_number(x)) {
+        if let Some(x) = io.system.filter(|&x| !has_number(x)) {
             // The source may number what exists once, but Direct3D refuses such a number.
-            io.index = 0;
+            if !self.refuses_some_factors(s, x, io.index, ty, w.at) {
+                io.index = 0;
+            }
         } else if is_past {
             let name = self.names.get(io.semantic);
             let what = text!("the number of the semantic '{name}' is above 4294967295");
@@ -1821,6 +1823,31 @@ impl Context<'_> {
         let what = text!("{is} is too wide for a render target");
         let help = text!("a render target holds numbers of at most 32 bits, so {way}");
         self.misplaced(s, 38051, l.at, what, &help);
+    }
+    /// Reports a number that should say at which factor of tessellation a declaration begins.
+    ///
+    /// The target has one array of them, and a declaration always begins with the first one, so the others would be lost or read from the wrong place.
+    /// The number of a declaration that has all factors of the domain changes nothing.
+    fn refuses_some_factors(&mut self, s: &Shell, x: System, n: u32, ty: TypeId, at: Span) -> bool {
+        let domain = self.m.entries[s.id].setup.domain;
+        let all = match (x, domain) {
+            (System::TessFactor, Some(Domain::Isoline)) => 2,
+            (System::TessFactor, Some(Domain::Triangle)) => 3,
+            (System::TessFactor, _) => MOST_EDGES,
+            (System::InsideTessFactor, Some(Domain::Triangle)) => 1,
+            (System::InsideTessFactor, _) => 2,
+            _ => return false,
+        };
+        if n == 0 || count_numbers(&self.m.types, ty) >= all {
+            return false;
+        }
+        let name = x.name();
+        let what = text!(
+            "'{name}{n}' names some of the factors of a patch, and the target has them only all together"
+        );
+        let help = text!("declare one array for all of them, 'float factors[{all}] : {name}'");
+        self.misplaced(s, 55204, at, what, &help);
+        true
     }
     /// Reports more factors of tessellation than any patch has.
     fn check_factors(&mut self, s: &Shell, x: System, l: &Leaf, most: u32) {

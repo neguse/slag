@@ -1,0 +1,31 @@
+error[E55204]: 'SV_TessFactor1' names some of the factors of a patch, and the target has them only all together
+  --> factors_with_numbers.slang:7:11
+   |
+ 7 |     float rest[2] : SV_TessFactor1;
+   |           ^^^^
+   ...
+16 | Point control(InputPatch<Point, 4> given, uint i : SV_OutputControlPointID) { return given[i]; }
+   |       ------- this entry point uses it
+   |
+help: declare one array for all of them, 'float factors[4] : SV_TessFactor'
+
+error[E55204]: 'SV_TessFactor2' names some of the factors of a patch, and the target has them only all together
+  --> factors_with_numbers.slang:18:51
+   |
+18 | struct Given { float left : SV_TessFactor0; float right : SV_TessFactor2; }
+   |                                                   ^^^^^
+   ...
+22 | Point place(Given given, float inside : SV_InsideTessFactor1, float2 at : SV_DomainLocation, const OutputPatch<Point, 4> p)
+   |       ----- this entry point uses it
+   |
+help: declare one array for all of them, 'float factors[4] : SV_TessFactor'
+
+error[E55204]: 'SV_InsideTessFactor1' names some of the factors of a patch, and the target has them only all together
+  --> factors_with_numbers.slang:22:32
+   |
+22 | Point place(Given given, float inside : SV_InsideTessFactor1, float2 at : SV_DomainLocation, const OutputPatch<Point, 4> p)
+   |                                ^^^^^^
+   |       ----- this entry point uses it
+   |
+help: declare one array for all of them, 'float factors[2] : SV_InsideTessFactor'
+
