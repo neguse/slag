@@ -890,10 +890,8 @@ impl Fx<'_> {
         if is_extension {
             return self.extended(o, (original, args), wanted.result, at);
         }
-        if let Some(Err(Unsolved::Missing { param, .. })) =
-            self.w.find_args(self.cx, o.by, original, args, args)?
-        {
-            self.report_unknown_param(o, original, param, at)?;
+        if let Some(Err(e)) = self.w.find_args(self.cx, o.by, original, args, args)? {
+            self.report_unknown_param(o, (original, args), e, at)?;
             return Ok(TermId::ERROR);
         }
         let own = self.w.plain_sig(o.by)?;
@@ -1097,15 +1095,38 @@ impl Fx<'_> {
     /// Says that nobody who uses a derivative of `f` can say what a generic parameter of the derivative is.
     ///
     /// The derivative would never be used, and the one that the compiler makes would silently take its place.
-    fn report_unknown_param(&mut self, o: Offer, f: Sym, param: u32, at: Span) -> Res<()> {
+    fn report_unknown_param(
+        &mut self,
+        o: Offer,
+        (f, args): (Sym, ListId),
+        e: Unsolved,
+        at: Span,
+    ) -> Res<()> {
         let g = self.w.generics(o.by)?;
-        let param = self.w.generics_table[g].params[param as usize];
+        let g = &self.w.generics_table[g];
+        let named = self.w.terms.list(args);
+        let is_named = |i| {
+            let mut named = named.iter();
+            named.any(|&t| self.w.terms.any_param(t, &mut |n| n == i))
+        };
+        // What has an argument fulfils its constraints, so it is a default that does not.
+        let param = match e {
+            Unsolved::Missing { param, .. } => Some(param),
+            _ => (g.outer..g.outer + g.own).find(|&i| !is_named(i)),
+        };
+        let Some(param) = param.map(|i| g.params[i as usize]) else {
+            return Ok(());
+        };
         let name_of = |s: Sym| self.w.name(self.w.syms[s].name);
         let (by, f) = (name_of(o.by), name_of(f));
         let name = self.w.name(param.name);
-        let what = text!("nothing in the parameters of '{f}' says what '{name}' of '{by}' is");
+        let mut what = text!("nothing in the parameters of '{f}' says what '{name}' of '{by}' is");
         let attr = self.w.name(o.kind.attribute(&self.w.attrs));
-        let help = text!("write '[{attr}({by}<...>)]' on '{f}' instead, with the arguments");
+        let mut help = text!("write '[{attr}({by}<...>)]' on '{f}' instead, with the arguments");
+        if !matches!(e, Unsolved::Missing { .. }) {
+            what.push_str(", and its default does not fulfil the constraints");
+            help = text!("give '{name}' a default that does, or {help}");
+        }
         self.report(Diag::error(31151, at, what).help(help));
         Ok(())
     }

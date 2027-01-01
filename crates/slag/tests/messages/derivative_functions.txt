@@ -105,3 +105,19 @@ error[E31151]: nothing in the parameters of 'unsaid' says what 'T' of 'unsaid_ba
    |
 help: write '[BackwardDerivative(unsaid_back<...>)]' on 'unsaid' instead, with the arguments
 
+error[E31151]: nothing in the parameters of 'unsaid' says what 'T' of 'unsaid_switch' is, and its default does not fulfil the constraints
+  --> derivative_functions.slang:59:2
+   |
+59 | [BackwardDerivativeOf(unsaid)]
+   |  ^^^^^^^^^^^^^^^^^^^^
+   |
+help: give 'T' a default that does, or write '[BackwardDerivative(unsaid_switch<...>)]' on 'unsaid' instead, with the arguments
+
+warning[E38029]: the default of the generic parameter 'T' does not fulfil its constraint
+  --> derivative_functions.slang:60:33
+   |
+60 | void unsaid_switch<T : IFloat = bool>(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, d); }
+   |                                 ^^^^ 'bool' does not conform to 'IFloat'
+   |
+help: write one that does, or remove it so that everybody names the argument
+

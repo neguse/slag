@@ -45,6 +45,10 @@ struct Box<T : ISized>
 [Differentiable] float turned<let N : int, let M : int>(float x) { return x * N; }
 [BackwardDerivativeOf(turned<B, A>)] void turned_back<let A : int, let B : int>(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, 10.0 * A + B); }
 
+// A parameter that the function does not have is what its default says, and that moves on to a type that does what the constraint asks for, as in a call.
+[Differentiable] float plain(float x) { return x; }
+[BackwardDerivativeOf(plain)] void plain_back<T : IFloat = int>(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, (T is float) ? 30.0 : 40.0); }
+
 void main()
 {
     var x = diffPair(2.0);
@@ -74,5 +78,7 @@ void main()
     bwd_diff(chosen<7>)(x, 1.0);
     printf(" %f\n", x.d);
     bwd_diff(turned<7, 8>)(x, 1.0);
-    printf("%f\n", x.d);
+    printf("%f", x.d);
+    bwd_diff(plain)(x, 1.0);
+    printf(" %f\n", x.d);
 }

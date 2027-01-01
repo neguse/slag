@@ -543,7 +543,7 @@ impl Infer {
         }
         let new = Found {
             term: a,
-            fixed: self.writes,
+            fixed: self.writes || self.exact,
             weak: false,
         };
         let Some(old) = self.found[i] else {
@@ -686,7 +686,8 @@ impl Infer {
     ///
     /// Tells whether a type has changed. Then nothing is proved any more.
     fn promote(&mut self, w: &mut World, cx: GenericsId) -> Res<Result<bool, Unsolved>> {
-        if self.exact {
+        // What has to be equal stays as it is. Only a default can still move on.
+        if self.exact && self.found.iter().flatten().all(|f| f.fixed) {
             return Ok(Ok(false));
         }
         // What belongs to the owner of the declaration is settled.
