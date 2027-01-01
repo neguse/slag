@@ -2407,7 +2407,8 @@ impl<'w> Fx<'w> {
                 // The length is not known. Only a component that every vector has can be selected.
                 None => (e, 1),
             },
-            None if ty.as_scalar().is_some() => (ty, 1),
+            // Upstream counts `void` as a scalar, so `f().x` calls a function that returns nothing.
+            None if ty.as_scalar().is_some() || ty == TermId::VOID => (ty, 1),
             None => return Ok(None),
         };
         let is_glsl = self.w.units[self.unit].options.glsl;
@@ -2423,6 +2424,9 @@ impl<'w> Fx<'w> {
             let at = self.token_of(span);
             self.error(30027, at, text!("'{t}' has no component '{text}'"));
             return Ok(Some(self.error_node(span)));
+        }
+        if ty == TermId::VOID {
+            return Ok(Some(base));
         }
         let ty = match mask.len() {
             1 => elem,
