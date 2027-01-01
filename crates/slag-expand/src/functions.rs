@@ -6,7 +6,7 @@ use crate::Expansion;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, Span};
 use slag_ir::*;
-use slag_sema::{ParamKind, Res, World};
+use slag_sema::{Res, World};
 
 impl Expansion {
     fn unknown_function(&mut self, w: &mut World, at: Span) {
@@ -26,13 +26,22 @@ impl Expansion {
         if self.has_unknown_function {
             return Ok(());
         }
+        if !w.has_function_type(sym) {
+            return Ok(());
+        }
         let g = w.generics(sym)?;
-        let unknown = w.generics_table[g]
+        let sig = w.sig(sym)?;
+        // The places that come from the code around do not count.
+        // For a lambda in the default of a parameter, they include the one that this lambda is going to fill.
+        let given = w.terms.list(args);
+        let unknown = w.sig_table[sig]
             .params
             .iter()
-            .zip(w.terms.list(args))
-            .find(|(p, a)| p.kind == ParamKind::Func && **a == TermId::VOID)
-            .map(|(p, _)| p.span);
+            .find(|p| {
+                w.function_of_param(g, p)
+                    .is_some_and(|k| given.get(k as usize) == Some(&TermId::VOID))
+            })
+            .map(|p| p.span);
         if let Some(at) = unknown {
             self.unknown_function(w, at);
         }
