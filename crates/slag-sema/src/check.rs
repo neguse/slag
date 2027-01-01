@@ -596,7 +596,7 @@ impl<'w> Fx<'w> {
         Ok(out)
     }
     /// The part of a value that belongs to the struct `up` steps further up.
-    fn upcast(&mut self, n: NodeId, up: u32) -> Res<NodeId> {
+    pub(crate) fn upcast(&mut self, n: NodeId, up: u32) -> Res<NodeId> {
         let mut n = n;
         for _ in 0..up {
             let facets = self.w.facets(self.cx, self.ty(n))?;

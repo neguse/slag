@@ -847,7 +847,10 @@ impl Fx<'_> {
             a.cost = a.cost.saturating_add(cost);
             if p.pass.writes() {
                 let from = self.w.plain_type(self.t.nodes[self.boxed(n, p.ty)].ty);
-                if !self.w.equal(self.cx, from, self.w.plain_type(p.ty))? {
+                // The part that a struct inherits costs no more than for a parameter that is only read.
+                if !self.w.equal(self.cx, from, self.w.plain_type(p.ty))?
+                    && self.steps_to_part(n, p.ty)? == 0
+                {
                     a.cost += 800;
                 }
                 if !self.is_error(n) && !self.is_place_for(n, p.ty)? {
@@ -945,7 +948,18 @@ impl Fx<'_> {
         }
         // A constraint can say that two names mean the same type.
         let (from, to) = (self.w.canon(self.cx, node.ty)?, self.w.canon(self.cx, ty)?);
-        Ok(self.can_write_as(self.w.plain_type(from), self.w.plain_type(to)))
+        if self.can_write_as(self.w.plain_type(from), self.w.plain_type(to)) {
+            return Ok(true);
+        }
+        Ok(self.steps_to_part(n, ty)? > 0)
+    }
+    /// How many times one goes up from the struct of an argument to the one that a parameter takes. It is 0 for all other types.
+    fn steps_to_part(&mut self, n: NodeId, ty: TermId) -> Res<u32> {
+        let (from, to) = (
+            self.w.canon(self.cx, self.ty(n))?,
+            self.w.canon(self.cx, ty)?,
+        );
+        Ok(self.base_steps(from, to)?.unwrap_or(0))
     }
     /// Whether a place of one type can stand for a place of another one while a function writes to it.
     fn can_write_as(&self, from: TermId, to: TermId) -> bool {
@@ -1260,6 +1274,8 @@ impl Fx<'_> {
                             if p.pass != Pass::Ref {
                                 self.check_shared_write(n, Some((c.sym, p.decl)));
                             }
+                            let up = self.steps_to_part(n, p.ty)?;
+                            let n = self.upcast(n, up)?;
                             self.place_as(n, p.ty)
                         } else {
                             self.convert(n, p.ty, Site::Argument)?
@@ -1595,7 +1611,7 @@ impl Fx<'_> {
                             false => self.explain_fixed(d, n),
                         }
                     };
-                    if !is_boxed && from != to {
+                    if !is_boxed && from != to && self.steps_to_part(n, p.ty)? == 0 {
                         d = self.note_cast(d, place, ty, p.ty, p.pass);
                     }
                     self.report(d.note_code(40011, at, text!("candidate: {sig}")));

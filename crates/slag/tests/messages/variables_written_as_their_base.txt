@@ -1,0 +1,98 @@
+warning[E30816]: structs that inherit from structs will go away
+ --> variables_written_as_their_base.slang:2:17
+  |
+2 | struct Middle : Base { int y; }
+  |                 ^^^^
+  |
+help: make a field of type 'Base' instead
+
+warning[E30816]: structs that inherit from structs will go away
+ --> variables_written_as_their_base.slang:3:14
+  |
+3 | struct Top : Middle { int z; }
+  |              ^^^^^^
+  |
+help: make a field of type 'Middle' instead
+
+error[E30047]: 'set' writes to this argument, so it has to be a variable
+  --> variables_written_as_their_base.slang:22:9
+   |
+22 |     set(fixed);
+   |         ^^^^^
+   |
+note: candidate: func set(inout Base) -> void
+ --> variables_written_as_their_base.slang:5:6
+  |
+5 | void set(inout Base b) { b.x = 1; }
+  |      ---
+  |
+
+error[E30047]: 'set' writes to this argument, so it has to be a variable
+  --> variables_written_as_their_base.slang:23:13
+   |
+23 |     set(make());
+   |             ^ a call gives a value, and nothing keeps what is written to it
+   |
+note: candidate: func set(inout Base) -> void
+ --> variables_written_as_their_base.slang:5:6
+  |
+5 | void set(inout Base b) { b.x = 1; }
+  |      ---
+  |
+help: store the result in a variable first
+
+error[E30019]: a value of type 'Middle' is needed here, but this is 'Base'
+  --> variables_written_as_their_base.slang:25:10
+   |
+25 |     down(b);
+   |          ^
+   |
+
+error[E30019]: a value of type 'Base[2]' is needed here, but this is 'Middle[2]'
+  --> variables_written_as_their_base.slang:27:9
+   |
+27 |     all(list);
+   |         ^^^^
+   |
+
+error[E39999]: more than one function fits arguments of type (Top) equally well
+  --> variables_written_as_their_base.slang:30:5
+   |
+30 |     twice(t);
+   |     ^^^^^
+   |
+note: candidate: func twice(inout Base) -> void
+  --> variables_written_as_their_base.slang:10:6
+   |
+10 | void twice(inout Base b) { b.x = 1; }
+   |      -----
+   |
+note: candidate: func twice(inout Middle) -> void
+  --> variables_written_as_their_base.slang:11:6
+   |
+11 | void twice(inout Middle m) { m.y = 1; }
+   |      -----
+   |
+help: convert the arguments to the types of the function that is meant
+
+error[E39999]: more than one function fits arguments of type (Middle) equally well
+  --> variables_written_as_their_base.slang:31:5
+   |
+31 |     reads(m);
+   |     ^^^^^
+   |
+note: candidate: func reads(inout Base) -> void
+  --> variables_written_as_their_base.slang:12:6
+   |
+12 | void reads(inout Base b) { b.x = 1; }
+   |      -----
+   |
+note: candidate: func reads(Base) -> void
+  --> variables_written_as_their_base.slang:13:6
+   |
+13 | void reads(Base b) {}
+   |      -----
+   |
+help: convert the arguments to the types of the function that is meant
+
+numbers of notes: E40011
