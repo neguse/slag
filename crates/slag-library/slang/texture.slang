@@ -374,6 +374,7 @@ TEXEL_BUFFER(0) : IArray<T>
     int getCount() { return __textureSize<uint1>(this).x; }
     __subscript(int index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1)] [__op("tex_load")] get; }
     __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1)] [__op("tex_load")] get; }
+    __subscript(vector<uint, 1> location) -> T { [require(TEXEL_TARGETS, texture_sm_4_1)] get { return this[location.x]; } }
 }
 TEXEL_BUFFER(1)
 {

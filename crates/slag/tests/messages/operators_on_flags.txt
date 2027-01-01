@@ -1,0 +1,104 @@
+warning[E30081]: '&' only sees whether a pointer is null
+ --> operators_on_flags.slang:8:16
+  |
+8 |     let bits = p & 15;
+  |                ^^^^^^
+  |
+help: write '(uint64_t)' before the pointer to calculate with the address
+
+warning[E30081]: this conversion from 'int' to 'bool' may lose something
+ --> operators_on_flags.slang:8:20
+  |
+8 |     let bits = p & 15;
+  |                    ^^
+  |
+help: write 'bool(...)' if that is what you want
+
+warning[E30081]: this conversion from 'int2' to 'bool2' may lose something
+ --> operators_on_flags.slang:9:17
+  |
+9 |     let mixed = v | p;
+  |                 ^
+  |
+help: write 'bool2(...)' if that is what you want
+
+warning[E30081]: '|' only sees whether a pointer is null
+ --> operators_on_flags.slang:9:17
+  |
+9 |     let mixed = v | p;
+  |                 ^^^^^
+  |
+help: write '(uint64_t)' before the pointer to calculate with the address
+
+warning[E30081]: '^' only sees whether a pointer is null
+  --> operators_on_flags.slang:10:16
+   |
+10 |     let both = p ^ same;
+   |                ^^^^^^^^
+   |
+help: write '(uint64_t)' before the pointer to calculate with the address
+
+warning[E30081]: 'Ptr<int>' and 'Ptr<float>' are different types, so '==' only sees whether they are null
+  --> operators_on_flags.slang:11:17
+   |
+11 |     let equal = p == q;
+   |                 ^^^^^^
+   |
+help: write '(Ptr<int>)' before the right side to compare the addresses
+
+warning[E30081]: 'Ptr<float>' and 'Ptr<int>' are different types, so '!=' only sees whether they are null
+  --> operators_on_flags.slang:12:18
+   |
+12 |     let differ = q != p;
+   |                  ^^^^^^
+   |
+help: write '(Ptr<float>)' before the right side to compare the addresses
+
+warning[E30081]: this conversion from 'int2' to 'bool2' may lose something
+  --> operators_on_flags.slang:14:22
+   |
+14 |     let parts = p == v;
+   |                      ^
+   |
+help: write 'bool2(...)' if that is what you want
+
+warning[E30081]: this conversion from 'int' to 'bool' may lose something
+  --> operators_on_flags.slang:16:28
+   |
+16 |     if (p && n > 0 || p == 0 || p == nullptr) { }
+   |                            ^
+   |
+help: write 'bool(...)' if that is what you want
+
+warning[E30081]: this conversion from 'int2' to 'bool2' may lose something
+  --> operators_on_flags.slang:17:24
+   |
+17 |     let several = p && v;
+   |                        ^
+   |
+help: write 'bool2(...)' if that is what you want
+
+warning[E30081]: different types store 'Kind' and 'Small', so '==' only sees whether they are 0
+  --> operators_on_flags.slang:21:17
+   |
+21 |     let equal = kind == small;
+   |                 ^^^^^^^^^^^^^
+   |
+help: write 'int(...)' around both to calculate with the numbers
+
+warning[E30081]: different types store 'Small' and 'Long', so '|' only sees whether they are 0
+  --> operators_on_flags.slang:22:16
+   |
+22 |     let bits = small | long;
+   |                ^^^^^^^^^^^^
+   |
+help: write 'int64_t(...)' around both to calculate with the numbers
+
+warning[E30081]: this conversion from 'int2' to 'bool2' may lose something
+  --> operators_on_flags.slang:24:27
+   |
+24 |     let several = kind && v;
+   |                           ^
+   |
+help: write 'bool2(...)' if that is what you want
+

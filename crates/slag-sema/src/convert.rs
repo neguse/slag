@@ -562,7 +562,9 @@ impl Fx<'_> {
                 let as_tag = self.node(NodeKind::Retype(n), tag, span);
                 let r = self.try_convert(as_tag, to, site)?;
                 return Ok(r.map(|(r, cost)| match elem {
-                    TermId::BOOL => (r, 450),
+                    TermId::BOOL if to == elem => (r, 450),
+                    // A function that takes one `bool` is nearer than one that takes several.
+                    TermId::BOOL => (r, 452),
                     _ => (r, cost + 150),
                 }));
             }

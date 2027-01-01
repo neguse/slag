@@ -2,6 +2,7 @@
 
 use crate::check::Fx;
 use crate::convert::Site;
+use crate::ops::{common, is_bitwise};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
@@ -293,21 +294,66 @@ impl Fx<'_> {
         };
         self.try_convert(flag, to, site)
     }
-    /// The operands of a comparison between a pointer and a number, which compares both as `bool`.
-    pub(crate) fn pointer_and_number(
+    /// The operands of an operator that has no meaning for both types together, but one for `bool`.
+    ///
+    /// A pointer says by itself only whether it is null, and two enums have only that in common if different types store them.
+    /// Upstream calculates with it, and turns whatever is on the other side into `bool` as well.
+    pub(crate) fn as_flags(
         &mut self,
         op: BinaryOp,
         l: NodeId,
         r: NodeId,
+        span: Span,
     ) -> Res<Option<(NodeId, NodeId)>> {
         let (a, b) = (self.ty(l), self.ty(r));
-        let is_mixed = self.w.pointee(a).is_some() && b.as_scalar().is_some()
-            || a.as_scalar().is_some() && self.w.pointee(b).is_some();
-        if !is_mixed || !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+        let compares = matches!(op, BinaryOp::Eq | BinaryOp::Ne);
+        // Two pointers of the same type are compared as addresses.
+        let is_known = compares && self.w.same_type(a, b) || !compares && !is_bitwise(op);
+        let pointers = [a, b].map(|t| self.w.pointee(t).is_some());
+        let enums = self
+            .w
+            .is_enum(a)
+            .zip(self.w.is_enum(b))
+            .filter(|(x, y)| x != y);
+        if is_known || pointers == [false; 2] && enums.is_none() {
             return Ok(None);
         }
-        let l = self.convert(l, TermId::BOOL, Site::Argument)?;
-        let r = self.convert(r, TermId::BOOL, Site::Argument)?;
-        Ok(Some((l, r)))
+        let Some(flags) = self.both_as_flags(l, r)? else {
+            return Ok(None);
+        };
+        let (a, b) = self.show_two(a, b);
+        let said = match (enums, pointers) {
+            (Some((x, y)), _) => {
+                let tags = (self.w.tag_type(x)?, self.w.tag_type(y)?);
+                let number = self.show(common(tags.0, tags.1).unwrap_or(tags.0));
+                Some((
+                    text!(
+                        "different types store '{a}' and '{b}', so '{}' only sees whether they are 0",
+                        op.text()
+                    ),
+                    text!("write '{number}(...)' around both to calculate with the numbers"),
+                ))
+            }
+            (_, [true, true]) if compares => Some((
+                text!(
+                    "'{a}' and '{b}' are different types, so '{}' only sees whether they are null",
+                    op.text()
+                ),
+                text!("write '({a})' before the right side to compare the addresses"),
+            )),
+            // Comparing with 0 means just that.
+            _ if compares => None,
+            _ => Some((
+                text!("'{}' only sees whether a pointer is null", op.text()),
+                "write '(uint64_t)' before the pointer to calculate with the address".into(),
+            )),
+        };
+        if let Some((what, help)) = said
+            && !self.w.units[self.unit].options.library
+        {
+            let d = Diag::warning(30081, span, what).token(self.token_of(span));
+            self.report(d.help(help));
+        }
+        Ok(Some(flags))
     }
 }

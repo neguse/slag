@@ -2536,6 +2536,14 @@ impl<'w> Fx<'w> {
         let (Some(elem), &[i]) = (elem, given) else {
             return Ok(None);
         };
+        // An enum becomes the number behind it, whose type need not be `int`.
+        let i = match self.w.is_enum(self.ty(i)) {
+            Some(e) => {
+                let tag = self.w.tag_type(e)?;
+                self.convert(i, tag, crate::convert::Site::Argument)?
+            }
+            None => i,
+        };
         let index = if self.ty(i).as_scalar().is_some_and(Scalar::is_int) {
             i
         } else {

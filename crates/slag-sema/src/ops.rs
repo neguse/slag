@@ -61,7 +61,7 @@ enum Blame {
     Operator,
 }
 
-fn is_bitwise(op: BinaryOp) -> bool {
+pub(crate) fn is_bitwise(op: BinaryOp) -> bool {
     matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
 }
 fn is_shift(op: BinaryOp) -> bool {
@@ -77,7 +77,7 @@ fn is_comparison(op: BinaryOp) -> bool {
 /// The number type in which two numbers are combined.
 ///
 /// It is one of the two, also where both have the same values, as `intptr_t` and `int64_t` do.
-fn common(a: TermId, b: TermId) -> Option<TermId> {
+pub(crate) fn common(a: TermId, b: TermId) -> Option<TermId> {
     let (x, y) = (a.as_scalar()?, b.as_scalar()?);
     Some(match (x, y) {
         (Scalar::Bool, _) => b,
@@ -319,7 +319,7 @@ impl Fx<'_> {
         if let Some((l, r)) = self.stored_enums(op, l, r)? {
             return self.binary(op, l, r, span);
         }
-        if let Some((l, r)) = self.pointer_and_number(op, l, r)? {
+        if let Some((l, r)) = self.as_flags(op, l, r, span)? {
             return self.binary(op, l, r, span);
         }
         if is_comparison(op)
@@ -572,7 +572,26 @@ impl Fx<'_> {
         if self.fits(l, TermId::BOOL)? && self.fits(r, TermId::BOOL)? {
             return self.first_decides(op, l, r, span);
         }
+        // Beside a vector it counts for each element.
+        if shapes.0 != shapes.1
+            && let Some((l, r)) = self.both_as_flags(l, r)?
+        {
+            return self.logical(op, l, r, span);
+        }
         self.operator_call(op.text(), &[l, r], span, 0)
+    }
+    /// Both operands as `bool`, element by element. `None` if one of them does not become that by itself.
+    pub(crate) fn both_as_flags(&mut self, l: NodeId, r: NodeId) -> Res<Option<(NodeId, NodeId)>> {
+        let flags = [l, r].map(|n| match self.w.shape(self.ty(n)) {
+            Some(_) => self.w.with_element(self.ty(n), TermId::BOOL),
+            None => TermId::BOOL,
+        });
+        if !self.fits(l, flags[0])? || !self.fits(r, flags[1])? {
+            return Ok(None);
+        }
+        let l = self.convert(l, flags[0], Site::Argument)?;
+        let r = self.convert(r, flags[1], Site::Argument)?;
+        Ok(Some((l, r)))
     }
     /// The type of the elements that `!`, `&&` or `||` gives for operands with such elements.
     ///
