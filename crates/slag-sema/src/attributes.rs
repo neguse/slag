@@ -253,18 +253,24 @@ IBackwardDifferentiable IBwdCallable NullDifferential OperatorAddressOf WaveIsFi
 ReportHit RayTracingClosestHitInput RayTracingAnyHitInput RayTracingIntersectionInput RayTracingMissInput \
 RayTracingCallableInput RayTracingProgramHitGroups RayTracingProgramMissShaders RayTracingProgramCallableShaders IEnumerable";
 
+/// An attribute whose arguments are calculated, and the places that its declaration counts as.
+#[derive(Clone, Copy)]
+pub(crate) struct Computed {
+    pub attribute: Modifier,
+    pub here: u16,
+}
+
 impl World {
-    /// Reports an attribute that nobody knows, that cannot stand here, or that lacks arguments.
+    /// Reports an attribute that cannot stand here, or that lacks arguments.
     ///
-    /// `scope` is that of the names in it.
+    /// Gives it back if its arguments have to be calculated, which [`Fx::check_computed`] does with the names around the declaration.
     pub(crate) fn check_attribute(
         &mut self,
         unit: UnitId,
         ast: &Ast,
-        scope: Sym,
         d: DeclId,
         m: &Modifier,
-    ) -> Res<()> {
+    ) -> Res<Option<Computed>> {
         let kind = ast.decls[d].kind;
         let mut here = match kind {
             // `invariant gl_Position;` is about variables.
@@ -284,7 +290,7 @@ impl World {
         match rule(&known) {
             Some(rule) => {
                 if !self.check_known(ast, here, rule, m) {
-                    return Ok(());
+                    return Ok(None);
                 }
                 match rule.0 {
                     name if ray_attribute(name).is_some() => {
@@ -302,13 +308,12 @@ impl World {
                             ));
                         }
                     }
-                    USAGE => {
-                        let place = self.name_of_attribute(m).1;
-                        Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;
-                    }
                     "patchconstantfunc" => self.check_patch_function(unit, ast, m)?,
-                    "KnownBuiltin" => {
-                        Fx::for_attributes(self, unit, scope)?.check_computed_role(m)?
+                    USAGE | "KnownBuiltin" => {
+                        return Ok(Some(Computed {
+                            attribute: *m,
+                            here,
+                        }));
                     }
                     _ => {}
                 }
@@ -317,16 +322,13 @@ impl World {
             None if [self.attrs.magic, self.attrs.op].contains(&m.name)
                 && self.modules[self.units[unit].module].image.is_some() => {}
             None => {
-                let place = self.name_of_attribute(m).1;
-                Fx::for_attributes(self, unit, scope)?.other_attribute(
-                    Some(kind),
+                return Ok(Some(Computed {
+                    attribute: *m,
                     here,
-                    m,
-                    place,
-                )?;
+                }));
             }
         }
-        Ok(())
+        Ok(None)
     }
     /// Checks that `[patchconstantfunc("f")]` names one function, also when no program starts the hull shader.
     fn check_patch_function(&mut self, unit: UnitId, ast: &Ast, m: &Modifier) -> Res<()> {
@@ -471,7 +473,7 @@ impl World {
         false
     }
     /// The name of an attribute as it is written, without the arguments, and the place of its last word.
-    fn name_of_attribute(&self, m: &Modifier) -> (Text, Span) {
+    pub(crate) fn name_of_attribute(&self, m: &Modifier) -> (Text, Span) {
         let word = self.mark_span(m);
         let name = match self.sources.text(Span::new(m.span.start, word.end)) {
             // A macro has put it together.

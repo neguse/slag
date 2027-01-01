@@ -1,0 +1,33 @@
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+  --> attributes_in_functions.slang:11:12
+   |
+11 |     [Range("one", 1.5)] float text = 1;
+   |            ^^^^^
+   |
+
+error[E30015]: the name 'unknown' is not declared
+  --> attributes_in_functions.slang:12:12
+   |
+12 |     [Range(unknown, 1.5)] float missing = 1;
+   |            ^^^^^^^
+   |
+
+error[E31001]: the number of arguments of '[Range]' is 1, but its struct has 2 fields
+  --> attributes_in_functions.slang:13:6
+   |
+ 3 | struct RangeAttribute { int from; float to; };
+   |        -------------- the attribute is declared here
+   ...
+13 |     [Range(1)] float few = 1;
+   |      ^^^^^
+   |
+help: write a value for each field of the struct
+
+warning[E31000]: there is no attribute 'Nobody', so it is ignored
+  --> attributes_in_functions.slang:21:6
+   |
+21 |     [Nobody(first)] int ignored = 1;
+   |      ^^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct NobodyAttribute'
+

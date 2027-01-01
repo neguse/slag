@@ -84,7 +84,9 @@ impl World {
         let unit = self.syms[s].unit;
         for &p in ast.members(ast.decls[d].params) {
             for m in ast.mods(p).iter().filter(|m| m.kind == ModKind::Attribute) {
-                self.check_attribute(unit, ast, s, p, m)?;
+                if let Some(c) = self.check_attribute(unit, ast, p, m)? {
+                    Fx::for_attributes(self, unit, s)?.check_computed(p, c)?;
+                }
             }
             self.check_pointer_modifiers(ast, p);
             self.check_words(ast, self.kind(s), p);

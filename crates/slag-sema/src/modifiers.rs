@@ -1,8 +1,10 @@
 //! Checks the words before a declaration.
 
+use crate::attributes::Computed;
+use crate::check::Fx;
 use crate::words::is_for_variables;
 use crate::world::*;
-use slag_base::{Diag, Name, Span, Text, text};
+use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{Cap, Format, Need, Op, Scalar, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, UnaryOp, Word};
 
@@ -230,7 +232,7 @@ impl World {
                 .push(d.help("write one after '=', or write 'extern' if another module gives it"));
         }
     }
-    /// Reports modifiers that do not do what they say at this declaration.
+    /// Reports modifiers that do not do what they say at a declaration outside of the bodies of functions.
     ///
     /// `scope` is what the declaration stands in.
     pub(crate) fn check_modifiers(
@@ -240,8 +242,22 @@ impl World {
         scope: Sym,
         d: DeclId,
     ) -> Res<()> {
+        for c in self.check_plain_modifiers(unit, ast, scope, d)? {
+            Fx::for_attributes(self, unit, scope)?.check_computed(d, c)?;
+        }
+        Ok(())
+    }
+    /// Gives back the attributes that are not checked yet, because only the code around the declaration knows all names in them.
+    pub(crate) fn check_plain_modifiers(
+        &mut self,
+        unit: UnitId,
+        ast: &Ast,
+        scope: Sym,
+        d: DeclId,
+    ) -> Res<List<Computed>> {
+        let mut computed = List::new();
         if self.modules[self.units[unit].module].library {
-            return Ok(());
+            return Ok(computed);
         }
         self.check_pointer_modifiers(ast, d);
         if self.units[unit].options.glsl {
@@ -251,7 +267,7 @@ impl World {
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {
-                    self.check_attribute(unit, ast, scope, d, m)?;
+                    computed.extend(self.check_attribute(unit, ast, d, m)?);
                     if m.name == self.attrs.require {
                         self.check_require(ast, m);
                     } else if m.name == self.attrs.shader {
@@ -337,7 +353,7 @@ impl World {
             };
             self.diags.push(found);
         }
-        Ok(())
+        Ok(computed)
     }
     /// Reads the names in `__require_capability a, b;`. Upstream takes no more from it either.
     pub(crate) fn check_named_capabilities(&mut self, ast: &Ast, d: DeclId) {

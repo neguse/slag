@@ -1693,7 +1693,10 @@ impl Fx<'_> {
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
         let ast = self.ast.clone();
-        self.w.check_modifiers(self.unit, &ast, self.scope, d)?;
+        let plain = self.w.check_plain_modifiers(self.unit, &ast, self.scope, d);
+        for c in plain? {
+            self.check_computed(d, c)?;
+        }
         self.w.refuse_bits(&ast, d);
         self.w.check_memory_words(self.unit, &ast, d, true);
         let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);

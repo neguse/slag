@@ -2,7 +2,7 @@
 //!
 //! They change nothing in the code. The host gets them with the reflection.
 
-use crate::attributes::{is_built_in, meant_by};
+use crate::attributes::{Computed, is_built_in, meant_by};
 use crate::check::Fx;
 use crate::convert::Site;
 use crate::tree::*;
@@ -90,6 +90,16 @@ impl<'w> Fx<'w> {
 }
 
 impl Fx<'_> {
+    /// Checks an attribute whose arguments are calculated.
+    pub(crate) fn check_computed(&mut self, d: DeclId, c: Computed) -> Res<()> {
+        let m = &c.attribute;
+        let place = self.w.name_of_attribute(m).1;
+        match self.w.name(m.name) {
+            USAGE => self.check_usage(d, m, place),
+            "KnownBuiltin" => self.check_computed_role(m),
+            _ => self.other_attribute(Some(self.ast.decls[d].kind), c.here, m, place),
+        }
+    }
     /// Checks `[__AttributeUsage]` at a struct of this scope.
     ///
     /// `place` is that of its name.
