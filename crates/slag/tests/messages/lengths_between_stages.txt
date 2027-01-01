@@ -1,16 +1,32 @@
 error[S0001]: slag does not support elements of 'rows' that have an array whose length the host sets yet
- --> lengths_between_stages.slang:5:23
+ --> lengths_between_stages.slang:6:23
   |
-5 | StructuredBuffer<Row> rows;
+6 | StructuredBuffer<Row> rows;
   |                       ^^^^
   |
 help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
 
 error[S0001]: slag does not support an array whose length the host sets among what 'corner' exchanges with other stages yet
- --> lengths_between_stages.slang:8:8
+ --> lengths_between_stages.slang:9:8
   |
-8 | Corner corner(uint i : SV_VertexID)
+9 | Corner corner(uint i : SV_VertexID)
   |        ^^^^^^
   |
+help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
+
+error[S0001]: slag does not support an array whose length the host sets among what 'spread' exchanges with other stages yet
+  --> lengths_between_stages.slang:20:6
+   |
+20 | void spread(point Point from[1], inout PointStream<Corner> corners)
+   |      ^^^^^^
+   |
+help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
+
+error[S0001]: slag does not support an array whose length the host sets among what 'divide' exchanges with other stages yet
+  --> lengths_between_stages.slang:29:9
+   |
+29 | Factors divide(InputPatch<Point, 3> points)
+   |         ^^^^^^
+   |
 help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
 

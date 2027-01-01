@@ -203,16 +203,24 @@ fn check_places(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()
             wrong.push((f.span, POINTER.into()));
         }
     }
-    let exchanged = |t: TypeId| match m.ty(t) {
-        Type::Ptr { to, .. } => holds(to),
-        Type::Outlet { of, .. } => holds(of),
-        _ => holds(t),
+    let exchanged = |mut t: TypeId| {
+        if let Type::Ptr { to, .. } = m.ty(t) {
+            t = to;
+        }
+        if let Type::Outlet { of, .. } = m.ty(t) {
+            t = of;
+        }
+        holds(t)
     };
     for (_, e) in m.entries.iter() {
-        let f = &m.funcs[e.func];
-        let mut params = f.body.params().iter().map(|v| f.body.values[v]);
-        if params.any(exchanged) || exchanged(f.result) {
-            wrong.push((f.span, between(e.name)));
+        // What runs once for a patch gives the next stage values of its own.
+        let patch = e.setup.patch.map(|f| (f, m.funcs[f].name));
+        for (f, name) in [Some((e.func, e.name)), patch].into_iter().flatten() {
+            let f = &m.funcs[f];
+            let mut params = f.body.params().iter().map(|v| f.body.values[v]);
+            if params.any(exchanged) || exchanged(f.result) {
+                wrong.push((f.span, between(name)));
+            }
         }
     }
     for (span, what) in &wrong {
