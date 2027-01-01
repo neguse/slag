@@ -1,6 +1,7 @@
 //! Rays: those that a shader follows by itself, and the shaders that a ray runs.
 
 use super::expr::{Expr, Prec};
+use super::numbers::Numbered;
 use super::*;
 use crate::flags;
 use crate::hits::location;
@@ -476,7 +477,10 @@ impl Emitter<'_> {
         };
         self.need_rays("GL_EXT_ray_tracing");
         Some(match location(self.m, g) {
-            Some(n) => text!("layout(location = {n}) {word}\n"),
+            Some(n) => {
+                self.check_number(Numbered::Location, n, global.span);
+                text!("layout(location = {n}) {word}\n")
+            }
             None => text!("{word}\n"),
         })
     }

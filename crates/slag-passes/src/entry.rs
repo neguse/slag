@@ -2068,7 +2068,7 @@ impl Context<'_> {
                 if !matches!(i.at, At::Open) {
                     continue;
                 }
-                let (name, ty, io) = (i.name.clone(), i.ty, i.io);
+                let (name, ty, io, span) = (i.name.clone(), i.ty, i.io, i.span);
                 let ty = self.each(ty, i.each);
                 let shared = io.system.filter(|_| i.each == 0);
                 let shared = shared.and_then(|x| self.shared.get(&x)).copied();
@@ -2077,6 +2077,7 @@ impl Context<'_> {
                     None => {
                         let g = self.global(&name, ty, GlobalKind::Input, Some(io));
                         self.m.globals[g].entry = Some(s.id);
+                        self.m.globals[g].span = span;
                         g
                     }
                 };
@@ -2262,6 +2263,7 @@ impl Context<'_> {
                 let ty = self.each(o.ty, o.each);
                 let g = self.global(&o.name, ty, GlobalKind::Output, Some(o.io));
                 self.m.globals[g].entry = Some(s.id);
+                self.m.globals[g].span = o.span;
                 o.at = At::Global(g);
             }
         }

@@ -2375,6 +2375,70 @@ fn a_fragment_shader_knows_how_often_it_runs() {
     assert!(metal.messages.iter().all(|m| &*m.code == "E55202"));
 }
 
+/// What comes after the last number, only the compiler of the language would refuse, with a message about code that nobody has written.
+#[test]
+fn what_a_source_numbers_has_a_last_number() {
+    let compute = "[shader(\"compute\")] [numthreads(1, 1, 1)] void main()";
+    let buffer = "RWStructuredBuffer<float> b;";
+    let pixel = "[shader(\"pixel\")] float4 main";
+    let constant =
+        &*format!("[vk::constant_id(#)] const int N = 1; {buffer} {compute} {{ b[0] = N; }}");
+    let threads = &*format!(
+        "[vk::constant_id(#)] const int N = 1; {buffer} [shader(\"compute\")] [numthreads(N, 1, 1)] void main() {{ b[0] = 1; }}"
+    );
+    let group = &*format!(
+        "{buffer} [shader(\"compute\")] [numthreads(1, #, 1)] void main() {{ b[0] = 1; }}"
+    );
+    let target = &*format!("{pixel}(float4 at : SV_Position) : SV_Target# {{ return at; }}");
+    let chosen = "struct C { [vk::location(#)] float4 c : TINT; }; [shader(\"pixel\")] C main() { return { 1 }; }";
+    let varying =
+        &*format!("{pixel}([[vk::location(#)]] float4 c : TINT) : SV_Target {{ return c; }}");
+    let vertex = "[shader(\"vertex\")] float4 main([[vk::location(#)]] float4 p : PLACE) : SV_Position { return p; }";
+    let binding = &*format!("[vk::binding(#, 0)] {buffer} {compute} {{ b[0] = 1; }}");
+    let set = &*format!("[vk::binding(0, #)] {buffer} {compute} {{ b[0] = 1; }}");
+    // The counter has the binding after the one of the elements.
+    let counter = &*format!(
+        "[vk::binding(#, 0)] AppendStructuredBuffer<float> b; {compute} {{ b.Append(1); }}"
+    );
+    let input = &*format!(
+        "[vk::input_attachment_index(#)] SubpassInput<float4> s; {pixel}() : SV_Target {{ return s.SubpassLoad(); }}"
+    );
+    let cases = [
+        (Lang::Glsl, Stage::Compute, constant, 2147483647),
+        (Lang::Glsl, Stage::Compute, threads, 2147483647),
+        (Lang::Glsl, Stage::Compute, group, 2147483647),
+        (Lang::Glsl, Stage::Fragment, target, 31),
+        (Lang::Glsl, Stage::Fragment, chosen, 31),
+        (Lang::Glsl, Stage::Fragment, varying, 4094),
+        (Lang::Glsl, Stage::Vertex, vertex, 4094),
+        (Lang::Glsl, Stage::Compute, binding, 65534),
+        (Lang::Glsl, Stage::Compute, set, 62),
+        (Lang::Glsl, Stage::Compute, counter, 65533),
+        (Lang::Glsl, Stage::Fragment, input, 254),
+        (Lang::Metal, Stage::Compute, constant, 65535),
+        (Lang::Metal, Stage::Fragment, target, 7),
+        (Lang::Metal, Stage::Vertex, vertex, 30),
+        (Lang::Wgsl, Stage::Compute, constant, 65535),
+        (Lang::Wgsl, Stage::Compute, threads, 65535),
+    ];
+    for (lang, stage, source, last) in cases {
+        for n in [last, last + 1, u32::MAX - 1] {
+            let source = source.replace('#', &n.to_string());
+            let request = request_for("m.slang", &[("main", stage)], &[lang]);
+            let a = session(&[("m.slang", &source)]).compile(&request);
+            let codes: Vec<&str> = a.messages.iter().map(|m| &*m.code).collect();
+            let is_last = n == last;
+            assert_eq!(
+                codes.contains(&"E55204"),
+                !is_last,
+                "{source}\n{}",
+                pages(&a)
+            );
+            assert_eq!(a.status == Status::Ok, is_last, "{source}\n{}", pages(&a));
+        }
+    }
+}
+
 /// Two stages often share a struct, and the second one need not read what only the hardware gets from the first one.
 #[test]
 fn a_struct_can_hold_what_the_next_stage_does_not_have() {

@@ -1,0 +1,63 @@
+error[E55204]: this shader needs the specialization constant 4294967294, and the last one in GLSL is 2147483647
+ --> last_numbers.slang:3:41
+  |
+3 | [vk::constant_id(4294967294)] const int LATE = 1;
+  |                                         ^^^^
+  |
+help: choose a smaller number, or compile for SPIR-V, which has more of them
+note: only for glsl
+
+error[E55204]: this shader needs the specialization constant 4294967294, and the last one in Metal is 65535
+ --> last_numbers.slang:3:41
+  |
+3 | [vk::constant_id(4294967294)] const int LATE = 1;
+  |                                         ^^^^
+  |
+help: choose a smaller number
+note: only for metal
+
+error[E55204]: this shader needs the specialization constant 4294967294, and the last one in WGSL is 65535
+ --> last_numbers.slang:3:41
+  |
+3 | [vk::constant_id(4294967294)] const int LATE = 1;
+  |                                         ^^^^
+  |
+help: choose a smaller number
+note: only for wgsl
+
+error[E55204]: this shader needs the descriptor set 63, and the last one in GLSL is 62
+ --> last_numbers.slang:4:45
+  |
+4 | [vk::binding(1, 63)] ConstantBuffer<float4> tint;
+  |                                             ^^^^
+  |
+help: choose a smaller number, or compile for SPIR-V, which has more of them
+note: only for glsl
+
+error[E55204]: this shader needs the render target 32, and the last one in GLSL is 31
+ --> last_numbers.slang:9:12
+  |
+9 |     float4 far : SV_Target32;
+  |            ^^^
+  |
+help: choose a smaller number, or compile for SPIR-V, which has more of them
+note: only for glsl
+
+error[E55204]: this shader needs the render target 32, and the last one in Metal is 7
+  --> last_numbers.slang:13:8
+   |
+13 | Colors paint([[vk::location(4095)]] float4 light : LIGHT)
+   |        ^^^^^
+   |
+help: choose a smaller number
+note: only for metal
+
+error[E55204]: this shader needs the location 4095, and the last one in GLSL is 4094
+  --> last_numbers.slang:13:44
+   |
+13 | Colors paint([[vk::location(4095)]] float4 light : LIGHT)
+   |                                            ^^^^^
+   |
+help: choose a smaller number, or compile for SPIR-V, which has more of them
+note: only for glsl
+

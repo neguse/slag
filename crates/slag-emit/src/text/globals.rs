@@ -6,6 +6,7 @@
 use super::blocks::HOLE;
 use super::expr::Expr;
 use super::memory::{Abi, Stored};
+use super::numbers::Numbered;
 use super::plan::all_insts;
 use super::types::kind_name;
 use super::{Emitter, Kind};
@@ -365,7 +366,9 @@ impl Emitter<'_> {
         }
         let m = self.m;
         let global = &m.globals[g];
-        let span = core::mem::replace(&mut self.span, global.span);
+        // What the passes made without a place belongs to the code that asks for it.
+        let place = global.span.or(self.span);
+        let span = core::mem::replace(&mut self.span, place);
         let e = match global.kind {
             GlobalKind::Input | GlobalKind::Output => self.varying(global),
             GlobalKind::Heap if self.lang == Lang::Hlsl => self.heap_hlsl(global.ty),
@@ -431,6 +434,9 @@ impl Emitter<'_> {
             Lang::Glsl => self.exchanged(g),
             _ => None,
         };
+        if let GlobalKind::Specialization(n) = global.kind {
+            self.check_number(Numbered::Constant, n, global.span);
+        }
         let line = match (global.kind, self.lang) {
             _ if exchanged.is_some() => text!("{}{d};", exchanged.unwrap_or_default()),
             (GlobalKind::Shared, Lang::Wgsl) => text!("var<workgroup> {d};"),
@@ -880,10 +886,15 @@ impl Emitter<'_> {
             "shaderRecordEXT".into()
         } else {
             match self.binding(g, BindClass::Descriptor) {
-                Some(b) if b.set != 0 => {
-                    text!("binding = {}, set = {}", b.index + behind, b.set)
+                Some(b) => {
+                    let (at, n) = (self.m.globals[g].span, b.index + behind);
+                    self.check_number(Numbered::Binding, n, at);
+                    self.check_number(Numbered::Set, b.set, at);
+                    match b.set {
+                        0 => text!("binding = {n}"),
+                        set => text!("binding = {n}, set = {set}"),
+                    }
                 }
-                Some(b) => text!("binding = {}", b.index + behind),
                 None => Text::new(),
             }
         };
@@ -977,7 +988,10 @@ impl Emitter<'_> {
             t => {
                 let ty = self.resource_type(t, Some(g));
                 let attachment = match self.attachment(g) {
-                    Some(n) => text!("layout(input_attachment_index = {n})\n"),
+                    Some(n) => {
+                        self.check_number(Numbered::Attachment, n, self.m.globals[g].span);
+                        text!("layout(input_attachment_index = {n})\n")
+                    }
                     None => Text::new(),
                 };
                 text!("{attachment}layout({place})\nuniform {ty} {name}{dims};")

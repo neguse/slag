@@ -13,15 +13,13 @@ use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::names;
+use super::numbers::Numbered;
 use super::setup::SHADING_RATE;
 use super::{Emitter, Kind};
-use slag_base::{Code, Diag, List, Severity, Text, text};
+use slag_base::{Code, Diag, List, Severity, Span, Text, text};
 use slag_ir::*;
 
 const MORE_PARAMETERS: Code = Code::own(602);
-
-/// How many images a fragment shader of Metal can write to.
-const ATTACHMENTS: u32 = 8;
 
 /// How `return` writes the result of the function.
 #[derive(Clone, Default)]
@@ -546,12 +544,14 @@ impl Emitter<'_> {
         for (axis, count) in ["x", "y", "z"].into_iter().zip(entry.threads) {
             let g = match count {
                 Count::Known(n) => {
+                    self.check_number(Numbered::Threads, n, Span::NONE);
                     sizes.push(text!("local_size_{axis} = {n}"));
                     continue;
                 }
                 Count::Constant(g, _) => &self.m.globals[g],
             };
             if let GlobalKind::Specialization(id) = g.kind {
+                self.check_number(Numbered::Constant, id, g.span);
                 sizes.push(text!("local_size_{axis}_id = {id}"));
             }
             // Naming the constant does not give the number its default value.
@@ -715,7 +715,7 @@ impl Emitter<'_> {
         if stage == Stage::Fragment && io.system == Some(System::Target) {
             // What the render target holds before this shader writes to it.
             let d = self.declare(ty, &name, Stored::default());
-            self.check_attachment(io.index);
+            self.check_number(Numbered::RenderTarget, io.index, Span::NONE);
             params.push(text!("{d} [[color({})]]", io.index));
             return Expr::atom(name);
         }
@@ -1138,14 +1138,6 @@ impl Emitter<'_> {
             false => " @blend_src(0)",
         }
     }
-    fn check_attachment(&mut self, n: u32) {
-        if n >= ATTACHMENTS {
-            let what = text!(
-                "this shader needs the render target {n}, and Metal has only {ATTACHMENTS}, whose numbers begin with 0"
-            );
-            self.lacks(55204, what, "choose a smaller number for the output".into());
-        }
-    }
     /// The attribute of something that passes between stages.
     fn varying_attribute(&mut self, stage: Stage, is_input: bool, io: &Io, t: Type) -> Text {
         let io = &if stage == Stage::Fragment && !is_input {
@@ -1164,7 +1156,7 @@ impl Emitter<'_> {
         {
             if s == System::Target {
                 if self.lang == Lang::Metal {
-                    self.check_attachment(io.index);
+                    self.check_number(Numbered::RenderTarget, io.index, Span::NONE);
                     let second = if io.second { ", index(1)" } else { "" };
                     return text!(" [[color({}){second}]]", io.index);
                 }
@@ -1198,6 +1190,7 @@ impl Emitter<'_> {
         if self.lang == Lang::Metal {
             if stage == Stage::Vertex && is_input {
                 let n = self.location(io);
+                self.check_number(Numbered::Attribute, n, Span::NONE);
                 return text!(" [[attribute({n})]]");
             }
             // A value without a semantic is known by its place, which is the same in both stages.
@@ -1425,6 +1418,11 @@ impl Emitter<'_> {
             Some(System::Target) => io.location.unwrap_or(io.index),
             _ => self.location(io),
         };
+        let what = match fragment && !is_input {
+            true => Numbered::RenderTarget,
+            false => Numbered::Location,
+        };
+        self.check_number(what, n, global.span);
         let second = if io.second { ", index = 1" } else { "" };
         if io.invariant && !is_input {
             words.push_str("invariant ");
