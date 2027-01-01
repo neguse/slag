@@ -36,6 +36,7 @@ mod run;
 mod sampling;
 pub mod scalar;
 mod scene;
+mod settled;
 mod shapes;
 mod special;
 mod tensor;

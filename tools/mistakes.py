@@ -19,8 +19,10 @@ The exit code is 1 when a mistake would not be told, or when a rule has nothing 
 import argparse
 import concurrent.futures
 import dataclasses
+import math
 import os
 import pathlib
+import struct
 import sys
 import tempfile
 
@@ -33,7 +35,7 @@ JOB = """slag-job 1
 entry computeMain
 dispatch 1 1 1
 buffer outputBuffer 4 4 - - out 0 0 0 0
-buffer others 4 10 - - out 0 0 0 0 0 0 0 0 0 0
+buffer others 4 12 - - out 0 0 0 0 0 0 0 0 0 0 0 0
 """
 # Slag and upstream give this the same values. A rule that only looks at whether something has changed would take them for a reason.
 COMMON = """
@@ -45,6 +47,7 @@ int chosen<let N : int, let M : int = (bool)(N) ? 1 : 0>() { return M; }
 struct Box<T> { T value; }
 float answered(bool isAsked) { if (isAsked) return 1.5; }
 float nearly() { return 0.3; }
+void discarded() { discard; }
 [Differentiable] float powered(float x) { float y = 1.0; [MaxIters(4)] for (int i = 0; i < 3; i++) y = y * x; return y; }
 struct Steps : IDifferentiable
 {
@@ -71,6 +74,8 @@ void fillOthers()
     others[7] = min(1.0 / 0.0, 4.0);
     others[8] = float(sizeof(float));
     others[9] = unset;
+    others[10] = box.value / (box.value - 2.5);
+    others[11] = int(others[4] * 10.0);
 }
 """
 # Another last digit, so that the rule for these has its turn.
@@ -227,6 +232,151 @@ void plainBackward<T : IFloat = int>(inout DifferentialPair<float> x, float d) {
         {"[BackwardDerivativeOf(plain)]": ""},
         right=(30,),
         wrong=(1,),
+    ),
+    "derivative without a number": Mistake(
+        "a derivative is not used at a place where there is none",
+        """
+[Differentiable] float inverse(float x) { return 1.0 / x; }
+[BackwardDerivativeOf(inverse)]
+void inverseBackward(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, d / x.p); }
+""",
+        """    var x = diffPair(outputBuffer[3]);
+    bwd_diff(inverse)(x, 1.0);
+    outputBuffer[0] = x.d;
+""",
+        {"[BackwardDerivativeOf(inverse)]": ""},
+        right=(math.inf,),
+        wrong=(-math.inf,),
+    ),
+    "constructor": Mistake(
+        "the fields come before a generic constructor in an extension",
+        """
+struct Made { int value = 3; }
+extension Made { __init<let N : int = 7>() { value = N; } }
+""",
+        """    Made made = {};
+    outputBuffer[0] = made.value;
+""",
+        {"let N : int = 7": "let N : int = 3"},
+        right=(7,),
+        wrong=(3,),
+    ),
+    "size": Mistake(
+        "'sizeof' counts four bytes for a 'bool' in a generic function, although no field depends on its parameters",
+        """
+struct Flag<T> { int a; bool b; }
+int sized<T>() { return sizeof(Flag<T>); }
+""",
+        "    outputBuffer[0] = sized<int>();\n",
+        {"return sizeof(Flag<T>)": "return 8"},
+        right=(5,),
+        wrong=(8,),
+    ),
+    "limit": Mistake(
+        "a comparison leaves out its limit",
+        "",
+        """    float2 at = float2(2.0, 2.0);
+    outputBuffer[0] = at.x <= at.y ? 1.0 : 5.0;
+""",
+        {"at.x <= at.y": "at.x < at.y"},
+        right=(1,),
+        wrong=(5,),
+    ),
+    "division": Mistake(
+        "a division by the wrong number gives infinity",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = by.x / by.x;
+""",
+        {"/ by.x": "/ by.y"},
+        right=(1,),
+        wrong=(math.inf,),
+    ),
+    "side of zero": Mistake(
+        "infinity has the wrong sign",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = by.x / by.y;
+""",
+        {"by.x / by.y": "-by.x / by.y"},
+        right=(math.inf,),
+        wrong=(-math.inf,),
+    ),
+    "no number": Mistake(
+        "what should be infinity is no number",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = max(by.x / by.y, 9.0);
+""",
+        {"by.x / by.y": "by.y / by.y"},
+        right=(math.inf,),
+        wrong=(9,),
+    ),
+    "beside no number": Mistake(
+        "a small number is wrong in a buffer that also holds NaN",
+        "",
+        """    float3 by = float3(4.0, 0.0, 0.005) + outputBuffer[3];
+    outputBuffer[0] = by.z;
+    outputBuffer[1] = by.y / by.y;
+""",
+        {"by.z": "by.z * 0"},
+        right=(struct.unpack("f", struct.pack("f", 0.005))[0],),
+        wrong=(0,),
+    ),
+    "question": Mistake(
+        "'isnan' asks something else",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = isnan(by.y / by.y) ? 1.0 : 5.0;
+""",
+        {"isnan(": "isinf("},
+        right=(1,),
+        wrong=(5,),
+    ),
+    "behind no number": Mistake(
+        "what only happens after a comparison with NaN is wrong",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = by.y / by.y < by.x ? 1.0 : by.x;
+""",
+        {": by.x": ": by.y"},
+        right=(4,),
+        wrong=(0,),
+    ),
+    "behind the last digits": Mistake(
+        "what only happens below a tiny limit is wrong",
+        "",
+        """    float2 by = float2(4.0, 0.0) + outputBuffer[3];
+    outputBuffer[0] = by.y < 1e-6 ? by.x : 1.0;
+""",
+        {"? by.x": "? by.y"},
+        right=(4,),
+        wrong=(0,),
+    ),
+    "double": Mistake(
+        "a number of type 'double' is only as exact as a 'float'",
+        "",
+        """    double tenth = 0.1L;
+    outputBuffer[0] = tenth * 10.0L == 1.0L ? 1.0 : 5.0;
+""",
+        {"double tenth =": "double tenth = (float)"},
+        right=(1,),
+        wrong=(5,),
+    ),
+    "behind a discard": Mistake(
+        "a value is wrong that stays because a 'discard' ends the shader",
+        """
+struct Ended { float at; __init(float x) { at = x; discard; } }
+static float2 early = float2(3.0, 4.0);
+float ended() { outputBuffer[0] = early.x; return 1.0; }
+static float first = ended();
+static Ended last = Ended(first);
+""",
+        """    outputBuffer[0] = last.at;
+""",
+        {"early.x": "early.y"},
+        right=(3,),
+        wrong=(4,),
     ),
     "loop": Mistake(
         "a loop goes on although it has an end",

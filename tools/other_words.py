@@ -105,13 +105,18 @@ def forwards(s):
     return found
 
 
-# The next one says what upstream does instead of what the program says. So here slag has to give the values of upstream.
+# The next ones say what upstream does instead of what the program says. So here slag has to give the values of upstream.
 
 
 def masks(s):
     """All threads take part. In HLSL, upstream does not look at the masks."""
     firsts = (a for a in s.parts["r"] if a.word.startswith("0/"))
     return [(a.start, a.end, "WaveGetActiveMask()") for a in firsts if re.search(r"\bWaveMask\w+\s*\(\s*$", s.text[: a.start])]
+
+
+def discards(s):
+    """Nothing is discarded. Only a fragment shader can do this, so upstream leaves it out where nobody needs what else its function does."""
+    return [(one.start, one.end, ";") for one in s.parts["s"] if re.fullmatch(r"discard\s*;", s.cut(one))]
 
 
 # The rest changes something that must not matter.
@@ -125,21 +130,10 @@ def rounds(s):
     return found
 
 
-def digits(s):
-    """Numbers with a fraction are a little greater, which only shows where the last digits decide about everything."""
+def zeros(s):
+    """Numbers with a fraction that are 0 are a little more, so that nothing is divided by 0. Right beside such a place there is a derivative."""
     numbers = [(e, NUMBER.fullmatch(s.cut(e))) for e in s.parts["e"]]
-    return [(e.start, e.end, f"({m[0]} * 1.0000002{m[1]})") for e, m in numbers if m]
-
-
-def divisors(s):
-    """Nothing is divided by zero. What a derivative is where it would be is open, and each compiler leaves out other parts of it."""
-    found = []
-    for o in s.parts["o"]:
-        after = [e for e in s.parts["e"] if e.start >= o.end and not s.text[o.end : e.start].strip()]
-        if s.cut(o) == "/" and after:
-            one = max(after, key=lambda e: e.end - e.start)
-            found += [(one.start, one.end, "1")] if re.fullmatch(r"[(\s]*0(?:\.0*)?[a-zA-Z]*[)\s]*", s.cut(one)) else []
-    return found
+    return [(e.start, e.end, f"({m[0]} + 0.01{m[1]})") for e, m in numbers if m and not re.search("[1-9]", m[0])]
 
 
 def sums(s):

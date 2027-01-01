@@ -9,6 +9,7 @@
 //! - Every calculation that has NaN as its result gives the same NaN.
 
 use crate::math::{self, F16, F32, F64, Format};
+use crate::settled::{same, settled, to_cut};
 use slag_ir::{Op, Packing, Scalar};
 
 pub type Unary = fn(Scalar, u64) -> u64;
@@ -34,17 +35,18 @@ pub fn to_f64(s: Scalar, a: u64) -> f64 {
 /// Rounds to a float type.
 pub fn from_f64(s: Scalar, x: f64) -> u64 {
     if x.is_nan() && !s.is_only_stored() {
-        return format(s).nan();
+        return settled(s, format(s).nan());
     }
-    s.float_bits(x)
+    settled(s, s.float_bits(x))
 }
 
 fn from_f32(x: f32) -> u64 {
-    if x.is_nan() {
+    let bits = if x.is_nan() {
         F32.nan()
     } else {
         x.to_bits() as u64
-    }
+    };
+    settled(Scalar::F32, bits)
 }
 
 /// Evaluates an expression in the precision of the type. The 16-bit type is computed in 64 bits, which rounds to the same result as computing exactly.
@@ -66,7 +68,8 @@ macro_rules! in_type {
 /// Whether `a` comes before `b`, for numbers.
 pub fn less(s: Scalar, a: u64, b: u64) -> bool {
     if s.is_float() {
-        to_f64(s, a) < to_f64(s, b)
+        let (a, b) = (to_f64(s, a), to_f64(s, b));
+        same(s, a, b).map_or(a < b, |same| !same)
     } else if s.is_signed() {
         (a as i64) < b as i64
     } else {
@@ -74,9 +77,19 @@ pub fn less(s: Scalar, a: u64, b: u64) -> bool {
     }
 }
 
+fn at_most(s: Scalar, a: u64, b: u64) -> bool {
+    if s.is_float() {
+        let (a, b) = (to_f64(s, a), to_f64(s, b));
+        same(s, a, b).unwrap_or(a <= b)
+    } else {
+        !less(s, b, a)
+    }
+}
+
 fn equal(s: Scalar, a: u64, b: u64) -> bool {
     if s.is_float() {
-        to_f64(s, a) == to_f64(s, b)
+        let (a, b) = (to_f64(s, a), to_f64(s, b));
+        same(s, a, b).unwrap_or(a == b)
     } else {
         a == b
     }
@@ -133,7 +146,10 @@ pub fn div(s: Scalar, a: u64, b: u64) -> u64 {
 fn rem(s: Scalar, a: u64, b: u64) -> u64 {
     if s.is_float() {
         // The remainder is exact, so the precision does not matter.
-        from_f64(s, to_f64(s, a) % to_f64(s, b))
+        let (x, y) = (to_f64(s, a), to_f64(s, b));
+        let y = same(s, y, 0.0).map_or(y, |_| 0.0);
+        let times = x / y;
+        from_f64(s, same(s, times, round_even(times)).map_or(x % y, |_| 0.0))
     } else if b == 0 {
         a
     } else if s.is_signed() {
@@ -200,8 +216,7 @@ pub fn round_even(x: f64) -> f64 {
 
 fn sign(s: Scalar, a: u64) -> u64 {
     if s.is_float() {
-        let x = to_f64(s, a);
-        from_f64(s, (x > 0.0) as i32 as f64 - (x < 0.0) as i32 as f64)
+        from_f64(s, less(s, 0, a) as i32 as f64 - less(s, a, 0) as i32 as f64)
     } else {
         s.wrap((a as i64).signum() as u64)
     }
@@ -225,11 +240,11 @@ pub fn unary(op: Op, s: Scalar) -> Option<Unary> {
         Op::Not if s == Scalar::Bool => |_, a| a ^ 1,
         Op::ReverseBits if int => |s, a| s.wrap(own_bits(s, a).reverse_bits() >> (64 - s.bits())),
         _ if !float => return None,
-        Op::Floor => |s, a| from_f64(s, floor(to_f64(s, a))),
-        Op::Ceil => |s, a| from_f64(s, ceil(to_f64(s, a))),
-        Op::Round => |s, a| from_f64(s, round_even(to_f64(s, a))),
-        Op::Trunc => |s, a| from_f64(s, trunc(to_f64(s, a))),
-        Op::Frac => |s, a| sub(s, a, from_f64(s, floor(to_f64(s, a)))),
+        Op::Floor => |s, a| from_f64(s, floor(to_cut(s, a))),
+        Op::Ceil => |s, a| from_f64(s, ceil(to_cut(s, a))),
+        Op::Round => |s, a| from_f64(s, round_even(to_cut(s, a))),
+        Op::Trunc => |s, a| from_f64(s, trunc(to_cut(s, a))),
+        Op::Frac => |s, a| sub(s, a, from_f64(s, floor(to_cut(s, a)))),
         Op::Saturate => saturate,
         Op::Rcp => |s, a| in_type!(s, (a) 1.0 / a),
         Op::IsNan => |s, a| is_nan(s, a) as u64,
@@ -298,8 +313,8 @@ pub fn binary(op: Op, s: Scalar) -> Option<Binary> {
         _ if flag => return None,
         Op::Lt => |s, a, b| less(s, a, b) as u64,
         Op::Gt => |s, a, b| less(s, b, a) as u64,
-        Op::Le => |s, a, b| (less(s, a, b) || equal(s, a, b)) as u64,
-        Op::Ge => |s, a, b| (less(s, b, a) || equal(s, a, b)) as u64,
+        Op::Le => |s, a, b| at_most(s, a, b) as u64,
+        Op::Ge => |s, a, b| at_most(s, b, a) as u64,
         Op::Add => add,
         Op::Sub => sub,
         Op::Mul => mul,
@@ -345,7 +360,7 @@ pub fn pair(op: Op, s: Scalar) -> Option<Pair> {
     Some(match op {
         Op::Modf if s.is_float() => |s, a, _| {
             let x = to_f64(s, a);
-            let whole = trunc(x);
+            let whole = trunc(to_cut(s, a));
             let part = if x.is_infinite() { 0.0 } else { x - whole };
             (from_f64(s, part.copysign(x)), from_f64(s, whole))
         },
@@ -435,14 +450,14 @@ pub fn cast(from: Scalar, to: Scalar, a: u64) -> u64 {
         return a;
     }
     match (from, to) {
-        (_, Scalar::Bool) if from.is_float() => (to_f64(from, a) != 0.0) as u64,
+        (_, Scalar::Bool) if from.is_float() => !equal(from, a, 0) as u64,
         (_, Scalar::Bool) => (a != 0) as u64,
         _ if from.is_float() && to.is_float() => from_f64(to, to_f64(from, a)),
         _ if from.is_float() && to.is_signed() => {
             let limit = i64::MAX >> (64 - to.bits());
-            (to_f64(from, a) as i64).clamp(-limit - 1, limit) as u64
+            (to_cut(from, a) as i64).clamp(-limit - 1, limit) as u64
         }
-        _ if from.is_float() => (to_f64(from, a) as u64).min(u64::MAX >> (64 - to.bits())),
+        _ if from.is_float() => (to_cut(from, a) as u64).min(u64::MAX >> (64 - to.bits())),
         // 64-bit integers go to 32-bit floats in one step, because two would round twice.
         (_, Scalar::F32) if from.is_signed() => from_f32(a as i64 as f32),
         (_, Scalar::F32) => from_f32(a as f32),

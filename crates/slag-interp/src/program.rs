@@ -5,6 +5,7 @@ use crate::layout::{Kind, Leaf, Together, Values};
 use crate::memory::{Pointer, Tag};
 use crate::moves;
 use crate::regions::{self, Bytes};
+use crate::settled::settled;
 use crate::shapes::{Behind, Memory, ShapeId, moved_type};
 use crate::{Fault, MAX_SLOTS, Options, internal};
 use slag_base::{Diag, Id, List, Map, Name, Names, Shared, Span, Table, text};
@@ -305,7 +306,7 @@ impl<'a, P: Expanded> Program<'a, P> {
         let mut open = List::from([c]);
         while let Some(c) = open.pop() {
             match self.module.consts.get(c) {
-                Const::Scalar(_, bits) => out.push(*bits),
+                Const::Scalar(s, bits) => out.push(settled(*s, *bits)),
                 Const::Composite(t, _) if self.values.slots[*t] == 0 => {}
                 Const::Composite(_, items) => open.extend(items.iter().rev().copied()),
                 Const::Zero(t) => {

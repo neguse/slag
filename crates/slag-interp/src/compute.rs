@@ -3,6 +3,7 @@
 use crate::machine::{Code, Strand, World, var_pointer};
 use crate::regions::on_stack;
 use crate::scalar;
+use crate::settled::settled;
 use crate::{Event, Fault};
 use slag_base::{Diag, List, Loc, Span, text};
 use slag_ir::*;
@@ -68,7 +69,7 @@ impl Strand {
             for k in 0..slots {
                 each!(self, t, {
                     let v = f(s, self.get(a + k, t));
-                    self.set(out + k, t, v);
+                    self.set(out + k, t, settled(s, v));
                 });
             }
             return Ok(());
@@ -77,7 +78,7 @@ impl Strand {
             for k in 0..slots {
                 each!(self, t, {
                     let v = f(s, self.get(a + k, t), self.get(b + k, t));
-                    self.set(out + k, t, v);
+                    self.set(out + k, t, settled(s, v));
                 });
             }
             if matches!(i.op, Op::Div | Op::Rem) && !s.is_float() {
@@ -95,7 +96,7 @@ impl Strand {
                         self.get(b + k, t),
                         self.get(d + k, t),
                     );
-                    self.set(out + k, t, v);
+                    self.set(out + k, t, settled(s, v));
                 });
             }
             if i.op == Op::Clamp {
@@ -113,7 +114,7 @@ impl Strand {
                         0
                     };
                     let (x, y) = f(s, self.get(a + k, t), other);
-                    self.set(out + k, t, x);
+                    self.set(out + k, t, settled(s, x));
                     self.set(second + k, t, y);
                 });
             }
@@ -350,7 +351,7 @@ impl Strand {
                 for k in 0..slots {
                     each!(self, t, {
                         let v = scalar::ldexp(s, self.get(a + k, t), e, self.get(b + k, t));
-                        self.set(out + k, t, v);
+                        self.set(out + k, t, settled(s, v));
                     });
                 }
             }

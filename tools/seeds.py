@@ -35,6 +35,7 @@ import sys
 import time
 
 import check
+import mixed_values
 
 
 @dataclasses.dataclass(frozen=True)
@@ -217,10 +218,11 @@ def built(names, env):
         return [m for m in map(json.loads, done.stdout.splitlines()) if m.get("executable")]
 
     if "mixed_values" in names:
-        # The usual build takes its place, so it gets another name.
-        (other,) = build(["build", "-p", "slag-cli"], {**env, "SLAG_UNSET": "1"})
-        other = pathlib.Path(other["executable"])
-        shutil.copy2(other, other.with_name(f"slagc-unset{other.suffix}"))
+        # The next build takes the place of this one, so it gets another name.
+        for name, (variable, value) in mixed_values.BUILDS.items():
+            (other,) = build(["build", "-p", "slag-cli"], {**env, variable: value})
+            other = pathlib.Path(other["executable"])
+            shutil.copy2(other, other.with_name(f"slagc-{name}{other.suffix}"))
     for message in (m for words in calls for m in build(words, env)):
         if message["profile"]["test"]:
             programs[pathlib.Path(message["manifest_path"]).parent.name].append(message["executable"])

@@ -11,7 +11,8 @@ So this tool runs such a program in other ways, and changes it once more with `t
 A reason has to cover every word that differs. Then the answer starts with `explained`.
 Everything else is reported, because slag may be wrong there.
 
-A second build decides otherwise what a program leaves open: `SLAG_UNSET=1 cargo build -p slag-cli`, whose slagc has to be beside the usual one with the name `slagc-unset`.
+Other builds of slag decide otherwise what a program or the language leaves open.
+Each is made by `cargo build -p slag-cli` with one of the variables in `BUILDS`, and has to be beside the usual one under a name like `slagc-unset`.
 With VULKAN_RUN, the program of `tools/vulkan-run.c`, the SPIR-V that upstream makes runs too, on one of the drivers in VULKAN_DRIVER.
 `cargo build -p slag-syntax --example parts` and `cargo build -p slag-conformance` make what else has to be there.
 
@@ -40,9 +41,13 @@ LONGEST = 15
 WHILE_RUNNING = ("S03", "E52")
 UNBOUND = "E52013"
 EXPLAINED = "explained: "
+# The other builds, by what stands behind the name of their slagc.
+BUILDS = {"unset": ("SLAG_UNSET", "1"), "high": ("SLAG_SETTLED", "high"), "low": ("SLAG_SETTLED", "low")}
 # Questions about a type whose answer can be up to the target, such as `sizeof` and `__naturalStrideOf`.
 SIZES = re.compile(r"(?i)(?:size|align|alignment|stride|offset)of\b")
 DERIVATIVES = re.compile(r"(?:fwd|bwd)_diff\b")
+# Questions about numbers that are not finite. A program that asks them decides itself what such a number gives.
+NOT_FINITE = re.compile(r"\bis(?:nan|inf|finite)\b|\b(\w+) *[!=]= *\1\b")
 # The numbers for a function that can end without a result, and for a loop that upstream gives up to unroll.
 NO_RESULT, NOT_UNROLLED = "E41010", "E40020"
 # What slag and upstream take for the same in other words, and the words for it.
@@ -55,12 +60,11 @@ SAME = {
     other_words.forwards: "with derivatives forwards",
 }
 # What upstream does instead of what the program says.
-INSTEAD = {other_words.masks: "a mask of threads"}
+INSTEAD = {other_words.masks: "a mask of threads", other_words.discards: "a 'discard' outside of a fragment shader"}
 # What must not matter, and what is wrong with a program if it does: then one side has the values of the other, or both have the same.
 OPEN = {
+    other_words.zeros: "it has no derivative there, and neither side gives a number",
     other_words.rounds: "a loop has more rounds than it says",
-    other_words.digits: "the last digits of its numbers decide",
-    other_words.divisors: "it divides by zero, and a derivative of that is open",
     other_words.sums: "the order decides in which its derivatives are added",
 }
 
@@ -103,9 +107,10 @@ class Lab:
 
     def __init__(self, args, jobs):
         self.slagc, self.slangc, self.jobs = args.slagc.resolve(), args.slangc, jobs
-        self.unset = self.slagc.with_name("slagc-unset")
-        if not self.unset.exists():
-            sys.exit(f"there is no {self.unset}. `SLAG_UNSET=1 cargo build -p slag-cli` makes it")
+        self.unset, *self.settled = (self.slagc.with_name(f"slagc-{name}") for name in BUILDS)
+        for build in self.unset, *self.settled:
+            if not build.exists():
+                sys.exit(f"there is no {build}, and the start of this tool says how to make it")
 
     def run(self, slagc, case, *options):
         """What comes out of a program in the interpreter."""
@@ -203,9 +208,9 @@ class Lab:
     def reason(self, case, hlsl, ours, theirs, places, said):
         """Why a program has other values in upstream's code, as far as anything shows it. Nothing if slag may be wrong."""
 
-        def is_same(a, b):
+        def is_same(a, b, size=None):
             """Whether two answers have the same values, and have one for each word that differs."""
-            return differing(case.text, a, b) == set() and all(name in a.buffers and name in b.buffers for name, _ in places)
+            return differing(case.text, a, b, size) == set() and all(name in a.buffers and name in b.buffers for name, _ in places)
 
         def moved(a, b):
             """Whether all words that differ also differ between two answers that should be the same."""
@@ -224,9 +229,6 @@ class Lab:
             return "the program goes beyond its buffers"
         if SIZES.search(case.text) and is_same(self.run(self.slagc, case.other("target"), "-target", "hlsl"), theirs):
             return "the size of a type is up to the target"
-        pairs = [(answer.buffers[name][0], number(answer.buffers[name][1][i])) for name, i in places for answer in (ours, theirs)]
-        if DERIVATIVES.search(case.text) and all(ty == "float" and not math.isfinite(value) for ty, value in pairs):
-            return "a derivative is no number on either side"
         third = self.of_spirv(case, ours)
         if is_same(ours, third):
             return "upstream's SPIR-V has the values of slag, and its HLSL others"
@@ -253,11 +255,14 @@ class Lab:
             other = (changes := rule(source)) and case.other("instead", mixed.replaced(source.text, changes))
             if other and is_same(theirs, self.run(self.slagc, other)) and is_same(theirs, self.theirs(other)):
                 return f"upstream does not look at {what}"
-        # Without a word that is a little different, it is not the last digits that decide. Outside of derivatives, a division by zero has a result.
-        is_rounded = any(a != b for name in ours.buffers if name in theirs.buffers for i, (a, b) in enumerate(zip(ours.buffers[name][1], theirs.buffers[name][1])) if (name, i) not in places)
-        is_possible = {other_words.digits: is_rounded, other_words.divisors: DERIVATIVES.search(case.text)}
+        # What stands for NaN in these builds is large, and must not make the others look small.
+        if not NOT_FINITE.search(case.text) and all(is_same(self.run(build, case), self.of_hlsl(build, case, hlsl), theirs) for build in self.settled):
+            return "a number decides that is not finite, or right beside another one"
+        # A derivative that does not exist is NaN for one and infinity for the other. Where it exists, both have to give the same.
+        ends = [(answer.buffers[name][0], number(answer.buffers[name][1][i])) for name, i in places for answer in (ours, theirs)]
+        is_missing = DERIVATIVES.search(case.text) and all(ty == "float" and not math.isfinite(value) for ty, value in ends)
         for rule, what in OPEN.items():
-            changes = is_possible.get(rule, True) and rule(source)
+            changes = (rule is not other_words.zeros or is_missing) and rule(source)
             if not changes:
                 continue
             other = case.other("open", mixed.replaced(source.text, changes))
@@ -369,8 +374,10 @@ def number(word):
     return struct.unpack("f", struct.pack("I", int(word, 16)))[0]
 
 
-def differing(text, ours, theirs):
-    """The places of the words that differ, each as a buffer and a number, as far as the program decides about them. Nothing if there are no words to compare."""
+def differing(text, ours, theirs, size=None):
+    """The places of the words that differ, each as a buffer and a number, as far as the program decides about them. Nothing if there are no words to compare.
+
+    The greatest number in a buffer says how exact the others are. It is that of the second answer if no other one is given for it."""
     if ours.how != "accepts" or theirs.how != "accepts":
         return None
     interfaces = {*re.findall(r"\binterface\s+(\w+)", text), *re.findall(r"\bI[A-Z]\w*", text)}
@@ -381,15 +388,15 @@ def differing(text, ours, theirs):
         if element and element[1] in interfaces:
             names.remove(name)
         else:
-            found |= {(name, i) for i in unlike(*ours.buffers[name], theirs.buffers[name][1])}
+            found |= {(name, i) for i in unlike(*ours.buffers[name], theirs.buffers[name][1], (size or theirs).buffers[name][1])}
     return found if names else None
 
 
-def unlike(ty, ours, theirs):
-    """The places of words that are neither the same nor numbers that the same steps give in another order."""
+def unlike(ty, ours, theirs, size):
+    """The places of words that are neither the same nor numbers that the same steps give in another order, among numbers of some size."""
     if len(ours) != len(theirs):
         return range(max(len(ours), len(theirs)))
-    greatest = max((abs(x) for x in map(number, theirs) if abs(x) < 1e30), default=0)
+    greatest = max((abs(x) for x in map(number, size) if abs(x) < 1e30), default=0)
 
     def is_near(a, b):
         x, y = number(a), number(b)
@@ -397,10 +404,10 @@ def unlike(ty, ours, theirs):
         # Numbers with a fraction, of which a program only keeps the part before the point.
         if ty not in ("float", "-") or a == b:
             return a == b or low > 64 and high - low <= 2
-        size = max(abs(x), abs(y))
+        larger = max(abs(x), abs(y))
         # A small integer looks like a tiny float, for which nothing is near.
-        is_float = math.isfinite(size) and size > 1e-30
-        return x == y or math.isnan(x) and math.isnan(y) or is_float and abs(x - y) <= max(1e-3 * size, 1e-5 * greatest)
+        is_float = math.isfinite(larger) and larger > 1e-30
+        return x == y or math.isnan(x) and math.isnan(y) or is_float and abs(x - y) <= max(1e-3 * larger, 1e-5 * greatest)
 
     return [i for i, (a, b) in enumerate(zip(ours, theirs)) if not is_near(a, b)]
 
