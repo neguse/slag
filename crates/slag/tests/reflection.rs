@@ -335,3 +335,21 @@ fn code_uses_only_places_that_the_host_is_told() {
     for_all("targets", request, &mut check);
     assert!(uses > 1000, "{uses}");
 }
+
+/// A host cannot fill a field whose value is a function or `nullptr`, but has to know where the others are.
+#[test]
+fn a_function_in_a_buffer_has_a_place_but_no_kind() {
+    let source = "struct Item { uint first; functype(int) -> int f; uint second; NullPtr nothing; uint third; }
+RWStructuredBuffer<Item> items;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { items[0].third = items[0].second; }";
+    let mut request = request("main.slang");
+    request.targets = List::from([described(Lang::Hlsl)]);
+    let text: String = json(&request, source).split_whitespace().collect();
+    for field in [
+        r#""name":"f","type":{"kind":"None","sizes":[{"kind":"uniform","value":8,"alignment":8}]},"binding":{"kind":"uniform","offset":8,"#,
+        r#""name":"nothing","type":{"kind":"struct","name":"NullPtr","fields":[],"sizes":[{"kind":"uniform","value":8,"alignment":8}]},"binding":{"kind":"uniform","offset":24,"#,
+        r#""name":"third","type":{"kind":"scalar","scalarType":"uint32","sizes":[{"kind":"uniform","value":4,"alignment":4}]},"binding":{"kind":"uniform","offset":32,"#,
+    ] {
+        assert!(text.contains(field), "{field}\n{text}");
+    }
+}

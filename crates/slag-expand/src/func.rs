@@ -790,7 +790,7 @@ impl Replace<'_> {
                     self.instead(c, id, args[0]);
                     return true;
                 }
-                if self.x.is_absent(from) || self.x.is_absent(to) {
+                if self.x.is_silent(from) || self.x.is_silent(to) {
                     let zero = self.x.zero(to);
                     self.instead(c, id, Val::constant(zero));
                     return true;

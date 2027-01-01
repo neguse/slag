@@ -939,6 +939,8 @@ impl Writer<'_> {
                 self.bare(elem, origin)
             }
             Type::Struct(s) if r.structs[s].choices.is_some() => self.interface(&r.structs[s]),
+            Type::Struct(_) if origin == Origin::Function => self.kind("None"),
+            Type::Struct(_) if origin == Origin::Null => self.hidden_struct("NullPtr"),
             Type::Struct(s) => {
                 self.seen.insert((ty, Origin::Same));
                 self.kind("struct")?;

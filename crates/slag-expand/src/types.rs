@@ -158,10 +158,10 @@ impl Expansion {
                 self.has_text_addresses = self.is_for_cpu();
                 Type::String
             }
+            Term::Void | Term::NoneType => Type::Struct(self.silent(w, Origin::Same)),
+            Term::NullType => Type::Struct(self.silent(w, Origin::Null)),
             // Which function a value stands for is known without the value.
-            Term::Void | Term::NoneType | Term::NullType | Term::Func { .. } => {
-                Type::Struct(self.absent(w))
-            }
+            Term::Func { .. } => Type::Struct(self.silent(w, Origin::Function)),
             Term::Norm { ty, .. } => {
                 let id = self.ty(w, ty)?;
                 self.module.types.get(id)
@@ -392,7 +392,7 @@ impl Expansion {
             }
             // What a condition leaves out is there, but holds nothing.
             "conditional" => match self.number(w, a.get(1).copied())? {
-                0 => Type::Struct(self.absent(w)),
+                0 => Type::Struct(self.silent(w, Origin::Same)),
                 _ => {
                     let id = self.ty(w, arg(0))?;
                     self.module.types.get(id)
@@ -557,32 +557,48 @@ impl Expansion {
         })
     }
 
-    /// The type of values that say nothing: of a member that a condition leaves out, and of `none`.
-    fn absent(&mut self, w: &mut World) -> StructId {
-        if let Some(s) = self.absent {
+    /// The type of values that say nothing: of a function, of `nullptr`, of `none`, and of a member that a condition leaves out.
+    fn silent(&mut self, w: &mut World, origin: Origin) -> StructId {
+        if let Some(&s) = self.silent.get(&origin) {
             return s;
         }
+        let name = w.names.add(match origin {
+            Origin::Function => "Function",
+            Origin::Null => "NullPtr",
+            _ => "Nothing",
+        });
+        let note = origin.is_silent_address().then(|| {
+            self.note(Note {
+                origin,
+                ..Note::default()
+            })
+        });
         let id = self.module.structs.push(StructDef {
-            name: w.names.add("Nothing"),
+            name,
             fields: List::new(),
             memory: None,
             outside: None,
             keeps: false,
             declared: None,
-            note: None,
+            note,
             span: slag_base::Span::NONE,
         });
-        self.absent = Some(id);
+        self.silent.insert(origin, id);
         id
     }
     /// The value of a type that says nothing.
     pub(crate) fn nothing(&mut self, w: &mut World) -> ConstId {
-        let s = self.absent(w);
+        let s = self.silent(w, Origin::Same);
         let ty = self.module.types.add(Type::Struct(s));
         self.zero(ty)
     }
-    pub(crate) fn is_absent(&self, t: TypeId) -> bool {
-        matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
+    pub(crate) fn is_silent(&self, t: TypeId) -> bool {
+        matches!(self.module.types.get(t), Type::Struct(s) if self.silent.values().any(|&x| x == s))
+    }
+    /// Whether memory has room for an address where a struct says nothing.
+    pub(crate) fn is_silent_address(&self, s: StructId) -> bool {
+        let note = self.module.structs[s].note;
+        note.is_some_and(|n| self.module.notes[n].origin.is_silent_address())
     }
     fn struct_of(&mut self, w: &mut World, t: TermId) -> Res<StructId> {
         let key = w.type_key(t)?;

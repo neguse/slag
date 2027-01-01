@@ -233,6 +233,27 @@ param @p: ptr<device, $S> in uniform{MAIN}"
 }
 
 #[test]
+fn a_function_and_a_null_pointer_have_the_room_of_an_address() {
+    let source = "
+struct S { a: int, b: $F, c: float2, d: $N[2], e: float }
+struct F note(function) { }
+struct N note(null) { }";
+    for (lang, rules, want) in [
+        (Lang::Spirv, Rules::Scalar, "0 8 16 24 40 size 44 align 8"),
+        (Lang::Wgsl, Rules::Wgsl, "0 8 16 24 40 size 48 align 8"),
+        (
+            Lang::Hlsl,
+            Rules::D3dStructured,
+            "0 8 16 24 40 size 48 align 8",
+        ),
+        (Lang::Metal, Rules::Metal, "0 8 16 24 40 size 48 align 8"),
+    ] {
+        let mut m = make(target(lang), source);
+        assert_eq!(offsets(&mut m, rules), want, "{rules:?}");
+    }
+}
+
+#[test]
 fn empty_structs_and_arrays_take_no_bytes() {
     let source = "
 struct S { a: $Empty, b: float, c: $Empty[4], d: float[0], e: float }

@@ -98,8 +98,6 @@ impl Expansion {
         if matches!(op, Calc::SizeOf | Calc::AlignOf) {
             let rules = args.get(1).map_or(Rules::Scalar, |&l| self.rules(w, l));
             let size = match w.norm(args[0])? {
-                // The other types without a value are empty.
-                TermId::NULL => Some(Size { bytes: 8, align: 8 }),
                 _ if self.waiting_structs() > MAX_WAITING => None,
                 of => {
                     let is_handle = w.named_resource(of).is_some();
@@ -169,6 +167,7 @@ impl Expansion {
             }
             // It contains something as long as the struct itself.
             Type::Struct(id) if self.is_open(id) => return None,
+            Type::Struct(id) if self.is_silent_address(id) => address,
             Type::Struct(id) if let Some(bytes) = self.counted_size(id) => {
                 as_part(rules, Size { bytes, align: 4 })
             }
@@ -203,7 +202,7 @@ impl Expansion {
                 }
                 as_part(rules, all)
             }
-            Type::Ptr { .. } => address,
+            Type::Ptr { .. } | Type::String => address,
             Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => {
                 // On a CPU a buffer is a pointer and a length.
                 // A type can have a length that is such a size, so a run in the place of another target needs the answer of that target.

@@ -15,6 +15,7 @@ BATCH, NUMBERS = 50, 2
 FIELDS = [
     *("int a; bool b;", "bool a; int b;", "bool a; bool b;", "int8_t a; half b; bool c;", "double a; bool b;", "bool a[3]; int b;"),
     *("bool2 a; int b;", "bool2x2 a; bool b;", "Kind a; bool b;", "int* a; bool b;", "Plain a; bool b;", "Idle<int> a; bool b;"),
+    *("functype(int) -> int a; bool b;", "bool a; functype(int) -> int b;", "NullPtr a[2]; bool b;", "bool a; NullPtr b;"),
     *("Holds<int> a; bool b;", "Tuple<bool> a; bool b;", "Tuple<bool, int> a; bool b;", "Optional<bool> a; bool b;", "Optional<int> a; bool b;"),
     *("X a; bool b;", "bool a; X b;", "X a[2]; bool b;", "X* a; bool b;", "Idle<X> a; bool b;", "Idle<X> a[2]; bool b;", "Holds<X> a; bool b;"),
     *("Tuple<X, bool> a; bool b;", "Tuple<Idle<X>, bool> a; bool b;", "Optional<X> a; bool b;", "Optional<Idle<X>> a; bool b;"),

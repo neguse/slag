@@ -62,6 +62,11 @@ pub enum Origin {
     Optional,
     /// `void`, which is a struct without fields here. A generic type can have members of it.
     Void,
+    /// A function, which is a struct without fields here, because everybody knows which one it is without the value.
+    /// In memory there is room for its address all the same. This is in the note of the struct.
+    Function,
+    /// The type of `nullptr`, for which the same holds.
+    Null,
 }
 
 /// A type that can be inside of a value of an interface.
@@ -124,7 +129,7 @@ pub enum AttrArg {
 
 impl Origin {
     /// The origins without a name of their own, as the text form writes them.
-    pub const WORDS: [(&'static str, Origin); 12] = [
+    pub const WORDS: [(&'static str, Origin); 14] = [
         ("vector1", Origin::Vector1),
         ("texture_buffer", Origin::TextureBuffer),
         ("storage_block", Origin::StorageBlock),
@@ -137,12 +142,18 @@ impl Origin {
         ("handle", Origin::Handle),
         ("optional", Origin::Optional),
         ("void", Origin::Void),
+        ("function", Origin::Function),
+        ("null", Origin::Null),
     ];
     pub fn word(self) -> &'static str {
         Origin::WORDS
             .iter()
             .find(|w| w.1 == self)
             .map_or("", |w| w.0)
+    }
+    /// Whether memory has room for an address where the value says nothing.
+    pub fn is_silent_address(self) -> bool {
+        matches!(self, Origin::Function | Origin::Null)
     }
     /// What counts in memory, where a handle is like any other number.
     pub fn in_memory(self) -> Origin {

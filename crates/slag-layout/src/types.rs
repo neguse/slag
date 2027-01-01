@@ -428,6 +428,10 @@ impl<P: Expanded> Builder<'_, P> {
                 let info = self.pointer(set);
                 self.leaf(ty, origin, set, info, None)
             }
+            // Elsewhere nobody can read it, but the fields behind it start after its address.
+            Type::String if matches!(set.values, Values::Bytes(_)) => {
+                self.leaf(ty, origin, set, Info::bytes(8u32, 8), None)
+            }
             Type::Void
             | Type::String
             | Type::RayQuery { .. }
@@ -577,6 +581,16 @@ impl<P: Expanded> Builder<'_, P> {
     }
     fn structure(&mut self, ty: TypeId, id: StructId, set: RuleSet) -> Made {
         let def = &self.module.structs[id];
+        let origin = def
+            .note
+            .map_or(Origin::Same, |n| self.module.notes[n].origin);
+        if origin.is_silent_address() {
+            let info = match set.values {
+                Values::Bytes(_) => Info::bytes(8u32, 8),
+                _ => Info::NONE,
+            };
+            return self.leaf(ty, origin, set, info, None);
+        }
         let choices = def.note.and_then(|n| self.module.notes[n].choices.as_ref());
         for c in choices.into_iter().flatten() {
             self.later((c.ty, Origin::Same, RuleSet::INSIDE));

@@ -229,3 +229,38 @@ __UnsizedRWByteAddressBuffer bytes;
     let buffers = [("result", vec![0; 8]), ("bytes", numbers.collect())];
     assert_eq!(result_of(source, Some(Lang::Metal), &buffers), [2, 32]);
 }
+
+/// Nobody can read a function or a null pointer from memory, but the fields behind them have to lie where `sizeof` says.
+#[test]
+fn a_function_in_a_struct_has_the_room_of_an_address() {
+    let source = "RWStructuredBuffer<uint> result;
+struct Item { uint first; functype(int) -> int f; uint second; NullPtr nothing; uint third; }
+RWByteAddressBuffer bytes;
+RWStructuredBuffer<Item> items;
+ConstantBuffer<Item> block;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    Item one = bytes.Load<Item>(8);
+    bytes.Store(104, one);
+    result[0] = sizeof(Item) * 100 + alignof(Item);
+    result[1] = one.third * 10000 + one.second * 100 + one.first;
+    result[2] = bytes.Load(120);
+    result[3] = items[1].third * 100 + items[1].second;
+    result[4] = block.third * 100 + block.second;
+}
+";
+    let numbers = |count: u32| (0..count).flat_map(u32::to_le_bytes).collect();
+    let buffers = [
+        ("result", vec![0; 20]),
+        ("bytes", numbers(40)),
+        ("items", numbers(20)),
+        ("block", numbers(10)),
+    ];
+    for lang in [None, Some(Lang::Hlsl), Some(Lang::Spirv), Some(Lang::Metal)] {
+        assert_eq!(
+            result_of(source, lang, &buffers),
+            [3608, 100602, 6, 1814, 804],
+            "{lang:?}"
+        );
+    }
+}

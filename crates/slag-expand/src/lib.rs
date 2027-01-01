@@ -170,7 +170,8 @@ pub struct Expansion {
     asked_by: Map<FuncId, Span>,
     /// What is being made is the type of a parameter that the host sets.
     is_for_host: bool,
-    absent: Option<StructId>,
+    /// The structs that stand for types whose values say nothing, by what these types are in the source.
+    silent: Map<Origin, StructId>,
     globals: Map<TermId, GlobalId>,
     /// Calculations with specialization constants. A calculation can use the same part so often that each use must not begin anew.
     late: Map<TermId, Option<ConstId>>,
@@ -248,7 +249,7 @@ impl Expansion {
             refused: Set::new(),
             asked_by: Map::new(),
             is_for_host: false,
-            absent: None,
+            silent: Map::new(),
             globals: Map::new(),
             late: Map::new(),
             bodies,
