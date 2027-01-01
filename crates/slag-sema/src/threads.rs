@@ -3,11 +3,13 @@
 use crate::check::Fx;
 use crate::tree::NodeKind;
 use crate::world::*;
-use slag_base::{Diag, Span, text};
+use slag_base::{Diag, Severity, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, ExprId, ModKind};
 
 /// The number of threads in one direction of a group.
+///
+/// Targets have 32 bits without a sign for it, and so does a value beyond them, as in upstream.
 #[derive(Clone, Copy, Debug)]
 pub enum ThreadCount {
     Value(TermId),
@@ -30,13 +32,28 @@ pub struct Threads {
 
 /// Reports a number of threads that is not positive. The attribute is the place, and the number is shown.
 pub fn wrong_thread_count(attribute: Span, number: Span, n: i64) -> Diag {
-    too_few(attribute, number, n).help(
-        "write how many threads run together in each direction, such as [numthreads(8, 8, 1)]",
-    )
+    too_few(attribute, number, n).help(SIZE)
 }
+const SIZE: &str =
+    "write how many threads run together in each direction, such as [numthreads(8, 8, 1)]";
 fn too_few(at: Span, number: Span, n: i64) -> Diag {
     let what = text!("a thread group cannot have {n} threads in one direction");
     Diag::error(31102, at, what).label(number, "this has to be 1 or more")
+}
+
+/// What is wrong with a number of threads on its own.
+fn misfit(at: Span, number: Span, n: i64) -> Option<Diag> {
+    if n < 1 {
+        return Some(too_few(at, number, n));
+    }
+    // An entry point without threads is reported when somebody asks for it.
+    (n > i64::from(u32::MAX)).then(|| {
+        let what = text!(
+            "{n} does not fit into 32 bits, so this is {} here",
+            n as u32
+        );
+        Diag::warning(40016, number, what)
+    })
 }
 
 impl World {
@@ -56,7 +73,8 @@ impl World {
             {
                 return Ok(ThreadCount::Constant(t));
             }
-            let v = fx.constant_of(n, TermId::scalar(Scalar::I32))?;
+            let own = node.ty.as_scalar().filter(|s| s.is_int());
+            let v = fx.constant_of(n, TermId::scalar(own.unwrap_or(Scalar::I32)))?;
             Ok(ThreadCount::Value(v))
         })
     }
@@ -88,13 +106,16 @@ impl World {
             return Ok(());
         };
         for &e in ast.args(m.args) {
+            let at = self.sources.first_word(m.span);
             if let ThreadCount::Value(v) = self.thread_count(s, e)?
-                && let Some(n) = self.terms.as_int(v).filter(|&n| n < 1)
+                && let Some(n) = self.terms.as_int(v)
+                && let Some(d) = misfit(at, ast.expr_spans[e], n)
             {
-                let at = self.sources.first_word(m.span);
-                self.diags
-                    .push(wrong_thread_count(at, ast.expr_spans[e], n));
-                break;
+                let is_error = d.severity == Severity::Error;
+                self.diags.push(d.help(SIZE));
+                if is_error {
+                    break;
+                }
             }
         }
         Ok(())
@@ -109,9 +130,9 @@ impl World {
             let at = Span::at(m.span.start, word.len());
             if let Some(&e) = ast.args(m.args).first()
                 && let ThreadCount::Value(v) = self.thread_count(s, e)?
-                && let Some(n) = self.terms.as_int(v).filter(|&n| n < 1)
+                && let Some(n) = self.terms.as_int(v)
+                && let Some(d) = misfit(at, ast.expr_spans[e], n)
             {
-                let d = too_few(at, ast.expr_spans[e], n);
                 self.diags
                     .push(d.help("write a number from 1 on, such as 'local_size_x = 8'"));
             }

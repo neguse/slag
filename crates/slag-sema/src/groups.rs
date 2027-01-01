@@ -67,7 +67,7 @@ impl World {
         let mut threads = [None; 3];
         for (n, &e) in threads.iter_mut().zip(ast.args(m.args)) {
             if let ThreadCount::Value(v) = self.thread_count(s, e)? {
-                *n = self.terms.as_int(v).and_then(|n| u32::try_from(n).ok());
+                *n = self.terms.as_int(v).map(|n| n as u32);
             }
         }
         if let Some(d) = by.fours.misfit(threads, at) {

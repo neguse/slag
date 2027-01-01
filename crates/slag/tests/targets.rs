@@ -976,6 +976,26 @@ fn groups_of_threads() {
 }
 
 #[test]
+fn the_size_of_a_group_has_no_sign() {
+    let source = "[numthreads(3000000000, 1u - 4, 4294967297)] void main() { }";
+    let langs = [Lang::Spirv, Lang::Wgsl];
+    let request = request_for("main.slang", &[("main", Stage::Compute)], &langs);
+    let answer = session(&[("main.slang", source)]).compile(&request);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    assert!(code_of(&answer, 0).contains("LocalSize 3000000000 4294967293 1"));
+    assert!(code_of(&answer, 1).contains("@workgroup_size(3000000000, 4294967293, 1)"));
+}
+
+#[test]
+fn a_group_without_threads_cannot_start() {
+    let source = "[numthreads(1, 4294967296, 1)] void main() { }";
+    let request = request_for("main.slang", &[("main", Stage::Compute)], &[Lang::Spirv]);
+    let answer = session(&[("main.slang", source)]).compile(&request);
+    assert_eq!(answer.status, Status::Failed);
+    assert!(pages(&answer).contains("E31102"), "{}", pages(&answer));
+}
+
+#[test]
 fn clocks_and_ends() {
     check("stops", &[("run", Stage::Compute)]);
 }

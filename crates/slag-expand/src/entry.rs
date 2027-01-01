@@ -696,13 +696,13 @@ impl Expansion {
         if v.is_error() {
             return Ok(None);
         }
-        Ok(match self.number(w, Some(v))? {
-            n if n > 0 => Some(Count::Known(n as u32)),
-            n => {
-                w.diags.push(wrong_thread_count(at, self.at, n));
-                None
-            }
-        })
+        let n = self.number(w, Some(v))?;
+        if n < 1 || n as u32 == 0 {
+            w.diags
+                .push(wrong_thread_count(at, self.at, n.min(i64::from(n as u32))));
+            return Ok(None);
+        }
+        Ok(Some(Count::Known(n as u32)))
     }
     /// A specialization constant that the source knows only by its number.
     fn numbered(&mut self, w: &mut World, n: u32, at: Span) -> GlobalId {
