@@ -102,3 +102,19 @@ warning[E30081]: this conversion from 'int2' to 'bool2' may lose something
    |
 help: write 'bool2(...)' if that is what you want
 
+error[E30019]: a value of type 'int' is needed here, but this is 'Ptr<int>'
+  --> operators_on_flags.slang:31:10
+   |
+31 |     n &= p;
+   |          ^
+   |
+help: 'int(...)' converts it
+
+error[E39999]: '|=' is not defined for 'Kind' and 'Small'
+  --> operators_on_flags.slang:32:5
+   |
+32 |     kind |= small;
+   |     ^^^^^^^^^^^^^
+   |
+help: 'int(...)' is the number that stands for a 'Kind'
+

@@ -294,7 +294,19 @@ impl Fx<'_> {
         };
         self.try_convert(flag, to, site)
     }
-    /// The operands of an operator that has no meaning for both types together, but one for `bool`.
+    /// Whether an operator has no meaning for two types together, but one for `bool`.
+    pub(crate) fn sees_flags(&mut self, op: BinaryOp, a: TermId, b: TermId) -> Res<bool> {
+        let compares = matches!(op, BinaryOp::Eq | BinaryOp::Ne);
+        // Two pointers of the same type are compared as addresses.
+        if compares && self.w.same_type(a, b) || !compares && !is_bitwise(op) {
+            return Ok(false);
+        }
+        if let Some((x, y)) = self.w.is_enum(a).zip(self.w.is_enum(b)) {
+            return Ok(x != y && self.w.tag_type(x)? != self.w.tag_type(y)?);
+        }
+        Ok([a, b].iter().any(|&t| self.w.pointee(t).is_some()))
+    }
+    /// The operands of such an operator as `bool`.
     ///
     /// A pointer says by itself only whether it is null, and two enums have only that in common if different types store them.
     /// Upstream calculates with it, and turns whatever is on the other side into `bool` as well.
@@ -306,21 +318,15 @@ impl Fx<'_> {
         span: Span,
     ) -> Res<Option<(NodeId, NodeId)>> {
         let (a, b) = (self.ty(l), self.ty(r));
-        let compares = matches!(op, BinaryOp::Eq | BinaryOp::Ne);
-        // Two pointers of the same type are compared as addresses.
-        let is_known = compares && self.w.same_type(a, b) || !compares && !is_bitwise(op);
-        let pointers = [a, b].map(|t| self.w.pointee(t).is_some());
-        let enums = self
-            .w
-            .is_enum(a)
-            .zip(self.w.is_enum(b))
-            .filter(|(x, y)| x != y);
-        if is_known || pointers == [false; 2] && enums.is_none() {
+        if !self.sees_flags(op, a, b)? {
             return Ok(None);
         }
         let Some(flags) = self.both_as_flags(l, r)? else {
             return Ok(None);
         };
+        let compares = !is_bitwise(op);
+        let pointers = [a, b].map(|t| self.w.pointee(t).is_some());
+        let enums = self.w.is_enum(a).zip(self.w.is_enum(b));
         let (a, b) = self.show_two(a, b);
         let said = match (enums, pointers) {
             (Some((x, y)), _) => {

@@ -1061,7 +1061,10 @@ impl Fx<'_> {
         }
         let meets = self.common_shape(node.ty, self.ty(r)).is_some();
         let is_strange = is_own || plain && !meets;
-        if is_strange && self.try_quietly(|fx| fx.binary(op, l, r, span))?.is_none() {
+        // The place on the left keeps its type, so both sides cannot become flags as for a plain `&`.
+        let sees_flags = self.sees_flags(op, node.ty, self.ty(r))?;
+        if is_strange && (sees_flags || self.try_quietly(|fx| fx.binary(op, l, r, span))?.is_none())
+        {
             let name = self.w.names.add(&text);
             let cands = self.visible_functions(name)?;
             if cands.iter().any(|c| !self.w.has(c.sym, flag::LIBRARY)) {

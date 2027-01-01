@@ -24,3 +24,10 @@ void enums(Kind kind, Small small, Long long, int2 v, float list[2])
     let several = kind && v;
     let element = list[small];
 }
+
+// An operator that writes keeps the type on its left.
+void update(int* p, int n, Kind kind, Small small)
+{
+    n &= p;
+    kind |= small;
+}
