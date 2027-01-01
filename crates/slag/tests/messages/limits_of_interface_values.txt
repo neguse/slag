@@ -1,0 +1,28 @@
+error[E31121]: 'anyValueSize' cannot be larger than 32767
+ --> limits_of_interface_values.slang:2:2
+  |
+2 | [anyValueSize(3000000000)]
+  |  ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+
+error[E31121]: 'anyValueSize' cannot be larger than 32767
+ --> limits_of_interface_values.slang:4:2
+  |
+4 | [anyValueSize(1u - 4)]
+  |  ^^^^^^^^^^^^^^^^^^^^
+  |
+
+warning[E40016]: -4294967288 does not fit into 32 bits, so this is 8 here
+ --> limits_of_interface_values.slang:7:15
+  |
+7 | [anyValueSize(-4294967288)]
+  |               ^^^^^^^^^^^
+  |
+
+warning[E40016]: -3000000000 does not fit into 32 bits, so 'anyValueSize' does nothing here
+ --> limits_of_interface_values.slang:9:15
+  |
+9 | [anyValueSize(-3000000000)]
+  |               ^^^^^^^^^^^
+  |
+

@@ -1,7 +1,7 @@
 //! How many threads a group of an entry point has.
 
 use crate::check::Fx;
-use crate::tree::NodeKind;
+use crate::tree::{NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Diag, Severity, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
@@ -47,13 +47,22 @@ fn misfit(at: Span, number: Span, n: i64) -> Option<Diag> {
         return Some(too_few(at, number, n));
     }
     // An entry point without threads is reported when somebody asks for it.
-    (n > i64::from(u32::MAX)).then(|| {
-        let what = text!(
-            "{n} does not fit into 32 bits, so this is {} here",
-            n as u32
-        );
-        Diag::warning(40016, number, what)
-    })
+    (n > i64::from(u32::MAX)).then(|| beyond_32_bits(number, n, i64::from(n as u32)))
+}
+/// Says that only the lower 32 bits of a number count.
+pub(crate) fn beyond_32_bits(number: Span, n: i64, rest: i64) -> Diag {
+    let what = text!("{n} does not fit into 32 bits, so this is {rest} here");
+    Diag::warning(40016, number, what)
+}
+
+impl Fx<'_> {
+    /// The value of a constant integer in the type that it has where it stands.
+    ///
+    /// Who converts it to `int` first takes `3000000000` for a negative number.
+    pub(crate) fn constant_as_written(&mut self, n: NodeId) -> Res<TermId> {
+        let own = self.t.nodes[n].ty.as_scalar().filter(|s| s.is_int());
+        self.constant_of(n, TermId::scalar(own.unwrap_or(Scalar::I32)))
+    }
 }
 
 impl World {
@@ -73,9 +82,7 @@ impl World {
             {
                 return Ok(ThreadCount::Constant(t));
             }
-            let own = node.ty.as_scalar().filter(|s| s.is_int());
-            let v = fx.constant_of(n, TermId::scalar(own.unwrap_or(Scalar::I32)))?;
-            Ok(ThreadCount::Value(v))
+            Ok(ThreadCount::Value(fx.constant_as_written(n)?))
         })
     }
     /// How many threads a group of a function has in one direction, from `[numthreads(...)]` or the words of GLSL beside the function.

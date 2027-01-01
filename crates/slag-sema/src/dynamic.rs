@@ -6,13 +6,14 @@
 use crate::check::Fx;
 use crate::convert::Site;
 use crate::init::Parts;
+use crate::threads::beyond_32_bits;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Span, text};
-use slag_ir::{Calc, ListId, Op, Scalar, Sym, Term, TermId};
+use slag_ir::{Calc, ListId, Op, Sym, Term, TermId};
 
 /// The largest number that `[anyValueSize]` takes.
-const MAX_SIZE: u64 = 0x7fff;
+const MAX_SIZE: i64 = 0x7fff;
 
 impl World {
     /// Where the type of a field stands.
@@ -21,8 +22,8 @@ impl World {
         let ast = &self.units[d.unit].ast;
         ast.decls[d.decl].ty.map_or(d.span, |e| ast.expr_spans[e])
     }
-    /// How many bytes an interface says that its values may have.
-    pub fn value_size(&mut self, interface: Sym) -> Res<Option<u64>> {
+    /// The number in `[anyValueSize(...)]` of an interface, and its place.
+    fn limit_as_written(&mut self, interface: Sym) -> Res<Option<(i64, Span)>> {
         let ast = self.ast_of(interface);
         let Some(m) = ast.attr(self.syms[interface].decl, self.attrs.value_size) else {
             return Ok(None);
@@ -30,13 +31,25 @@ impl World {
         let &[size] = ast.args(m.args) else {
             return Ok(None);
         };
-        let int = TermId::scalar(Scalar::I32);
-        let v = Fx::for_decl(self, interface)?.constant(size, int)?;
-        Ok(self.terms.as_int(v).and_then(|n| u64::try_from(n).ok()))
+        let mut fx = Fx::for_decl(self, interface)?;
+        let n = fx.value(size)?;
+        let v = fx.constant_as_written(n)?;
+        Ok(self.terms.as_int(v).map(|n| (n, ast.expr_spans[size])))
+    }
+    /// How many bytes an interface says that its values may have.
+    ///
+    /// Upstream keeps 32 bits with a sign, and nothing fits into a negative size.
+    /// A size beyond the limit must not get out of here, because the values are laid out with that many bytes.
+    pub fn value_size(&mut self, interface: Sym) -> Res<Option<u64>> {
+        let size = self.limit_as_written(interface)?.map(|(n, _)| n as i32);
+        let size = size.filter(|&n| i64::from(n) <= MAX_SIZE);
+        Ok(size.map(|n| u64::try_from(n).unwrap_or(0)))
     }
     pub(crate) fn check_value_size(&mut self, interface: Sym) -> Res<()> {
-        let size = self.value_size(interface)?;
-        if size.is_some_and(|n| n > MAX_SIZE) {
+        let Some((n, number)) = self.limit_as_written(interface)? else {
+            return Ok(());
+        };
+        if n > MAX_SIZE {
             let ast = self.ast_of(interface);
             let Some(m) = ast.attr(self.syms[interface].decl, self.attrs.value_size) else {
                 return Ok(());
@@ -48,6 +61,15 @@ impl World {
             );
             let name = Span::at(m.span.start, self.name(m.name).len());
             self.diags.push(d.token(name));
+        } else if n < i64::from(i32::MIN) {
+            let rest = i64::from(n as i32);
+            self.diags.push(if rest > MAX_SIZE {
+                let what =
+                    text!("{n} does not fit into 32 bits, so 'anyValueSize' does nothing here");
+                Diag::warning(40016, number, what)
+            } else {
+                beyond_32_bits(number, n, rest)
+            });
         }
         Ok(())
     }

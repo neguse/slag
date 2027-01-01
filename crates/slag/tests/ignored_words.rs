@@ -196,3 +196,19 @@ fn arguments_that_are_too_many() {
         assert_eq!(said, ["E31103"], "{more}");
     }
 }
+
+/// What is left of this size is far beyond the limit, and laying out a value of that size would not end.
+#[test]
+fn sizes_of_interface_values_beyond_32_bits() {
+    let source = format!(
+        "@ interface I {{ float f(); }}
+        struct A : I {{ float x; float f() {{ return x; }} }}
+        struct B : I {{ float x, y; float f() {{ return x * y; }} }}
+        {MAIN} {{ I g; if (i == 1) {{ A a; a.x = 1; g = a; }} else {{ B b; b.x = 2; b.y = i; g = b; }} o[0] = g.f(); }}"
+    );
+    change_nothing(&source, "[anyValueSize(-3000000000)]", "E40016");
+    let (eight, _) = compiled(&source.replace('@', "[anyValueSize(8)]"));
+    let (code, said) = compiled(&source.replace('@', "[anyValueSize(-4294967288)]"));
+    assert_eq!(code, eight);
+    assert_eq!(said, ["E40016"]);
+}
