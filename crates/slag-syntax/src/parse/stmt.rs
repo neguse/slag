@@ -30,9 +30,9 @@ impl Parser<'_, '_> {
         self.add_stmt(start, Stmt::Block(items))
     }
 
-    /// Reads statements to the end of `items`, up to a `}` or a word for which `ends` holds.
-    fn statements(&mut self, ends: fn(Key) -> bool) {
-        while !matches!(self.kind, Kind::RBrace | Kind::End) && !ends(self.word()) {
+    /// Reads statements to the end of `items`, up to a `}` or a place where `ends` holds.
+    fn statements(&mut self, ends: impl Fn(&mut Self) -> bool) {
+        while !matches!(self.kind, Kind::RBrace | Kind::End) && !ends(self) {
             let start = self.place;
             let s = self.statement();
             if self.stopped.is_some() {
@@ -768,6 +768,27 @@ impl Parser<'_, '_> {
         body
     }
 
+    /// Whether `case` or `default` comes next. Words before it mean nothing, and they are read to the end of `mods`.
+    fn is_label(&mut self, of_names: bool) -> bool {
+        if matches!(self.word(), Key::Case | Key::Default) {
+            return true;
+        }
+        let starts = self.kind == Kind::LBracket
+            || matches!(
+                self.keyword(),
+                Key::Modifier(_) | Key::Layout | Key::Library | Key::Flat
+            )
+            || self.word() == Key::Term(Term::NoDiff);
+        !of_names
+            && starts
+            && self
+                .attempt(Guess::Label, |p| {
+                    p.modifiers(Owner::Other);
+                    matches!(p.word(), Key::Case | Key::Default).then_some(())
+                })
+                .is_some()
+    }
+
     /// The body of a `switch`. In `__target_switch`, the labels are names.
     fn cases(&mut self, of_names: bool) -> Range<CaseId> {
         let open = self.place.at;
@@ -776,17 +797,18 @@ impl Parser<'_, '_> {
             return Range::EMPTY;
         }
         self.advance();
-        let scope = self.locals.len();
+        let (scope, mods) = (self.locals.len(), self.mods.len());
         let mut cases = List::new();
         while !matches!(self.kind, Kind::RBrace | Kind::End) {
             let start = self.place;
             let (values, items) = (self.args.len(), self.items.len());
             let mut default = false;
-            loop {
+            while self.is_label(of_names) {
                 let at = self.place.at;
                 if self.eat_word(Key::Default) {
                     default = true;
-                } else if self.eat_word(Key::Case) {
+                } else {
+                    self.advance();
                     let value = if of_names {
                         let (at, name) = (self.place.at, self.name());
                         self.expect_name("the name of a target");
@@ -795,22 +817,22 @@ impl Parser<'_, '_> {
                         self.expression()
                     };
                     self.args.push(value);
-                } else {
-                    break;
                 }
                 self.expect(Kind::Colon);
                 self.resume(at, Until::End);
             }
+            let words = self.take_mods(mods);
             if of_names && !default && self.args.len() == values {
                 self.unexpected(20001, "'case' or 'default'");
             }
             let span = self.span_from(start.at);
             let inner = self.locals.len();
-            self.statements(|key| matches!(key, Key::Case | Key::Default));
+            self.statements(|p| p.is_label(of_names));
             if of_names {
                 self.forget(inner);
             }
             let case = SwitchCase {
+                mods: words,
                 values: self.take_args(values),
                 default,
                 body: self.take_items(items),

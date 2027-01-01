@@ -483,6 +483,7 @@ impl Writer<'_> {
         let ast = self.ast;
         for case in ast.cases.slice(cases) {
             self.open("case");
+            self.mods(case.mods);
             self.args(case.values);
             if case.default {
                 self.word("default");

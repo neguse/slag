@@ -593,7 +593,7 @@ pub fn lanes(numbers: &[(i64, Span)], attr: Span, diags: &mut Diags) -> Lanes {
 }
 
 impl Fx<'_> {
-    /// Checks the attributes before a statement.
+    /// Checks the attributes and words before a statement.
     pub(crate) fn check_attributes(&mut self, mods: &[Modifier], body: StmtId) -> Res<()> {
         let mut inner = body;
         while let Stmt::Label { body, .. } | Stmt::Attributed { body, .. } = self.ast.stmts[inner] {
@@ -609,8 +609,28 @@ impl Fx<'_> {
             Stmt::Switch { .. } => SWITCH,
             _ => 0,
         };
+        let is_value = matches!(self.ast.stmts[inner], Stmt::Expr(_));
+        self.check_marks(mods, here, is_value, "a statement")
+    }
+    /// Checks what stands before something in a function that declares nothing. `here` are the attributes that it can have.
+    ///
+    /// Upstream overlooks all words there, but not an attribute that belongs elsewhere.
+    pub(crate) fn check_marks(
+        &mut self,
+        mods: &[Modifier],
+        here: u16,
+        is_value: bool,
+        what: &str,
+    ) -> Res<()> {
         let ast = self.ast.clone();
-        for m in mods.iter().filter(|m| m.kind == ModKind::Attribute) {
+        for m in mods {
+            if m.kind != ModKind::Attribute {
+                // `no_diff f();` is a mark on the call, and has a check of its own.
+                if !is_value || m.kind != ModKind::Word(Word::NoDiff) {
+                    self.w.idle_word(m, what);
+                }
+                continue;
+            }
             match rule(self.w.name(m.name)) {
                 Some(rule) => {
                     self.w.check_known(&ast, here, 0, rule, m);

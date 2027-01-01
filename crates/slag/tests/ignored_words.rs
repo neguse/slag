@@ -118,3 +118,25 @@ fn the_word_for_global_variables_at_others() {
         change_nothing(&source, "__global", "E31201");
     }
 }
+
+#[test]
+fn words_before_labels_and_statements() {
+    let sources = [
+        format!(
+            "{MAIN} {{ float r = 0; switch (i) {{ @ case 1: r = 2; break; default: r = 3; }} o[0] = r; }}"
+        ),
+        format!(
+            "{MAIN} {{ float r = 0; switch (i) {{ case 0: @ case 1: r = 2; break; case 2: r = 3; }} o[0] = r; }}"
+        ),
+        format!(
+            "{MAIN} {{ float r = 0; switch (i) {{ case 1: r = 2; break; @ default: r = 3; }} o[0] = r; }}"
+        ),
+        format!("{MAIN} {{ @ o[0] = i; }}"),
+        format!("{MAIN} {{ @ if (i > 1) {{ o[0] = i; }} }}"),
+        format!("{MAIN} {{ o[0] = i; @ return; }}"),
+    ];
+    for source in sources {
+        change_nothing(&source, ANYWHERE, "E31201");
+        change_nothing(&source, "[nonsense]", "E31000");
+    }
+}

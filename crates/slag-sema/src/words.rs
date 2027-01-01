@@ -213,6 +213,24 @@ impl World {
         let d = Diag::new(severity, Code::upstream(31201), at, what);
         self.diags.push(d.help(place.help(w)).fix(at, ""));
     }
+    /// Warns about a word before something that is no declaration, where it can mean nothing.
+    pub(crate) fn idle_word(&mut self, m: &Modifier, what: &str) {
+        let (name, about) = match m.kind {
+            ModKind::Word(Word::NoDiff) => (text!("no_diff"), "is about values"),
+            ModKind::Word(w) | ModKind::Idle(w) => (
+                text!("{}", w.text()),
+                About::of(w).map_or("is about declarations", About::text),
+            ),
+            _ => (text!("{}", self.name(m.name)), "is about declarations"),
+        };
+        let what = text!("'{name}' {about}, so it does nothing at {what}");
+        let d = Diag::warning(31201, m.span, what).help("remove it");
+        // The others have brackets around them or behind them, which the place does not contain.
+        self.diags.push(match m.kind {
+            ModKind::Word(_) | ModKind::Idle(_) => d.fix(m.span, ""),
+            _ => d,
+        });
+    }
     /// Reports that two words, of which `last` comes later, cannot stand together.
     pub(crate) fn report_both(&mut self, first: &Modifier, last: &Modifier) {
         let name = |m: &Modifier| match m.kind {

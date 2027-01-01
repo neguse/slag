@@ -1,0 +1,104 @@
+warning[E31201]: 'const' is about variables and functions, so it does nothing at a 'case'
+ --> words_before_statements.slang:9:9
+  |
+9 |         const case 0: r = 1; break;
+  |         ^^^^^
+  |
+help: remove it
+
+warning[E31000]: there is no attribute 'nonsense', so it is ignored
+  --> words_before_statements.slang:10:10
+   |
+10 |         [nonsense] case 1: static case 2: no_diff case 3: r = 2;
+   |          ^^^^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct nonsenseAttribute'
+
+warning[E31201]: 'static' is about variables and functions, so it does nothing at a 'case'
+  --> words_before_statements.slang:10:28
+   |
+10 |         [nonsense] case 1: static case 2: no_diff case 3: r = 2;
+   |                            ^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'no_diff' is about values, so it does nothing at a 'case'
+  --> words_before_statements.slang:10:43
+   |
+10 |         [nonsense] case 1: static case 2: no_diff case 3: r = 2;
+   |                                           ^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'in' says how a function takes a parameter, so it does nothing at a 'case'
+  --> words_before_statements.slang:14:9
+   |
+14 |         in default: r = 4; break;
+   |         ^^
+   |
+help: remove it
+
+error[E31002]: '[unroll]' has no meaning here
+  --> words_before_statements.slang:16:19
+   |
+16 |     switch (i) { [unroll] case 1: break; layout(location = 1) case 4: const break; }
+   |                   ^^^^^^
+   |
+help: write it before a loop, or remove it
+
+warning[E31201]: 'location' is about declarations, so it does nothing at a 'case'
+  --> words_before_statements.slang:16:49
+   |
+16 |     switch (i) { [unroll] case 1: break; layout(location = 1) case 4: const break; }
+   |                                                 ^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'const' is about variables and functions, so it does nothing at a statement
+  --> words_before_statements.slang:16:71
+   |
+16 |     switch (i) { [unroll] case 1: break; layout(location = 1) case 4: const break; }
+   |                                                                       ^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'uniform' says that the host sets a value, so it does nothing at a statement
+  --> words_before_statements.slang:17:5
+   |
+17 |     uniform r += 1;
+   |     ^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'groupshared' is about global variables, which the threads of a group can share, so it does nothing at a statement
+  --> words_before_statements.slang:18:5
+   |
+18 |     groupshared if (r > 2) { r = 3; }
+   |     ^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'nointerpolation' says how a value gets from one stage to the next, so it does nothing at a statement
+  --> words_before_statements.slang:19:5
+   |
+19 |     nointerpolation { r += 2; }
+   |     ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'location' is about declarations, so it does nothing at a statement
+  --> words_before_statements.slang:20:12
+   |
+20 |     layout(location = 1) r *= 2;
+   |            ^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'no_diff' is about values, so it does nothing at a statement
+  --> words_before_statements.slang:21:5
+   |
+21 |     no_diff return;
+   |     ^^^^^^^
+   |
+help: remove it
+

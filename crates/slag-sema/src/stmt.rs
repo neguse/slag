@@ -1354,6 +1354,8 @@ impl Fx<'_> {
         }
         for c in cases.iter() {
             let c = self.ast.cases[c];
+            let marks = List::from(self.ast.mods.slice(c.mods));
+            self.check_marks(&marks, 0, false, "a 'case'")?;
             let mut values = List::new();
             for e in List::from(self.ast.args(c.values)) {
                 let n = self.value(e)?;

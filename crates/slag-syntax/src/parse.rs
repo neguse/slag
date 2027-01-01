@@ -185,6 +185,8 @@ enum Guess {
     TypeInParentheses,
     Declaration,
     Condition,
+    /// Words before `case` or `default`.
+    Label,
 }
 
 /// A name that the text read so far declares.

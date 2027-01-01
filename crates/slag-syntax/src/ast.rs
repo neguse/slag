@@ -531,6 +531,8 @@ pub enum Stmt {
 /// The first one has no label when statements stand before the first label. They are never reached.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct SwitchCase {
+    /// What stands before the labels, as in `[branch] case 1:`. None of it can mean anything there.
+    pub mods: Range<ModId>,
     pub values: Range<ArgId>,
     pub default: bool,
     pub body: Range<ItemId>,
