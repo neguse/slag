@@ -1,45 +1,40 @@
-error[E31201]: 'volatile' is not allowed at a member
+error[E31201]: 'volatile' is about memory that other threads see at the same time, so it is not allowed at a field
  --> qualifiers.slang:7:5
   |
 7 |     volatile uint count;
   |     ^^^^^^^^
-  |              ---- this is a part of a type
   |
 help: write it at a resource outside of the type
 
-error[E31201]: 'restrict' is not allowed at a member
+error[E31201]: 'restrict' is about memory that other threads see at the same time, so it is not allowed at a field
  --> qualifiers.slang:8:12
   |
 8 |     static restrict uint other;
   |            ^^^^^^^^
-  |                     ---- this is a part of a type
   |
 help: write it at a resource outside of the type
 
-error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which this declaration has none of
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, so it is not allowed at a method
  --> qualifiers.slang:9:5
   |
 9 |     globallycoherent uint get() { return seen; }
   |     ^^^^^^^^^^^^^^^^
-  |                      ---- this is no memory that threads share
   |
-help: remove the modifier
+help: remove it
 
-error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which this declaration has none of
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, so it is not allowed at a name for a type
   --> qualifiers.slang:14:1
    |
 14 | globallycoherent typedef uint Number;
    | ^^^^^^^^^^^^^^^^
-   |                  ------- this is no memory that threads share
    |
-help: remove the modifier
+help: remove it
 
-error[E31201]: 'globallycoherent' is not allowed at a parameter of a function
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, so it is not allowed at a parameter
   --> qualifiers.slang:16:10
    |
 16 | uint use(globallycoherent RWTexture2D<uint> a, readonly RWTexture2D<uint> b, restrict uint c)
    |          ^^^^^^^^^^^^^^^^
-   |                           ----------- this is only passed to the function
    |
 help: write it at the declaration of the resource that is passed
 
@@ -52,21 +47,19 @@ error[E31206]: 'restrict' is allowed only at parameters that are images
    |
 help: remove the modifier
 
-error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which a variable of a function is not
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, so it is not allowed at a variable of a function
   --> qualifiers.slang:18:5
    |
 18 |     globallycoherent uint x = c;
    |     ^^^^^^^^^^^^^^^^
-   |                      ---- this is no memory that threads share
    |
-help: remove the modifier
+help: remove it
 
-error[E31201]: 'volatile' is about memory that other threads see at the same time, which a variable of a function is not
+error[E31201]: 'volatile' is about memory that other threads see at the same time, so it is not allowed at a variable of a function
   --> qualifiers.slang:19:12
    |
 19 |     static volatile uint y;
    |            ^^^^^^^^
-   |                     ---- this is no memory that threads share
    |
-help: remove the modifier
+help: remove it
 

@@ -1,0 +1,244 @@
+//! What the words before a declaration are about, and before which declarations they mean something.
+//!
+//! This is the only place that knows it. The parser takes the meaning from words that upstream overlooks, and the checks report the others.
+
+use crate::ast::*;
+
+/// What a word is about, which decides where it may stand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum About {
+    /// How a function takes a parameter. A shader can also exchange global variables like that.
+    Passing,
+    /// The same for the words that only parameters can have.
+    Reference,
+    /// Values between stages.
+    Stages,
+    Host,
+    Group,
+    /// Memory that threads see at the same time.
+    Memory,
+    /// The same for the words that parts of such memory can have as well.
+    Coherence,
+    Functions,
+    Methods,
+    Variables,
+    /// Variables and functions.
+    Values,
+    /// Interfaces, and variables whose type is one.
+    Interfaces,
+    Imports,
+}
+
+impl About {
+    /// `None` for words that are checked where more is known, or that may stand before everything that has a name.
+    pub fn of(w: Word) -> Option<About> {
+        use Word::*;
+        Some(match w {
+            In | Out | InOut | Ref | Borrow | ConstRef => About::Passing,
+            RefReadOnly | RefWriteOnly => About::Reference,
+            NoInterpolation | NoPerspective | Linear | Sample | Centroid | PerVertex => {
+                About::Stages
+            }
+            Uniform | DynamicUniform => About::Host,
+            GroupShared => About::Group,
+            Volatile | Restrict | ReadOnly | WriteOnly => About::Memory,
+            Coherent | GloballyCoherent => About::Coherence,
+            Inline | Prefix | Postfix => About::Functions,
+            Override => About::Methods,
+            Global | RowMajor | ColumnMajor | Shared => About::Variables,
+            Const | ConstExpr | Static | Precise | HighP | MediumP | LowP => About::Values,
+            Dyn => About::Interfaces,
+            Exported => About::Imports,
+            _ => return None,
+        })
+    }
+    /// What a message says after the word.
+    pub fn text(self) -> &'static str {
+        match self {
+            About::Passing | About::Reference => "says how a function takes a parameter",
+            About::Stages => "says how a value gets from one stage to the next",
+            About::Host => "says that the host sets a value",
+            About::Group => "is about global variables, which the threads of a group can share",
+            About::Memory | About::Coherence => {
+                "is about memory that other threads see at the same time"
+            }
+            About::Functions => "is about functions",
+            About::Methods => "is about methods of types",
+            About::Variables => "is about variables",
+            About::Values => "is about variables and functions",
+            About::Interfaces => "is about interfaces and variables whose type is one",
+            About::Imports => "is about 'import'",
+        }
+    }
+}
+
+/// A declaration and what it stands in.
+#[derive(Clone, Copy, Debug)]
+pub struct WordPlace {
+    kind: DeclKind,
+    around: DeclKind,
+    is_static: bool,
+    has_value: bool,
+    /// GLSL lets more declarations say something about memory.
+    is_glsl: bool,
+    /// What it stands in is a struct inside of a block.
+    is_deep: bool,
+}
+
+impl WordPlace {
+    pub fn of(ast: &Ast, d: DeclId, is_glsl: bool) -> WordPlace {
+        let around = |d: DeclId| ast.decls[d].parent;
+        let kind = |d: Option<DeclId>| d.map_or(DeclKind::Module, |d| ast.decls[d].kind);
+        let parent = around(d);
+        WordPlace {
+            kind: ast.decls[d].kind,
+            around: kind(parent),
+            is_static: ast.has(d, Word::Static),
+            has_value: ast.decls[d].init.is_some(),
+            is_glsl,
+            is_deep: is_block(kind(parent.and_then(around))),
+        }
+    }
+    fn is_plain_variable(self) -> bool {
+        matches!(self.kind, DeclKind::Var | DeclKind::Let)
+    }
+    fn is_variable(self) -> bool {
+        use DeclKind::*;
+        matches!(self.kind, Var | Let | Param | CBuffer | TBuffer)
+    }
+    fn is_function(self) -> bool {
+        use DeclKind::*;
+        matches!(
+            self.kind,
+            Func | Ctor | Deinit | Subscript | Get | Set | Ref
+        )
+    }
+    fn is_global(self) -> bool {
+        matches!(self.around, DeclKind::Module | DeclKind::Namespace)
+    }
+    fn is_in_type(self) -> bool {
+        use DeclKind::*;
+        matches!(self.around, Struct | Class | Interface | Enum | Extension)
+            || is_block(self.around)
+    }
+    /// Whether it is a variable of a function, also a `static` one.
+    pub fn is_local(self) -> bool {
+        self.is_plain_variable() && !self.is_global() && !self.is_in_type()
+    }
+    /// Whether a word means something here.
+    pub fn allows(self, w: Word) -> bool {
+        let Some(about) = About::of(w) else {
+            return true;
+        };
+        let is_param = self.kind == DeclKind::Param;
+        let is_global = self.is_variable() && !is_param && self.is_global();
+        let is_field =
+            self.is_variable() && (self.around == DeclKind::Struct || is_block(self.around));
+        let is_known = self.text().is_some();
+        match about {
+            About::Memory | About::Coherence if self.is_glsl => {
+                !self.is_plain_variable() || !self.is_local() && !self.is_deep
+            }
+            // Which parameters are images, the only ones that can have the words, is not known yet.
+            About::Memory => is_block(self.kind) || is_global || is_param && w != Word::Volatile,
+            About::Coherence => is_block(self.kind) || self.is_plain_variable() && !self.is_local(),
+            About::Interfaces => self.kind == DeclKind::Interface || self.is_variable(),
+            _ if !is_known => true,
+            About::Passing => is_param || is_global,
+            About::Reference => is_param,
+            About::Stages | About::Host => is_param || is_global || is_field,
+            // An interface asks for a value, and the type that has it says where it is.
+            About::Group => {
+                let is_shared = self.is_static && self.around != DeclKind::Interface;
+                is_param || is_global || self.is_variable() && is_shared
+            }
+            About::Functions => self.is_function(),
+            About::Methods => {
+                self.is_function() && self.is_in_type() && self.kind != DeclKind::Subscript
+            }
+            About::Variables => self.is_variable(),
+            About::Values => self.is_variable() || self.is_function(),
+            About::Imports => false,
+        }
+    }
+    /// Whether upstream lets a word through that means nothing here. `is_shared` says that it stands before several declarations at once.
+    ///
+    /// Upstream asks what a word is about only when it stands before one declaration.
+    pub fn overlooks(self, w: Word, is_shared: bool) -> bool {
+        use DeclKind::*;
+        match w {
+            Word::RowMajor | Word::ColumnMajor if matches!(self.kind, Struct | Class | Enum) => {
+                true
+            }
+            // Other checks find the word in spite of that, among the members of a type and at a value.
+            Word::Override if self.is_in_type() => false,
+            Word::GroupShared if self.has_value => false,
+            _ => is_shared,
+        }
+    }
+    /// What the declaration is, or `None` when only a few words are wrong before it.
+    pub fn text(self) -> Option<&'static str> {
+        use DeclKind::*;
+        Some(match self.kind {
+            Var | Let if self.is_global() => "a global variable",
+            Var | Let if self.around == Interface => "a member of an interface",
+            Var | Let if self.is_in_type() => "a field",
+            Var | Let => "a variable of a function",
+            Param => "a parameter",
+            CBuffer | TBuffer => "a constant buffer",
+            Func if self.is_in_type() => "a method",
+            Func => "a function",
+            Ctor => "a constructor",
+            Deinit => "a destructor",
+            Subscript => "a subscript",
+            Property => "a property",
+            Get | Set | Ref => "an accessor",
+            Struct => "a struct",
+            Class => "a class",
+            Interface => "an interface",
+            Enum => "an enum",
+            Extension => "an extension",
+            TypeAlias => "a name for a type",
+            AssocType => "an associated type",
+            Namespace => "a namespace",
+            _ => return None,
+        })
+    }
+    /// How to get what a word that means nothing here was written for.
+    pub fn help(self, w: Word) -> &'static str {
+        use DeclKind::*;
+        match About::of(w) {
+            Some(About::Passing | About::Reference)
+                if w != Word::In && self.is_in_type() && self.is_variable() =>
+            {
+                "a pointer such as 'T*' can refer to a value that is somewhere else"
+            }
+            Some(About::Group | About::Host) if self.is_local() => {
+                "declare it outside of the function"
+            }
+            Some(About::Memory | About::Coherence) if self.kind == Param => {
+                "write it at the declaration of the resource that is passed"
+            }
+            Some(About::Memory | About::Coherence) if self.is_variable() && self.is_in_type() => {
+                "write it at a resource outside of the type"
+            }
+            Some(About::Interfaces) => {
+                "write it before an interface or before the type of a variable"
+            }
+            Some(About::Variables)
+                if matches!(w, Word::RowMajor | Word::ColumnMajor)
+                    && matches!(self.kind, Struct | Class | Enum) =>
+            {
+                "write it before the matrices that it is about"
+            }
+            _ => "remove it",
+        }
+    }
+}
+
+fn is_block(kind: DeclKind) -> bool {
+    matches!(
+        kind,
+        DeclKind::CBuffer | DeclKind::TBuffer | DeclKind::Block
+    )
+}

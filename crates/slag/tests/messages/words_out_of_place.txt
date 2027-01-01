@@ -86,7 +86,7 @@ error[E31201]: 'uniform' says that the host sets a value, so it is not allowed a
    |
 help: declare it outside of the function
 
-error[E31201]: 'inline' is about functions, so it is not allowed at a variable of a function
+warning[E31201]: 'inline' is about functions, so it does nothing at a variable of a function
   --> words_out_of_place.slang:26:5
    |
 26 |     inline float a = 1, b = 2;

@@ -2,161 +2,9 @@
 
 use crate::check::Fx;
 use crate::world::*;
-use slag_base::{Diag, List, Map, Name, Range, Span, Text, text};
+use slag_base::{Code, Diag, List, Map, Name, Range, Severity, Span, Text, text};
 use slag_ir::{Sym, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, ModId, ModKind, Modifier, Word};
-
-/// What a word is about, which decides where it may stand.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum About {
-    /// How a function takes a parameter. A shader can also exchange global variables like that.
-    Passing,
-    /// The same for the words that only parameters can have.
-    Reference,
-    /// Values between stages.
-    Stages,
-    Host,
-    Group,
-    Functions,
-    Methods,
-    Variables,
-    /// Variables and functions.
-    Values,
-    Imports,
-}
-
-fn about(w: Word) -> Option<About> {
-    use Word::*;
-    Some(match w {
-        In | Out | InOut | Ref | Borrow | ConstRef => About::Passing,
-        RefReadOnly | RefWriteOnly => About::Reference,
-        NoInterpolation | NoPerspective | Linear | Sample | Centroid | PerVertex => About::Stages,
-        Uniform | DynamicUniform => About::Host,
-        GroupShared => About::Group,
-        Inline | Prefix | Postfix => About::Functions,
-        Override => About::Methods,
-        Global | RowMajor | ColumnMajor | Shared => About::Variables,
-        Const | ConstExpr | Static | Precise | HighP | MediumP | LowP => About::Values,
-        Exported => About::Imports,
-        // Others are checked where more is known, or may stand before everything that has a name.
-        _ => return None,
-    })
-}
-
-impl About {
-    /// What a message says after the word.
-    fn text(self) -> &'static str {
-        match self {
-            About::Passing | About::Reference => "says how a function takes a parameter",
-            About::Stages => "says how a value gets from one stage to the next",
-            About::Host => "says that the host sets a value",
-            About::Group => "is about global variables, which the threads of a group can share",
-            About::Functions => "is about functions",
-            About::Methods => "is about methods of types",
-            About::Variables => "is about variables",
-            About::Values => "is about variables and functions",
-            About::Imports => "is about 'import'",
-        }
-    }
-}
-
-/// A declaration and what it stands in.
-#[derive(Clone, Copy)]
-struct Place {
-    kind: DeclKind,
-    around: Kind,
-    is_static: bool,
-}
-
-impl Place {
-    fn is_variable(self) -> bool {
-        use DeclKind::*;
-        matches!(self.kind, Var | Let | Param | CBuffer | TBuffer)
-    }
-    fn is_function(self) -> bool {
-        use DeclKind::*;
-        matches!(
-            self.kind,
-            Func | Ctor | Deinit | Subscript | Get | Set | Ref
-        )
-    }
-    fn is_global(self) -> bool {
-        matches!(self.around, Kind::Module | Kind::Namespace)
-    }
-    fn is_in_type(self) -> bool {
-        self.around.has_members()
-    }
-    /// Whether a word that has no meaning here is let through, because programs that upstream compiles have it.
-    fn ignores(self, w: Word) -> bool {
-        use DeclKind::*;
-        matches!(w, Word::RowMajor | Word::ColumnMajor)
-            && matches!(self.kind, Struct | Class | Enum)
-    }
-    fn allows(self, about: About) -> bool {
-        let is_param = self.kind == DeclKind::Param;
-        let is_global = self.is_variable() && self.is_global();
-        let is_field = self.is_variable() && matches!(self.around, Kind::Struct | Kind::Block);
-        match about {
-            About::Passing => is_param || is_global,
-            About::Reference => is_param,
-            About::Stages | About::Host => is_param || is_global || is_field,
-            // An interface asks for a value, and the type that has it says where it is.
-            About::Group => {
-                let is_shared = self.is_static && self.around != Kind::Interface;
-                is_param || is_global || self.is_variable() && is_shared
-            }
-            About::Functions => self.is_function(),
-            About::Methods => {
-                self.is_function() && self.is_in_type() && self.kind != DeclKind::Subscript
-            }
-            About::Variables => self.is_variable(),
-            About::Values => self.is_variable() || self.is_function(),
-            About::Imports => false,
-        }
-    }
-    /// What the declaration is, or `None` when it has no words that this file knows about.
-    fn text(self) -> Option<&'static str> {
-        use DeclKind::*;
-        Some(match self.kind {
-            Var | Let if self.is_global() => "a global variable",
-            Var | Let if self.around == Kind::Interface => "a member of an interface",
-            Var | Let if self.is_in_type() || self.around == Kind::Block => "a field",
-            Var | Let => "a variable of a function",
-            Param => "a parameter",
-            CBuffer | TBuffer => "a constant buffer",
-            Func if self.is_in_type() => "a method",
-            Func => "a function",
-            Ctor => "a constructor",
-            Deinit => "a destructor",
-            Subscript => "a subscript",
-            Property => "a property",
-            Get | Set | Ref => "an accessor",
-            Struct => "a struct",
-            Class => "a class",
-            Interface => "an interface",
-            Enum => "an enum",
-            Extension => "an extension",
-            TypeAlias => "a name for a type",
-            AssocType => "an associated type",
-            Namespace => "a namespace",
-            _ => return None,
-        })
-    }
-    fn help(self, w: Word, about: About) -> &'static str {
-        let is_local = matches!(self.kind, DeclKind::Var | DeclKind::Let)
-            && !self.is_global()
-            && !self.is_in_type();
-        match about {
-            About::Passing | About::Reference
-                if w != Word::In && self.is_in_type() && self.is_variable() =>
-            {
-                "a pointer such as 'T*' can refer to a value that is somewhere else"
-            }
-            About::Group | About::Host if is_local => "declare it outside of the function",
-            _ => "remove it",
-        }
-    }
-}
+use slag_syntax::{About, Ast, DeclId, DeclKind, ModId, ModKind, Modifier, Word, WordPlace};
 
 /// Words and attributes of which a declaration can have only one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -201,37 +49,22 @@ impl World {
         self.has(s, flag::OVERRIDE) && matches!(self.kind(s), Func | Ctor | Get | Set | RefGet)
     }
     /// Reports words that a declaration cannot have, and those that do not go together.
-    ///
-    /// `around` is the kind of what the declaration stands in.
-    pub(crate) fn check_words(&mut self, ast: &Ast, around: Kind, d: DeclId) {
+    pub(crate) fn check_words(&mut self, unit: UnitId, ast: &Ast, d: DeclId) {
         let mods = ast.mods(d);
         if mods.is_empty() {
             return;
         }
-        let place = Place {
-            kind: ast.decls[d].kind,
-            around,
-            is_static: ast.has(d, Word::Static),
-        };
-        let Some(what) = place.text() else {
-            return;
-        };
+        let place = WordPlace::of(ast, d, self.units[unit].options.glsl);
         let mut seen: Map<Group, Modifier> = Map::new();
         for m in mods {
-            if let ModKind::Word(w) = m.kind
-                && let Some(about) = about(w)
-                && !place.allows(about)
+            if let ModKind::Word(w) | ModKind::Idle(w) = m.kind
+                && !place.allows(w)
             {
-                if is_for_variables(ast, d, m) {
-                    continue;
-                }
-                match place.ignores(w) {
-                    true => self.ignore_word(w, m.span, about, what),
-                    false => self.refuse_word(w, m.span, about, what, place.help(w, about)),
-                }
+                let is_idle = m.kind == ModKind::Idle(w) && place.overlooks(w, true);
+                self.misplaced_word(w, m.span, place, is_idle);
                 continue;
             }
-            if is_about_this(ast, d, m) {
+            if place.text().is_none() || is_about_this(ast, d, m) {
                 continue;
             }
             if let Some(group) = self.group_of(m)
@@ -244,12 +77,12 @@ impl World {
                 }
             }
         }
-        if place.allows(About::Group) {
+        if place.allows(Word::GroupShared) {
             self.check_shared_value(ast, d);
         }
         self.check_static_buffer(ast, d);
         // `const __ref` is the old way to write `__ref_readonly`, so this says twice how the parameter is passed.
-        if place.kind == DeclKind::Param {
+        if ast.decls[d].kind == DeclKind::Param {
             let find = |words: &[Word]| {
                 let is_it = |m: &&Modifier| words.iter().any(|&w| m.kind == ModKind::Word(w));
                 mods.iter().find(is_it)
@@ -357,26 +190,17 @@ impl World {
         self.diags
             .push(Diag::error(39026, m.span, what).help(help).fix(m.span, ""));
     }
-    fn ignore_word(&mut self, w: Word, at: Span, about: About, what: &str) {
-        let what = text!(
-            "'{}' {}, so it does nothing at {what}",
-            w.text(),
-            about.text()
-        );
-        let d = Diag::warning(31201, at, what);
-        self.diags.push(
-            d.help("write it before the matrices that it is about")
-                .fix(at, ""),
-        );
-    }
-    fn refuse_word(&mut self, w: Word, at: Span, about: About, what: &str, help: &str) {
-        let what = text!(
-            "'{}' {}, so it is not allowed at {what}",
-            w.text(),
-            about.text()
-        );
-        let d = Diag::error(31201, at, what).help(help);
-        self.diags.push(d.fix(at, ""));
+    /// Reports a word that means nothing before a declaration, as a warning if upstream lets it through.
+    fn misplaced_word(&mut self, w: Word, at: Span, place: WordPlace, is_idle: bool) {
+        let (severity, is) = match is_idle {
+            true => (Severity::Warning, "does nothing"),
+            false => (Severity::Error, "is not allowed"),
+        };
+        let about = About::of(w).map_or("is about declarations", About::text);
+        let what = place.text().unwrap_or("this declaration");
+        let what = text!("'{}' {about}, so it {is} at {what}", w.text());
+        let d = Diag::new(severity, Code::upstream(31201), at, what);
+        self.diags.push(d.help(place.help(w)).fix(at, ""));
     }
     /// Reports that two words, of which `last` comes later, cannot stand together.
     pub(crate) fn report_both(&mut self, first: &Modifier, last: &Modifier) {
@@ -404,7 +228,7 @@ impl Fx<'_> {
     pub(crate) fn refuse_passing(&mut self, mods: Range<ModId>) {
         for m in List::from(self.ast.mods.slice(mods)) {
             if let ModKind::Word(w) = m.kind
-                && about(w) == Some(About::Passing)
+                && About::of(w) == Some(About::Passing)
             {
                 self.refuse_at_type(&m, w);
             }
@@ -432,7 +256,7 @@ impl Fx<'_> {
                 w,
                 Unorm | Snorm | NoDiff | RowMajor | ColumnMajor | Const | Unsigned | Signed
             );
-            if !is_part && about(w) != Some(About::Passing) {
+            if !is_part && About::of(w) != Some(About::Passing) {
                 self.refuse_at_type(&m, w);
             }
         }
@@ -442,7 +266,7 @@ impl Fx<'_> {
             "'{}' belongs to a declaration, so it cannot be a part of a type",
             w.text()
         );
-        let help = match about(w) {
+        let help = match About::of(w) {
             Some(About::Passing) => "remove it, because only a parameter can have it",
             _ => "remove it, and write it before the declaration that needs it",
         };
@@ -458,16 +282,4 @@ pub(crate) fn is_about_this(ast: &Ast, d: DeclId, m: &Modifier) -> bool {
         && !is_variable
         && m.span.start > decl.name_span.start
         && !decl.name_span.is_unknown()
-}
-
-/// Whether a word before a type belongs to the variables after its `}`, as in `static struct S { int x; } a;`.
-pub(crate) fn is_for_variables(ast: &Ast, d: DeclId, m: &Modifier) -> bool {
-    let is_type = |d: DeclId| {
-        use DeclKind::*;
-        matches!(ast.decls[d].kind, Struct | Class | Enum)
-    };
-    is_type(d)
-        && ast.decls.ids().any(|other| {
-            !is_type(other) && ast.mods(other).iter().any(|o| o.span.start == m.span.start)
-        })
 }

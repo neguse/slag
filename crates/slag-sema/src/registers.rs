@@ -3,7 +3,7 @@
 use crate::world::*;
 use slag_base::{Code, Diag, List, Severity, Span, Text, text};
 use slag_ir::{Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, WordPlace};
 
 /// The name that programs use for the only warning that `[allow]` turns off.
 pub(crate) const OVERLAP: &str = "overlapping-bindings";
@@ -144,6 +144,9 @@ impl World {
     }
     /// Reports a register or a semantic at a variable of a function, which nothing outside of the function can see.
     pub(crate) fn refuse_place_of_local(&mut self, ast: &Ast, d: DeclId) {
+        if !WordPlace::of(ast, d, false).is_local() {
+            return;
+        }
         for m in ast.mods(d) {
             let help = match m.kind {
                 ModKind::Register | ModKind::PackOffset => {

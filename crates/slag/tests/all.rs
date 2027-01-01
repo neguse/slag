@@ -18,6 +18,7 @@ mod dxil_rays;
 mod dxil_stages;
 mod events;
 mod glsl;
+mod ignored_words;
 mod interpreter;
 mod late_lengths;
 mod limits;

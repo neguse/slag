@@ -5,6 +5,7 @@ use super::modifier::Owner;
 use super::types::{Declarator, Wrap};
 use super::words::Key;
 use super::{NameClass, Parser, Place, Until};
+use crate::about::WordPlace;
 use crate::ast::*;
 use crate::token::{Kind, TokenRange, flags};
 use slag_base::{Code, Diag, List, Range, Span, text};
@@ -399,6 +400,7 @@ impl Parser<'_, '_> {
         }
         let shared = self.mods.len();
         let mut shared_mods = None;
+        let first = self.members.len();
         loop {
             let d = self.variable_after_name(ty, name, &mut wraps);
             // The next variables can already use this one.
@@ -429,10 +431,46 @@ impl Parser<'_, '_> {
             }
             name = self.declarator(&mut wraps, false);
         }
+        if inline.is_some() || self.members.len() > first + 1 {
+            self.share_words(inline, first, shared - head.mods);
+        }
         if self.kind == Kind::LBrace {
             return self.block_of_glsl(head);
         }
         self.expect(Kind::Semi);
+    }
+
+    /// Finds out what the first `count` modifiers mean, which the variables from `members[first]` on share with each other and with a type before them.
+    ///
+    /// The type keeps only what is about types, because the rest is about the variables.
+    fn share_words(&mut self, ty: Option<DeclId>, first: usize, count: usize) {
+        if let Some(ty) = ty {
+            let place = WordPlace::of(&self.ast, ty, self.options.glsl);
+            let mut own = List::from(self.ast.mods(ty));
+            own.retain(|m| match m.kind {
+                ModKind::Word(w) => place.allows(w),
+                ModKind::Idle(_) => false,
+                _ => true,
+            });
+            self.ast.decls[ty].mods = self.ast.mods.extend(own.iter().copied());
+        }
+        for i in first..self.members.len() {
+            self.overlook_words(self.members[i], count, true);
+        }
+    }
+
+    /// Takes the meaning from those of the first `count` modifiers of a declaration that upstream overlooks there.
+    pub(super) fn overlook_words(&mut self, d: DeclId, count: usize, is_shared: bool) {
+        let place = WordPlace::of(&self.ast, d, self.options.glsl);
+        for m in self.ast.decls[d].mods.iter().take(count) {
+            let m = &mut self.ast.mods[m];
+            if let ModKind::Word(w) = m.kind
+                && !place.allows(w)
+                && place.overlooks(w, is_shared)
+            {
+                m.kind = ModKind::Idle(w);
+            }
+        }
     }
 
     /// Reports `template<typename T> T f(T x);`, the way C++ writes generic parameters.

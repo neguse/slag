@@ -507,6 +507,7 @@ impl Writer<'_> {
                     continue;
                 }
                 ModKind::Word(w) => w.text(),
+                ModKind::Idle(_) => "idle",
                 ModKind::Attribute => "@",
                 ModKind::Semantic => ":",
                 ModKind::Register => "register",

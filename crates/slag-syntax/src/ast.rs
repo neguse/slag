@@ -711,6 +711,8 @@ pub struct Where {
 pub enum ModKind {
     /// Only `__implicit_conversion(cost, kind)` has arguments.
     Word(Word),
+    /// A word that means nothing before this declaration, although upstream lets it through. Nothing else may take it for a [`ModKind::Word`].
+    Idle(Word),
     /// `[name(args)]`. A name with a scope is stored as `scope::name`, and `data` is the [`Loc`] of its last word.
     Attribute,
     /// `: NAME`. `data` is the number at the end of the name, which `name` does not contain.

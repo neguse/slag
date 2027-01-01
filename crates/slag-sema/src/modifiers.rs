@@ -2,7 +2,6 @@
 
 use crate::attributes::Computed;
 use crate::check::Fx;
-use crate::words::is_for_variables;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{Cap, Format, Need, Op, Scalar, Sym};
@@ -242,7 +241,7 @@ impl World {
         scope: Sym,
         d: DeclId,
     ) -> Res<()> {
-        for c in self.check_plain_modifiers(unit, ast, scope, d)? {
+        for c in self.check_plain_modifiers(unit, ast, d)? {
             Fx::for_attributes(self, unit, scope)?.check_computed(d, c)?;
         }
         Ok(())
@@ -252,7 +251,6 @@ impl World {
         &mut self,
         unit: UnitId,
         ast: &Ast,
-        scope: Sym,
         d: DeclId,
     ) -> Res<List<Computed>> {
         let mut computed = List::new();
@@ -263,7 +261,8 @@ impl World {
         if self.units[unit].options.glsl {
             self.check_built_in_name(ast, d);
         }
-        self.check_words(ast, self.kind(scope), d);
+        self.check_words(unit, ast, d);
+        self.refuse_place_of_local(ast, d);
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {
@@ -300,20 +299,6 @@ impl World {
                 ) => Diag::warning(31228, m.span, "'constexpr' has no effect here")
                     .help("remove it")
                     .fix(m.span, ""),
-                (
-                    ModKind::Word(Word::Dyn),
-                    DeclKind::Interface
-                    | DeclKind::Var
-                    | DeclKind::Let
-                    | DeclKind::Param
-                    | DeclKind::CBuffer
-                    | DeclKind::TBuffer,
-                ) => continue,
-                (ModKind::Word(Word::Dyn), _) if !is_for_variables(ast, d, m) => {
-                    Diag::error(31201, m.span, "the modifier 'dyn' is not allowed here")
-                        .help("write it before an interface or before the type of a variable")
-                        .fix(m.span, "")
-                }
                 (ModKind::Library, _)
                     if self.is_node_mark(ast, m) || self.is_ray_mark(ast, d, m) =>
                 {

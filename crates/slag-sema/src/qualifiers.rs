@@ -2,11 +2,10 @@
 
 use crate::check::Fx;
 use crate::tree::{NodeId, NodeKind};
-use crate::words::is_for_variables;
 use crate::world::*;
-use slag_base::{Diag, List, Set, Text, text};
+use slag_base::{Diag, List, Set, text};
 use slag_ir::{Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Modifier, Word};
+use slag_syntax::{ModKind, Modifier, Word};
 
 /// The word of a modifier that says something about memory.
 pub(crate) fn word_of(m: &Modifier) -> Option<Word> {
@@ -36,86 +35,6 @@ impl World {
             self.diags.push(d.help(
                 "remove the modifier, and use 'loadCoherent' and 'storeCoherent' where it matters",
             ));
-        }
-    }
-    /// Reports the words at a declaration that is no memory which others can see.
-    pub(crate) fn check_memory_words(
-        &mut self,
-        unit: UnitId,
-        ast: &Ast,
-        d: DeclId,
-        is_local: bool,
-    ) {
-        let kind = ast.decls[d].kind;
-        let is_variable = matches!(kind, DeclKind::Var | DeclKind::Let);
-        // GLSL has them at the members of blocks and at parameters, too.
-        if self.units[unit].options.glsl && !(is_local && is_variable) {
-            return;
-        }
-        if is_local && is_variable {
-            self.refuse_place_of_local(ast, d);
-        }
-        let is_block = matches!(
-            kind,
-            DeclKind::CBuffer | DeclKind::TBuffer | DeclKind::Block
-        );
-        for m in ast.mods(d) {
-            let Some(w) = word_of(m) else {
-                continue;
-            };
-            let (word, what) = (w.text(), "memory that other threads see at the same time");
-            let (what, help) = if is_local && is_variable {
-                let what = text!("'{word}' is about {what}, which a variable of a function is not");
-                (what, "remove the modifier")
-            } else if kind == DeclKind::Param {
-                // The others are allowed for images, whose types are not known yet.
-                if !is_coherent(w) && w != Word::Volatile {
-                    continue;
-                }
-                let what = text!("'{word}' is not allowed at a parameter of a function");
-                (
-                    what,
-                    "write it at the declaration of the resource that is passed",
-                )
-            } else if !is_variable && !is_block {
-                let what = text!("'{word}' is about {what}, which this declaration has none of");
-                (what, "remove the modifier")
-            } else {
-                continue;
-            };
-            // The word is about the variables after the type.
-            if !is_variable && kind != DeclKind::Param && is_for_variables(ast, d, m) {
-                continue;
-            }
-            let follows = match kind {
-                DeclKind::Param => "this is only passed to the function",
-                _ => "this is no memory that threads share",
-            };
-            self.refuse_memory_word(m, what, help, follows);
-        }
-    }
-    fn refuse_memory_word(&mut self, m: &Modifier, what: Text, help: &str, follows: &str) {
-        let mut d = Diag::error(31201, m.span, what).help(help);
-        if let Some(next) = self.sources.token_after(m.span) {
-            d = d.label(next, follows);
-        }
-        self.diags.push(d.fix(m.span, ""));
-    }
-    /// The same for a member of a type or of a block, which can only be coherent.
-    pub(crate) fn check_memory_of_field(&mut self, s: Sym) {
-        let unit = self.syms[s].unit;
-        // In GLSL they belong to the members of a block, but not to those of a struct in it.
-        let is_glsl = self.units[unit].options.glsl;
-        if is_glsl && self.kind(self.syms[self.syms[s].parent].parent) != Kind::Block {
-            return;
-        }
-        let ast = self.ast_of(s);
-        for m in ast.mods(self.syms[s].decl) {
-            if let Some(w) = word_of(m).filter(|&w| is_glsl || !is_coherent(w)) {
-                let what = text!("'{}' is not allowed at a member", w.text());
-                let help = "write it at a resource outside of the type";
-                self.refuse_memory_word(m, what, help, "this is a part of a type");
-            }
         }
     }
     fn is_image(&self, ty: TermId) -> bool {
@@ -178,21 +97,6 @@ impl World {
             }
         }
         Ok(false)
-    }
-    /// Reports what a variable outside of functions, or one that is `static`, cannot be.
-    pub(crate) fn check_memory_of_global(&mut self, s: Sym) {
-        let around = self.kind(self.syms[s].parent);
-        match around {
-            Kind::Module | Kind::Namespace => {}
-            Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension | Kind::Interface => {
-                self.check_memory_of_field(s);
-            }
-            _ => {
-                let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
-                let ast = self.ast_of(s);
-                self.check_memory_words(unit, &ast, d, true);
-            }
-        }
     }
 }
 

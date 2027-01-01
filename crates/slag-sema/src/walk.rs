@@ -125,7 +125,6 @@ impl World {
         if !self.kind(s).is_accessor() {
             self.check_param_defaults(&ast, d);
         }
-        self.check_memory_words(unit, &ast, d, false);
         let cx = self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
@@ -159,7 +158,6 @@ impl World {
             Kind::Field => {
                 self.check_constant(s);
                 self.check_payload_field(s);
-                self.check_memory_of_field(s);
                 let t = self.type_of(s)?;
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
@@ -170,7 +168,6 @@ impl World {
             }
             Kind::Global => {
                 self.check_constant(s);
-                self.check_memory_of_global(s);
                 let t = self.type_of(s)?;
                 self.check_specialized(s, t);
                 self.check_pushed(s)?;

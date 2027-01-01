@@ -96,6 +96,7 @@ impl Parser<'_, '_> {
         let d = &mut self.ast.decls[id];
         d.mods = mods;
         d.span = whole;
+        self.overlook_words(id, mods.len(), false);
         self.members.push(id);
         self.check_place(id, head.generic.is_some());
         (id, self.add(Expr::Name(name), span, span))

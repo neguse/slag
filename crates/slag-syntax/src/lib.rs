@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
+pub mod about;
 pub mod ahead;
 pub mod asm;
 pub mod ast;
@@ -23,6 +24,7 @@ pub mod preprocess;
 pub mod token;
 pub mod warnings;
 
+pub use about::{About, WordPlace};
 pub use asm::*;
 pub use ast::*;
 pub use dump::{dump, dump_expr, dump_stmt};

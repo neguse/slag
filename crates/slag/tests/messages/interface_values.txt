@@ -121,7 +121,7 @@ error[E52012]: a 'ref' accessor cannot give a value of type 'IShape', because it
    |
 help: write 'get' and 'set' instead
 
-error[E31201]: the modifier 'dyn' is not allowed here
+error[E31201]: 'dyn' is about interfaces and variables whose type is one, so it is not allowed at a struct
   --> interface_values.slang:29:1
    |
 29 | dyn struct Marked { int x; }
