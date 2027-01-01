@@ -123,7 +123,17 @@ impl<P: Expanded> Edit<P, P> for Blocks<'_, P> {
             let ty = copy.src.values[old];
             let given = match result {
                 Some(Known::Value(v)) if v.ty == ty => v.v,
-                _ => lines.undefined(ty).v,
+                // What has no value here has been reported, unless it is the result itself.
+                None => lines.undefined(ty).v,
+                Some(_) => {
+                    let what = "such a result of 'spirv_asm' on the CPU";
+                    self.diags.push(Diag::unsupported(
+                        Span::at(i.loc, WIDTH),
+                        what,
+                        crate::ELSEWHERE,
+                    ));
+                    lines.undefined(ty).v
+                }
             };
             copy.map(old, given);
         }

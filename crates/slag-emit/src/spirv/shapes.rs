@@ -84,7 +84,7 @@ pub fn wrong_call(
 ) -> Option<Wrong> {
     let mut shapes = Shapes::new(l);
     let mut result = Shape::Unknown;
-    for (k, p) in l.kinds(&number).list {
+    for (k, p) in l.kinds(&number, |_| None).list {
         let (word, shape) = match *p {
             Part::Number(n) => (n, Shape::Unknown),
             Part::Immediate(n) => (number(n)?, Shape::Unknown),

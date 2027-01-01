@@ -10,7 +10,7 @@
 
 use super::grammar::kind;
 use super::{
-    REFUSED, Walk, computes_constants, is_enum, is_extended, is_value, no_instruction, op_named,
+    Walk, computes_constants, instead_of, is_enum, is_extended, is_value, no_instruction, op_named,
     op_row, outline, set_of,
 };
 use crate::Space;
@@ -118,6 +118,8 @@ pub struct Operands<'l> {
     pub misses: Ordering,
     /// What to say about the number of an extended instruction that its set does not have.
     pub wrong: Option<Text>,
+    /// The set of an extended instruction, as far as it is known.
+    pub set: Option<super::Set>,
     /// Whether the instruction can have these operands. Behind a number that is not known and can ask for others, nobody counts them.
     is_sound: bool,
 }
@@ -160,15 +162,22 @@ impl Block {
             .last()
             .is_some_and(|l| l.target == Some(Target::Result))
     }
+    /// The sets of extended instructions that the block imports, by the name that it gives them.
+    pub fn sets(&self) -> Map<Text, super::Set> {
+        let mut sets = Map::new();
+        for l in &self.lines {
+            if let (Some(Target::Id(id)), Some(set)) = (&l.target, l.import().and_then(set_of)) {
+                sets.insert(id.clone(), set);
+            }
+        }
+        sets
+    }
     /// Whether each instruction can stand in a block, has the operands that it takes, and names only what is there: one of so many arguments, or the result of an earlier instruction.
     ///
     /// Whoever writes the block into a module relies on all of this without asking.
     pub fn is_sound(&self, args: usize) -> bool {
-        let (mut known, mut imports) = (Set::new(), Map::new());
+        let (mut known, sets) = (Set::new(), self.sets());
         self.lines.iter().enumerate().all(|(k, l)| {
-            if let (Some(Target::Id(id)), Some(set)) = (&l.target, l.import()) {
-                imports.insert(id.clone(), set_of(set));
-            }
             let is_there = |p: &Part| match p {
                 Part::Id(name) => known.contains(name),
                 p => p.argument().is_none_or(|n| (n as usize) < args),
@@ -179,9 +188,9 @@ impl Block {
                 }
                 Opcode::Truncate => true,
             };
-            !REFUSED.contains(&l.op.name())
+            instead_of(l.op.name()).is_none()
                 && l.parts.iter().all(is_there)
-                && l.walk(|_| None, |id| imports.get(id).copied().flatten()).is_sound
+                && l.kinds(|_| None, |id| sets.get(id).copied()).is_sound
                 // A block can leave out the name of a result that nothing uses.
                 && (gives || l.target.is_none())
                 && match &l.target {
@@ -229,10 +238,6 @@ impl Opcode {
 }
 
 impl Line {
-    /// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
-    pub fn kinds(&self, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
-        self.walk(known, |_| None)
-    }
     /// The name of the set of extended instructions that this imports.
     pub fn import(&self) -> Option<&str> {
         match self.parts.first() {
@@ -240,8 +245,10 @@ impl Line {
             _ => None,
         }
     }
-    /// `import` knows the sets that earlier lines have imported.
-    fn walk(
+    /// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
+    ///
+    /// `import` gives the set behind a name. A number of a set that it does not know gets through unchecked.
+    pub fn kinds(
         &self,
         known: impl Fn(u32) -> Option<u32>,
         import: impl Fn(&Text) -> Option<super::Set>,
@@ -250,6 +257,7 @@ impl Line {
             list: List::new(),
             misses: Ordering::Equal,
             wrong: None,
+            set: None,
             is_sound: true,
         };
         let Opcode::Op(number) = self.op else {
@@ -258,7 +266,6 @@ impl Line {
         };
         let pattern = op_row(number as u32).map_or(0, |r| r.pattern);
         let mut walk = Walk::new(pattern);
-        let mut set = None;
         let mut is_known = true;
         // Whether a number that nobody knows here can ask for whatever follows.
         let mut is_open = false;
@@ -284,7 +291,7 @@ impl Line {
                 _ => None,
             };
             match (k, number) {
-                (kind::LiteralExtInstInteger, Some(n)) => match set {
+                (kind::LiteralExtInstInteger, Some(n)) => match out.set {
                     Some(s) => {
                         if !is_extended(s, n) {
                             is_known = false;
@@ -308,9 +315,9 @@ impl Line {
                 _ => {}
             }
             match p {
-                Part::Id(id) if k == kind::IdRef => set = import(id).or(set),
-                Part::Glsl450 => set = set_of("GLSL.std.450"),
-                Part::DebugPrintf => set = set_of("NonSemantic.DebugPrintf"),
+                Part::Id(id) if k == kind::IdRef => out.set = import(id).or(out.set),
+                Part::Glsl450 => out.set = set_of("GLSL.std.450"),
+                Part::DebugPrintf => out.set = set_of("NonSemantic.DebugPrintf"),
                 _ => {}
             }
             out.list.push((k, p));

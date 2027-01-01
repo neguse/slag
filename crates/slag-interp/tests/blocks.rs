@@ -167,3 +167,15 @@ fn what_has_no_counterpart_is_named() {
         assert_eq!(text, "return\n", "{line}");
     }
 }
+
+/// Only tools read what such an instruction says, and the program must not go on with a number that nobody has written.
+#[test]
+fn a_result_without_a_value_ends_the_run() {
+    let code = "%1 = asm \"%s = OpExtInstImport 'NonSemantic.Notes'; result = OpExtInst $$0 %s 7 $0\" %0 : float";
+    let (_, said) = translated("%0: float", code);
+    let wanted = "S0001 slag does not support such a result of 'spirv_asm' on the CPU yet\n";
+    assert_eq!(said, wanted);
+    let idle = "asm \"%s = OpExtInstImport 'NonSemantic.Notes'; %n = OpExtInst $$1 %s 7 $0\" %0, undef<float>";
+    let (_, said) = translated("%0: float", idle);
+    assert_eq!(said, "");
+}

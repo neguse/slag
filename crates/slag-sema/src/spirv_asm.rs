@@ -201,10 +201,9 @@ impl Fx<'_> {
             self.report(d.help("remove what follows it"));
             return Ok(None);
         }
-        if spirv::REFUSED.contains(&opcode.name()) {
+        if let Some(help) = spirv::instead_of(opcode.name()) {
             c.failed = true;
             let what = text!("{name} in 'spirv_asm'");
-            let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
             self.report(Diag::unsupported(i.opcode.span, what, help));
             return Ok(None);
         }

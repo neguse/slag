@@ -24,6 +24,7 @@ uint typical(uint x, float y)
     spirv_asm { %s = OpExtInstImport "GLSL.std.451"; };
     spirv_asm { %z:$$float = OpSpecConstantOp OpFAdd $y $y; };
     spirv_asm { OpBranch %s; };
+    spirv_asm { %s = OpExtInstImport "NonSemantic.Notes"; %n = OpExtInstWithForwardRefsKHR $$void %s 1 $x; };
     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
     spirv_asm { OpStore &x !x };
     return a + b + c + d + e + f + g + h + i + j + k + l;

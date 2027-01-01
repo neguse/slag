@@ -193,18 +193,26 @@ error[S0001]: slag does not support OpBranch in 'spirv_asm' yet
    |
 help: write calls, jumps and returns in Slang, and what a module declares as options and attributes
 
-error[S0202]: OpExecutionMode is about an entry point, which has no other name here
-  --> spirv_blocks.slang:27:33
+error[S0001]: slag does not support OpExtInstWithForwardRefsKHR in 'spirv_asm' yet
+  --> spirv_blocks.slang:27:64
    |
-27 |     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
+27 |     spirv_asm { %s = OpExtInstImport "NonSemantic.Notes"; %n = OpExtInstWithForwardRefsKHR $$void %s 1 $x; };
+   |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write OpExtInst, which takes the same operands
+
+error[S0202]: OpExecutionMode is about an entry point, which has no other name here
+  --> spirv_blocks.slang:28:33
+   |
+28 |     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
    |                                 ^^
    |
 help: write '__entryPoint' for each entry point that runs this code
 
 error[S0202]: OpStore needs a value: '$x' of the program, or '%x' of another instruction here
-  --> spirv_blocks.slang:28:28
+  --> spirv_blocks.slang:29:28
    |
-28 |     spirv_asm { OpStore &x !x };
+29 |     spirv_asm { OpStore &x !x };
    |                            ^^
    |                 ------- this instruction needs it
    |

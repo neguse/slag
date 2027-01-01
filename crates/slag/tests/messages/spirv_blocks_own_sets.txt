@@ -1,0 +1,48 @@
+error[S0202]: 'GLSL.std.450' has no instruction with the number 9999
+  --> spirv_blocks_own_sets.slang:12:17
+   |
+12 |     result[0] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: the instruction gets it from a constant, which needs another value
+
+error[S0202]: OpExtInst has too few operands for its numbers
+  --> spirv_blocks_own_sets.slang:19:17
+   |
+19 |     result[1] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: add the operands that belong to these numbers
+
+error[S0202]: this needs the result of an instruction whose set has no effect on the program
+  --> spirv_blocks_own_sets.slang:24:17
+   |
+24 |     result[2] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: take the value from an instruction of SPIR-V itself, or from a set with an effect, such as 'glsl450'
+
+error[S0202]: this needs the result of an instruction whose set has no effect on the program
+  --> spirv_blocks_own_sets.slang:35:23
+   |
+35 |     result[3] = noted + x;
+   |                       ^
+   |
+help: take the value from an instruction of SPIR-V itself, or from a set with an effect, such as 'glsl450'
+
+error[S0202]: this needs the result of an instruction whose set has no effect on the program
+  --> spirv_blocks_own_sets.slang:41:22
+   |
+41 |     result[4] = image[uint2(0, 0)].x;
+   |                      ^
+   |
+help: take the value from an instruction of SPIR-V itself, or from a set with an effect, such as 'glsl450'
+
+error[S0202]: this needs the result of an instruction whose set has no effect on the program
+  --> spirv_blocks_own_sets.slang:47:17
+   |
+47 |     result[5] = *far;
+   |                 ^
+   |
+help: take the value from an instruction of SPIR-V itself, or from a set with an effect, such as 'glsl450'
+

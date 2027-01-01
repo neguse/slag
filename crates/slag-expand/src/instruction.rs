@@ -97,8 +97,7 @@ pub(crate) fn block(
                 .push(Diag::error(29100, what.number_at, what_is).help(help));
             return None;
         };
-        if spirv::REFUSED.contains(&row.name) {
-            let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
+        if let Some(help) = spirv::instead_of(row.name) {
             let is = text!("a function that is Op{}", row.name);
             w.diags.push(Diag::unsupported(what.number_at, is, help));
             return None;

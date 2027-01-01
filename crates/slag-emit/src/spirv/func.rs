@@ -43,6 +43,8 @@ pub enum Value {
     /// Not written, because the code that makes it cannot be reached.
     Missing,
     Id(u32),
+    /// The result of an instruction without an effect. Only others of that kind may use it.
+    Idle(u32),
     Place(Place),
     Handle(Handle),
 }
@@ -395,6 +397,10 @@ impl<'a> Body<'_, 'a> {
         };
         match &self.values[v] {
             Value::Id(id) => *id,
+            &Value::Idle(id) => {
+                self.refuse_idle();
+                id
+            }
             Value::Missing => {
                 let what = text!("%{} is used where it has no value", v.0);
                 self.e.internal(what)
@@ -485,6 +491,10 @@ impl<'a> Body<'_, 'a> {
         match v.as_value().map(|v| &self.values[v]) {
             Some(Value::Place(p)) => return p.clone(),
             Some(Value::Id(id)) => place.base = *id,
+            Some(&Value::Idle(id)) => {
+                self.refuse_idle();
+                place.base = id;
+            }
             // A pointer that leads nowhere is a constant, and a program can still write what would happen behind it.
             None if matches!(self.type_of(v), Type::Ptr { .. }) => place.base = self.id(v),
             _ => {
@@ -497,6 +507,10 @@ impl<'a> Body<'_, 'a> {
     pub fn handle(&mut self, v: Val) -> Option<Handle> {
         match v.as_value().map(|v| &self.values[v]) {
             Some(Value::Handle(h)) => Some(h.clone()),
+            Some(Value::Idle(_)) => {
+                self.refuse_idle();
+                None
+            }
             _ => {
                 self.e.internal(text!(
                     "a resource is not the result of a load from a global"

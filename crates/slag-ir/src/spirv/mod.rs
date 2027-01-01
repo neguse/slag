@@ -18,30 +18,23 @@ pub fn name(at: u16) -> &'static str {
     &rest[..rest.find('\n').unwrap_or(rest.len())]
 }
 
-/// Instructions that would change the order in which code runs, or that belong to a module and not to a function.
+/// What to do about an instruction that cannot stand in a block. `None` when it can.
 ///
+/// Some would change the order in which code runs, or belong to a module and not to a function.
 /// A return would leave the function that the block ends up in, which is another one when its own is inlined.
-pub const REFUSED: [&str; 19] = [
-    "Label",
-    "Branch",
-    "BranchConditional",
-    "Switch",
-    "Phi",
-    "SelectionMerge",
-    "LoopMerge",
-    "Return",
-    "ReturnValue",
-    "Function",
-    "FunctionParameter",
-    "FunctionEnd",
-    "FunctionCall",
-    "EntryPoint",
-    "MemoryModel",
-    "Source",
-    "SourceContinued",
-    "SourceExtension",
-    "ModuleProcessed",
-];
+pub fn instead_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Label" | "Branch" | "BranchConditional" | "Switch" | "Phi" | "SelectionMerge"
+        | "LoopMerge" | "Return" | "ReturnValue" | "Function" | "FunctionParameter"
+        | "FunctionEnd" | "FunctionCall" | "EntryPoint" | "MemoryModel" | "Source"
+        | "SourceContinued" | "SourceExtension" | "ModuleProcessed" => {
+            "write calls, jumps and returns in Slang, and what a module declares as options and attributes"
+        }
+        // It has to name a later instruction, and a name in a block always stands for an earlier one.
+        "ExtInstWithForwardRefsKHR" => "write OpExtInst, which takes the same operands",
+        _ => return None,
+    })
+}
 
 /// A row of a table: the name and the operands that follow.
 #[derive(Clone, Copy)]

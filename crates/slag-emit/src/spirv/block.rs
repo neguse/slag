@@ -55,6 +55,8 @@ struct Around<'b> {
     /// The function that is one instruction, if the block is its call.
     call: Option<Text>,
     ids: Map<Text, u32>,
+    /// The sets of extended instructions that the block imports.
+    sets: Map<Text, spirv::Set>,
     /// The bits of the numeric types that the block itself declares, and whether they have a sign.
     numbers: Map<u32, (u32, bool)>,
     code: Name,
@@ -67,6 +69,8 @@ struct Around<'b> {
     /// What is known of the types that the block names, and of its results.
     types: Map<u32, Shape>,
     values: Map<u32, Shape>,
+    /// The results of instructions without an effect.
+    idle: Set<u32>,
 }
 
 /// Whether no shader can change the memory of a class.
@@ -134,7 +138,7 @@ impl Emitter<'_> {
             }
         };
         ask(spirv::op_need(number as u32), text!("Op{}", l.op.name()));
-        for (k, p) in l.kinds(|_| None).list {
+        for (k, p) in l.kinds(|_| None, |_| None).list {
             let n = match (k, p) {
                 // The emitter asks for what a capability needs when it declares it.
                 (kind::Capability, _) => continue,
@@ -239,6 +243,7 @@ impl Body<'_, '_> {
             args,
             call: block.call.clone(),
             ids: Map::new(),
+            sets: block.sets(),
             numbers: Map::new(),
             code,
             fixed: Set::new(),
@@ -246,6 +251,7 @@ impl Body<'_, '_> {
             devices: Set::new(),
             types: Map::new(),
             values: Map::new(),
+            idle: Set::new(),
         };
         for (n, l) in block.lines.iter().enumerate() {
             let home = match self.describes_source(&a, l) {
@@ -261,7 +267,7 @@ impl Body<'_, '_> {
             };
             match &l.target {
                 Some(Target::Result) => {
-                    self.set_made(i, id);
+                    self.set_made(i, id, a.idle.contains(&id));
                     self.note_joint(i, args, id, block.lines.iter().any(joins));
                 }
                 Some(Target::Id(name)) => {
@@ -307,9 +313,10 @@ impl Body<'_, '_> {
         }
     }
     /// Sets the value of the whole block.
-    fn set_made(&mut self, i: &Inst, id: u32) {
+    fn set_made(&mut self, i: &Inst, id: u32, is_idle: bool) {
         let Some(v) = i.results.first() else { return };
         self.values[v] = match self.e.m.ty(self.b.values[v]) {
+            _ if is_idle => Value::Idle(id),
             Type::Ptr { to, space } if space != Space::Device => Value::Place(Place {
                 base: id,
                 class: class_of(space).unwrap_or(storage_class::Function),
@@ -353,7 +360,10 @@ impl Body<'_, '_> {
         let mut words = List::new();
         let mut class = None;
         let handed = Handed::of(l.op);
-        let operands = l.kinds(|n| Some(self.immediate(a, n)? as u32));
+        let operands = l.kinds(
+            |n| Some(self.immediate(a, n)? as u32),
+            |id| a.sets.get(id).copied(),
+        );
         if let Some(what) = operands.wrong {
             self.misfit(
                 what,
@@ -361,6 +371,7 @@ impl Body<'_, '_> {
             );
         }
         self.check_count(l, operands.misses);
+        let is_idle = operands.set.is_some_and(spirv::is_nonsemantic);
         let operands = operands.list;
         self.e.check_rules(l, &operands);
         let mut shapes = Shapes::new(l);
@@ -369,7 +380,18 @@ impl Body<'_, '_> {
             a.payload = handed.filter(|_| at > 0);
             self.check_literal(a, l, k, p);
             // An operand can be missing only when the code that gives it cannot be reached.
-            let word = self.asm_operand(a, &mut words, k, p)?;
+            let word = match self.idle(a, p) {
+                // Names and decorations are no code, and may be about such a result.
+                Some(id) if is_idle || matches!(home, Home::Name | Home::Annotation) => {
+                    words.push(id);
+                    id
+                }
+                Some(_) => {
+                    self.refuse_idle();
+                    return None;
+                }
+                None => self.asm_operand(a, &mut words, k, p)?,
+            };
             if matches!(home, Home::Declaration | Home::Own) && !self.is_fixed(a, p, word) {
                 let what = text!(
                     "Op{} stands outside of functions, and can use only constants",
@@ -467,6 +489,9 @@ impl Body<'_, '_> {
                     self.touch(id, rest[0]);
                 }
                 a.values.insert(id, result);
+                if is_idle {
+                    a.idle.insert(id);
+                }
                 return Some(id);
             }
             _ => {}
@@ -475,6 +500,9 @@ impl Body<'_, '_> {
         if let Some(id) = id {
             words.insert(ty.is_some() as usize, id);
             a.values.insert(id, result);
+            if is_idle {
+                a.idle.insert(id);
+            }
             if is_far {
                 a.devices.insert(id);
             }
@@ -863,6 +891,23 @@ impl Body<'_, '_> {
             Type::Ptr { .. } => Some(self.place(v).class),
             _ => None,
         }
+    }
+    /// The id of an operand that is the result of an instruction without an effect.
+    fn idle(&self, a: &Around, p: &Part) -> Option<u32> {
+        match *p {
+            Part::Id(ref name) => a.ids.get(name).copied().filter(|id| a.idle.contains(id)),
+            Part::Value(n) => match self.values[a.args[n as usize].as_value()?] {
+                Value::Idle(id) => Some(id),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    /// Reports code that needs such a result. A driver may leave out the instruction that gives it.
+    pub fn refuse_idle(&mut self) {
+        let what = "this needs the result of an instruction whose set has no effect on the program";
+        let help = "take the value from an instruction of SPIR-V itself, or from a set with an effect, such as 'glsl450'";
+        self.misfit(what.into(), help);
     }
     pub fn misfit(&mut self, what: Text, help: &str) {
         let d = Diag::new(Severity::Error, MISFIT, self.e.block_span(), what);

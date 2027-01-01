@@ -186,7 +186,7 @@ impl<'a> Reader<'a> {
                 .and_then(|w| Some(spirv::op_named(w)?.0)),
         };
         let row = number.and_then(|n| Some((n, spirv::op_row(n)?)));
-        let Some((number, row)) = row.filter(|(_, r)| !spirv::REFUSED.contains(&r.name)) else {
+        let Some((number, row)) = row.filter(|(_, r)| spirv::instead_of(r.name).is_none()) else {
             return Err(Fault::Syntax);
         };
         let mut items = List::new();
