@@ -1,0 +1,14 @@
+error[E30019]: a value of type 'float[32 / count]' is needed here, but this is 'float[32 / int(bool(count))]'
+  --> lengths_with_casts.slang:10:10
+   |
+10 |     take(flag);
+   |          ^^^^
+   |
+
+error[E30019]: a value of type 'float[32 / count]' is needed here, but this is 'float[32 / int(!bool(count))]'
+  --> lengths_with_casts.slang:12:10
+   |
+12 |     take(negated);
+   |          ^^^^^^^
+   |
+

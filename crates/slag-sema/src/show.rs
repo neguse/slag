@@ -480,7 +480,7 @@ impl<const FULL: bool> Show<'_, FULL> {
                 self.list(items, out);
                 out.push('}');
             }
-            Term::Calc { op, args, .. } => self.calc(op, args, out),
+            Term::Calc { op, ty, args } => self.calc(op, ty, args, out),
             Term::Pack(items) => self.list(items, out),
             Term::Expand { pattern: t, .. } => {
                 out.push_str("expand ");
@@ -564,7 +564,7 @@ impl<const FULL: bool> Show<'_, FULL> {
             _ => write!(out, "{}", bits as i64),
         };
     }
-    fn calc(&mut self, op: Calc, args: ListId, out: &mut Text) {
+    fn calc(&mut self, op: Calc, ty: TermId, args: ListId, out: &mut Text) {
         let sign = match op {
             Calc::Add => " + ",
             Calc::Sub => " - ",
@@ -586,7 +586,6 @@ impl<const FULL: bool> Show<'_, FULL> {
             Calc::BitNot => "~",
             Calc::Not => "!",
             Calc::Select => "select",
-            Calc::Cast => "",
             Calc::Count => "countof",
             Calc::SizeOf => "sizeof",
             Calc::AlignOf => "alignof",
@@ -595,11 +594,17 @@ impl<const FULL: bool> Show<'_, FULL> {
             Calc::Target => "target",
             Calc::Stage => "stage",
             Calc::Demand => "demand",
-            Calc::Specialized | Calc::Read => "",
+            Calc::Cast | Calc::Specialized | Calc::Read => "",
         };
         match (op, self.w.terms.list(args)) {
             (Calc::Specialized | Calc::Read, &[a]) => self.term(a, out),
-            (Calc::Neg | Calc::BitNot | Calc::Not | Calc::Cast, &[a]) => {
+            (Calc::Cast, &[a]) => {
+                self.term(ty, out);
+                out.push('(');
+                self.term(a, out);
+                out.push(')');
+            }
+            (Calc::Neg | Calc::BitNot | Calc::Not, &[a]) => {
                 out.push_str(sign);
                 self.operand(a, out);
             }
@@ -628,8 +633,8 @@ impl<const FULL: bool> Show<'_, FULL> {
         }
     }
     fn operand(&mut self, t: TermId, out: &mut Text) {
-        if matches!(self.w.terms.get(t), Term::Calc { op, .. } if !matches!(op, Calc::Specialized | Calc::Read))
-        {
+        let is_whole = |op| matches!(op, Calc::Cast | Calc::Specialized | Calc::Read);
+        if matches!(self.w.terms.get(t), Term::Calc { op, .. } if !is_whole(op)) {
             out.push('(');
             self.term(t, out);
             out.push(')');
