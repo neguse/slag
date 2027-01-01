@@ -322,6 +322,10 @@ pub struct GenericParam {
     pub ty: TermId,
     pub default: Option<TermId>,
     pub span: Span,
+    /// Whether this is a constraint that has not been read yet, so that `ty` says nothing.
+    ///
+    /// An error in `ty` has been reported otherwise, and who cannot find something because of it stays silent.
+    pub(crate) is_unread: bool,
 }
 
 #[derive(Clone, Debug, Default)]

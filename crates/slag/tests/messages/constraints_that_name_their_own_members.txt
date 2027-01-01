@@ -1,0 +1,25 @@
+error[E30027]: 'U' is not a member of 'T'
+ --> constraints_that_name_their_own_members.slang:5:17
+  |
+5 | __generic<T : T.U>
+  |                 ^
+  |
+note: 'IAdds' has 'U', so 'where T : IAdds' would allow this
+
+error[E30027]: 'U' is not a member of 'T'
+ --> constraints_that_name_their_own_members.slang:7:24
+  |
+7 | void hand<T : ITakes<T.U>>(T taker) { }
+  |                        ^
+  |
+note: 'IAdds' has 'U', so 'where T : IAdds' would allow this
+
+error[E30027]: 'U' is not a member of 'T'
+ --> constraints_that_name_their_own_members.slang:8:28
+  |
+8 | struct Kept<T> where T : T.U { T kept; }
+  |                            ^
+  |
+note: 'IAdds' has 'U', so 'where T : IAdds' would allow this
+
+numbers of notes: E30032

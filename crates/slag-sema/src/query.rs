@@ -414,6 +414,7 @@ impl World {
                 ty: TermId::TYPE,
                 default: None,
                 span: d.name_span,
+                is_unread: false,
             });
         }
         g.own = g.params.len() as u32 - start;
@@ -426,6 +427,7 @@ impl World {
                 // An array of resources may have no end.
                 default: Some(TermId::UNSIZED),
                 span: ast.decls[p].name_span,
+                is_unread: false,
             });
         }
         for p in self.function_params(s, ast)? {
@@ -437,6 +439,7 @@ impl World {
                 // The call puts the function in this place when it is known.
                 default: Some(TermId::VOID),
                 span: ast.decls[p].name_span,
+                is_unread: false,
             });
         }
         // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
@@ -451,6 +454,7 @@ impl World {
                 ty: TermId::ERROR,
                 default: None,
                 span,
+                is_unread: true,
             });
             g.params.len() - 1
         };
@@ -505,6 +509,7 @@ impl World {
         for (at, w, right) in sizes {
             if r.is_ok() {
                 r = self.read_size_constraint(s, id, at, w, right);
+                self.generics_table[id].params[at].is_unread = false;
             }
         }
         self.filling.pop();
@@ -605,7 +610,8 @@ impl World {
                     self.each_of(id, t)
                 }
             };
-            self.generics_table[id].params[at].ty = ty;
+            let p = &mut self.generics_table[id].params[at];
+            (p.ty, p.is_unread) = (ty, false);
             self.learn(id, at);
         }
         for (i, &p) in ast.members(decl.generics).iter().enumerate() {
@@ -650,6 +656,7 @@ impl World {
             ty: TermId::TYPE,
             default: None,
             span,
+            is_unread: false,
         });
         inner.params.push(GenericParam {
             kind: ParamKind::Conforms { optional: false },
@@ -658,6 +665,7 @@ impl World {
             ty: interface,
             default: None,
             span,
+            is_unread: false,
         });
         let id = self.generics_table.push(inner);
         // While constraints are being read the list above is still incomplete.

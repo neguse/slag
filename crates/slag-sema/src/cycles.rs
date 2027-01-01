@@ -196,7 +196,8 @@ impl World {
             }
         }
         let mut limits = self.generics_table[cx].params.iter();
-        Ok(limits.any(|p| p.subject == ty && p.ty.is_error()))
+        // A constraint that is only being read now has reported nothing. It cannot bring the members that it names itself.
+        Ok(limits.any(|p| p.subject == ty && p.ty.is_error() && !p.is_unread))
     }
     /// Notes that these declarations need each other. One message about them is enough.
     fn is_new_circle(&mut self, circle: &[Sym]) -> bool {
