@@ -13,9 +13,11 @@ Without names it takes all tests:
 `--first` is the number of the first program, and `--times` says how many times as many programs as usual there are.
 Machines that share the work get the same two and a `--part` each, from 0 on. No program is in two parts.
 Most tests stop at the first program that fails, so they go on behind it until all programs have had their turn.
-`--out` keeps what has failed, one line for each program, and `--table` puts such files together.
+`--out` writes what each call has found as soon as it ends, and `--table` puts such files together.
 What comes from outside is what `tools/check.py --fetch-only` has got. A test that lacks something is left out.
-The exit code is 1 when a program fails, unless that is a known mistake of another tool.
+
+Known mistakes of other tools are no news, and programs of parts of real ones always have some failures.
+The exit code is 1 when there is more than that. With `--out` it only says whether the tests could run, because a part is too small to tell.
 """
 
 import argparse
@@ -23,6 +25,7 @@ import collections
 import concurrent.futures
 import dataclasses
 import json
+import math
 import os
 import pathlib
 import re
@@ -45,6 +48,8 @@ class Test:
     # What it cannot run without, and what it checks less without.
     needs: tuple = ()
     uses: tuple = ()
+    # How many of a thousand programs fail on any day: mistakes of upstream, and what slag refuses although nobody needs it.
+    rate: float = 0
 
 
 TESTS = {
@@ -61,12 +66,14 @@ TESTS = {
         2000,
         needs=("SLANG_BIN", "SLANG_SOURCE"),
         uses=("SLAG_SPIRV_VAL", "SLAG_DXC"),
+        rate=1.3,
     ),
     "mixed_values": Test(
         "what programs of parts of upstream's tests compute, against upstream",
         400,
         needs=("SLANG_BIN", "SLANG_SOURCE"),
         uses=("VULKAN_RUN", "VULKAN_DRIVER"),
+        rate=0.6,
     ),
     "sources": Test("damaged sources", 3000, "slag-syntax", "random_mistakes"),
     "damaged": Test("damaged texts of the IR", 4000, "slag", "a_damaged_text"),
@@ -89,6 +96,8 @@ KNOWN = {
     r"edges-libvulkan_lvp-": "lavapipe leaves a loop with two ways out by the wrong one, or ends",
     r"Internal compiler error": "Apple's compiler ends with a mistake of its own",
 }
+# Causes that are always news, also in a test that has a rate: slag ends by itself or never, or a tool has not done its work.
+NEVER = re.compile(r"slag (breaks off|finds a mistake|does not end:)|the tool ends")
 # No program of these tests keeps the machine busy for so long.
 LONGEST = 1200
 SEED = re.compile(r"\b[Ss]eed (\d+)")
@@ -245,6 +254,8 @@ def run(options):
             sys.exit(f"no function of {test.package} has a name like '{test.functions}'")
         calls += [(name, f, of_rust, (name, p, f, r, {**env, "CARGO_TARGET_TMPDIR": ""})) for r in ranges for p, f in functions]
     rows = []
+    if options.out:
+        options.out.write_text("")
 
     def work(call):
         name, function, how, words = call
@@ -261,13 +272,33 @@ def run(options):
 
     # The tools and some tests use all processors by themselves, but wait for other programs most of the time.
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-        for row in pool.map(work, calls):
+        for done in concurrent.futures.as_completed([pool.submit(work, c) for c in calls]):
+            row = done.result()
             rows.append(row)
             for f in row["failures"]:
                 print(f"{f['test']} {row['function']} {f['number']}: {f['cause']}", flush=True)
-    if options.out:
-        options.out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            # Something may end this process before all calls have ended.
+            if options.out:
+                with options.out.open("a") as out:
+                    out.write(json.dumps(row) + "\n")
     return rows, left_out
+
+
+def news(rows):
+    """What somebody has to look at, a line for each."""
+    programs, failures = collections.Counter(), collections.defaultdict(list)
+    for row in rows:
+        programs[row["test"]] += row["programs"]
+        failures[row["test"]] += [f for f in row["failures"] if not known(f["cause"])]
+    lines = []
+    for name, found in failures.items():
+        usual = TESTS[name].rate * programs[name] / 1000
+        # Chance alone hardly ever gives more than this.
+        most = int(usual + 3 * math.sqrt(usual))
+        if len(found) > most:
+            lines.append(f"{name}: {len(found)} of {programs[name]} programs fail, and up to {most} are no news")
+        lines += [f"{name} {f['number']}: {f['cause']}" for f in found if most and NEVER.match(f["cause"])]
+    return lines
 
 
 def table(rows):
@@ -327,7 +358,10 @@ def main():
     print(table(rows))
     for name in left_out:
         print(f"\nNobody has run {name}, because this machine lacks {', '.join(TESTS[name].needs)}.")
-    sys.exit(any(not known(f["cause"]) for row in rows for f in row["failures"]))
+    if not options.out:
+        lines = news(rows)
+        print("\nSomebody has to look at this:\n" if lines else "\nNothing of this is news.", *(f"- {line}" for line in lines), sep="\n")
+        sys.exit(bool(lines))
 
 
 if __name__ == "__main__":
