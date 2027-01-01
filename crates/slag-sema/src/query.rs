@@ -249,11 +249,7 @@ impl World {
     /// Whether a variable is declared without a type.
     pub(crate) fn takes_type_from_value(&self, s: Sym) -> bool {
         let d = &self.syms[s];
-        matches!(d.kind, Kind::Global | Kind::Field) && {
-            let ast = &self.units[d.unit].ast;
-            let ty = ast.decls[d.decl].ty.map(|e| ast.exprs[e]);
-            matches!(ty, None | Some(Expr::InferredType))
-        }
+        matches!(d.kind, Kind::Global | Kind::Field) && self.units[d.unit].ast.is_inferred(d.decl)
     }
     pub fn decl(&self, s: Sym) -> Decl {
         let d = &self.syms[s];
@@ -880,8 +876,13 @@ impl World {
     }
     /// Sets the order in memory of all matrices in an array type.
     fn with_layout(&mut self, ty: TermId, mode: u64) -> TermId {
-        let Term::Ref { sym, args } = self.terms.get(ty) else {
-            return ty;
+        let (sym, args) = match self.terms.get(ty) {
+            Term::Ref { sym, args } => (sym, args),
+            Term::Norm { signed, ty } => {
+                let ty = self.with_layout(ty, mode);
+                return self.terms.add(Term::Norm { signed, ty });
+            }
+            _ => return ty,
         };
         let mut a = List::from(self.terms.list(args));
         if sym == self.known.matrix && a.len() == 4 {

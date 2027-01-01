@@ -80,6 +80,11 @@ impl Ast {
     pub fn has(&self, d: DeclId, w: Word) -> bool {
         self.mods(d).iter().any(|m| m.kind == ModKind::Word(w))
     }
+    /// Whether the value of a variable also says its type, as in `let x = 1`.
+    pub fn is_inferred(&self, d: DeclId) -> bool {
+        let ty = self.decls[d].ty;
+        ty.is_none_or(|e| self.exprs[e] == Expr::InferredType)
+    }
     /// The attribute with this name.
     pub fn attr(&self, d: DeclId, name: Name) -> Option<&Modifier> {
         self.mods(d)

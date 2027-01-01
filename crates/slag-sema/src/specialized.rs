@@ -136,15 +136,27 @@ impl World {
                 Some(_) => "a specialization constant",
                 None => "a push constant",
             };
-            let d = Diag::error(
-                31219,
-                span,
-                text!("the host sets '{name}', which is {what}, so it cannot be 'static'"),
-            );
-            self.diags.push(d.help("remove 'static'"));
+            let d = match ast.has(d, Word::Static) && !ast.is_inferred(d) {
+                true => Diag::error(
+                    31219,
+                    span,
+                    text!("the host sets '{name}', which is {what}, so it cannot be 'static'"),
+                )
+                .help("remove 'static'"),
+                // Upstream overlooks the attribute here.
+                false => Diag::warning(
+                    31219,
+                    span,
+                    text!("the shader sets '{name}' itself, so it is not {what}"),
+                )
+                .help("remove the attribute, or let the host set the variable by removing the word that makes it 'static'"),
+            };
+            self.diags.push(d);
         }
     }
     /// Reports a value that a push constant has in the source, because nobody would ever see it.
+    ///
+    /// Upstream overlooks it where the value also says the type.
     pub(crate) fn check_pushed(&mut self, s: Sym) -> Res<()> {
         let ast = self.ast_of(s);
         let data = &self.syms[s];
@@ -170,8 +182,17 @@ impl World {
         let what = text!(
             "'{name}' is a push constant that the host sets, so it cannot have an initial value"
         );
-        self.diags
-            .push(Diag::error(number, self.syms[s].span, what).help("remove the value"));
+        let d = match ast.is_inferred(d) {
+            false => Diag::error(number, self.syms[s].span, what).help("remove the value"),
+            true => {
+                let what = text!(
+                    "'{name}' is a push constant that the host sets, so its initial value does nothing"
+                );
+                Diag::warning(number, self.syms[s].span, what)
+                    .help("write the type of the variable, and remove the value")
+            }
+        };
+        self.diags.push(d);
         Ok(())
     }
 }

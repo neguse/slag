@@ -314,3 +314,17 @@ fn a_host_that_asks_for_the_code_of_the_interpreter_is_told_what_to_ask_for() {
         "{page}"
     );
 }
+
+/// Upstream overlooks the value where it also says the type, and lets every thread write it.
+#[test]
+fn a_shared_variable_without_a_type_starts_with_its_value() {
+    let outside = "groupshared let fixed = float2(1, 2); groupshared var count = 5; \
+        static const int start = 3; groupshared var later = count + start;";
+    let inside = "GroupMemoryBarrierWithGroupSync(); InterlockedAdd(count, 1); \
+        GroupMemoryBarrierWithGroupSync(); \
+        if (id.x == 0) printf(\"%g %d %d\\n\", fixed.x + fixed.y, count, later);";
+    let source = program(outside, "4, 1, 1", inside);
+    for lang in [Lang::Interp, Lang::Spirv, Lang::Hlsl, Lang::Metal] {
+        assert_eq!(run_for(lang, &source).as_deref(), Ok("3 9 8\n"), "{lang:?}");
+    }
+}

@@ -140,3 +140,24 @@ fn words_before_labels_and_statements() {
         change_nothing(&source, "[nonsense]", "E31000");
     }
 }
+
+/// To upstream, the order of a matrix belongs to the type only where the type follows the word.
+#[test]
+fn the_order_of_a_matrix_before_other_types() {
+    let source = format!("@ var g : float; {MAIN} {{ o[0] = g; }}");
+    change_nothing(&source, "row_major column_major", "E39026");
+    change_nothing(
+        &source.replace("var", "let"),
+        "row_major column_major",
+        "E39026",
+    );
+    let (first, _) = compiled(&format!(
+        "unorm column_major float4x4 g; {MAIN} {{ o[0] = g[0][1]; }}"
+    ));
+    let (last, _) = compiled(&format!(
+        "column_major unorm float4x4 g; {MAIN} {{ o[0] = g[0][1]; }}"
+    ));
+    let (other, _) = compiled(&format!("unorm float4x4 g; {MAIN} {{ o[0] = g[0][1]; }}"));
+    assert_eq!(first, last);
+    assert_ne!(first, other);
+}

@@ -288,7 +288,8 @@ impl Expansion {
         }
         self.globals.insert(key, g);
         // What a block has in that place is the name of its variable.
-        let has_start = data.kind != Kind::Block && (is_special || kind == GlobalKind::Static);
+        let has_start = data.kind != Kind::Block
+            && (is_special || matches!(kind, GlobalKind::Static | GlobalKind::Shared));
         if has_start && w.starts_early(sym)? {
             self.starts.push(crate::Start {
                 global: g,

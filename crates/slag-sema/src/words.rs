@@ -128,16 +128,28 @@ impl World {
         }
     }
     /// Reports a value for memory that all threads of a group share, which none of them could write first.
+    ///
+    /// Upstream overlooks it where the value says the type, and every thread writes it then.
     fn check_shared_value(&mut self, ast: &Ast, d: DeclId) {
         let decl = &ast.decls[d];
         if decl.init.is_none() || decl.kind == DeclKind::Param || !ast.has(d, Word::GroupShared) {
             return;
         }
         let name = self.name(decl.name);
-        let what = text!("'{name}' is 'groupshared', so it cannot have an initial value");
         let help = "remove the value, and let one thread write it before 'GroupMemoryBarrierWithGroupSync()'";
-        self.diags
-            .push(Diag::error(30623, decl.name_span, what).help(help));
+        let d = match ast.is_inferred(d) {
+            false => {
+                let what = text!("'{name}' is 'groupshared', so it cannot have an initial value");
+                Diag::error(30623, decl.name_span, what)
+            }
+            true => {
+                let what = text!(
+                    "'{name}' is 'groupshared', so each thread writes its initial value again when it starts"
+                );
+                Diag::warning(30623, decl.name_span, what)
+            }
+        };
+        self.diags.push(d.help(help));
     }
     /// Reports a `cbuffer` that would be a variable, although only the host can say where it is.
     fn check_static_buffer(&mut self, ast: &Ast, d: DeclId) {
@@ -162,20 +174,32 @@ impl World {
     /// Reports `row_major` and `column_major` before a type without matrices.
     pub(crate) fn check_matrix_words(&mut self, cx: GenericsId, ast: &Ast, d: DeclId, ty: TermId) {
         // Other declarations cannot have the words at all.
-        if !matches!(ast.decls[d].kind, DeclKind::Var | DeclKind::Func) {
+        let decl = &ast.decls[d];
+        if !matches!(decl.kind, DeclKind::Var | DeclKind::Let | DeclKind::Func) {
             return;
         }
+        // To upstream the word is a part of the type only where the type follows it.
+        let severity = match decl.is_modern {
+            true => Severity::Warning,
+            false => Severity::Error,
+        };
         for m in ast.mods(d) {
-            self.check_matrix_word(cx, m, ty);
+            self.check_matrix_word(cx, m, ty, severity);
         }
     }
-    pub(crate) fn check_matrix_word(&mut self, cx: GenericsId, m: &Modifier, ty: TermId) {
+    pub(crate) fn check_matrix_word(
+        &mut self,
+        cx: GenericsId,
+        m: &Modifier,
+        ty: TermId,
+        severity: Severity,
+    ) {
         let ModKind::Word(w @ (Word::RowMajor | Word::ColumnMajor)) = m.kind else {
             return;
         };
-        let mut elem = ty;
+        let mut elem = self.plain_type(ty);
         while let Some((e, _)) = self.as_array(elem) {
-            elem = e;
+            elem = self.plain_type(e);
         }
         if elem.is_error() || self.as_matrix(elem).is_some() {
             return;
@@ -189,8 +213,8 @@ impl World {
             w.text(),
             self.show_there(cx, elem)
         );
-        self.diags
-            .push(Diag::error(39026, m.span, what).help(help).fix(m.span, ""));
+        let d = Diag::new(severity, Code::upstream(39026), m.span, what);
+        self.diags.push(d.help(help).fix(m.span, ""));
     }
     /// Reports a word that means nothing before a declaration, as a warning if upstream lets it through.
     ///

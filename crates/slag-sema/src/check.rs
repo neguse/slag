@@ -1926,7 +1926,7 @@ impl<'w> Fx<'w> {
         self.refuse_words(mods);
         let mut t = self.type_expr(base)?;
         for m in List::from(self.ast.mods.slice(mods)) {
-            self.w.check_matrix_word(self.cx, &m, t);
+            self.w.check_matrix_word(self.cx, &m, t, Severity::Error);
             if let ModKind::Word(w) = m.kind {
                 t = self.w.with_word(t, w);
             }
