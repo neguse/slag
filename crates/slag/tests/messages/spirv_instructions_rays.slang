@@ -1,7 +1,7 @@
 // targets: spirv glsl
 // What rays and shaders give back stays in variables of its own, and a parameter with 'inout' is a copy.
-layout(location = 0) rayPayloadEXT float4 color;
-layout(location = 1) callableDataEXT float light;
+layout(location = 0) rayPayloadEXT static float4 color;
+layout(location = 1) callableDataEXT static float light;
 
 [[vk::spirv_instruction(4446)]]
 void ask(uint shader, inout float light);

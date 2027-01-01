@@ -3,8 +3,8 @@ struct Bare {}
 RaytracingAccelerationStructure scene;
 Texture2D<float4> tex;
 RWStructuredBuffer<uint4> c;
-layout(location = 0) rayPayloadEXT float4 color;
-layout(location = 1) callableDataEXT float light;
+layout(location = 0) rayPayloadEXT static float4 color;
+layout(location = 1) callableDataEXT static float light;
 [shader("raygeneration")] void start() {
   uint n = c[0].x; int k = c[0].y; float t = n; float2 v = t; float3 o = t; uint64_t big = n; float4 own;
   HitObject hit = HitObject::MakeNop(); Bare bare;

@@ -281,7 +281,7 @@ impl World {
                     continue;
                 }
                 (ModKind::Layout, _) => {
-                    self.check_layout(ast, d, m);
+                    self.check_layout(unit, ast, d, m);
                     continue;
                 }
                 (ModKind::Word(Word::ConstExpr), DeclKind::Param) => continue,

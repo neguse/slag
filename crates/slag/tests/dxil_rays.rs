@@ -253,7 +253,7 @@ fn a_hit_stands_for_no_ray_until_it_gets_one() {
 #[test]
 fn hits_and_variables_that_go_to_other_shaders_do_not_disturb_each_other() {
     let source = "
-layout(location = 0) rayPayloadEXT float4 color;
+layout(location = 0) rayPayloadEXT static float4 color;
 RWStructuredBuffer<uint> results;
 [shader(\"raygeneration\")] void run() { HitObject hit; color = results[1]; results[0] = hit.IsNop(); }";
     let code = accepted(source, Stage::RayGeneration, 0);

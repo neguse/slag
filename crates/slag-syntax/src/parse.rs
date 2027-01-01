@@ -356,7 +356,11 @@ impl<'a, 'b> Parser<'a, 'b> {
         root
     }
 
-    fn finish(self) -> Result<(Ast, Place), Stop> {
+    fn finish(mut self) -> Result<(Ast, Place), Stop> {
+        for d in self.ast.decls.ids() {
+            let count = self.ast.decls[d].mods.len();
+            self.ast.overlook_words(d, count, false, self.options.glsl);
+        }
         for d in self.found {
             self.cx.diags.push(d);
         }

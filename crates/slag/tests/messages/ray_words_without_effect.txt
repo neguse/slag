@@ -1,0 +1,144 @@
+warning[E31002]: '[__vulkanRayPayload]' has no meaning here
+ --> ray_words_without_effect.slang:7:2
+  |
+7 | [__vulkanRayPayload(1)] Light sun;
+  |  ^^^^^^^^^^^^^^^^^^
+  |
+help: write 'static' as well, or remove it if the host sets the variable
+
+warning[E31201]: 'rayPayloadEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a global variable
+ --> ray_words_without_effect.slang:8:22
+  |
+8 | layout(location = 2) rayPayloadEXT float4 lamp;
+  |                      ^^^^^^^^^^^^^
+  |
+help: write 'static' as well, or remove it if the host sets the variable
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a global variable
+ --> ray_words_without_effect.slang:9:1
+  |
+9 | hitAttributeEXT float2 place;
+  | ^^^^^^^^^^^^^^^
+  |
+help: write 'static' as well, or remove it if the host sets the variable
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a global variable
+  --> ray_words_without_effect.slang:10:1
+   |
+10 | hitAttributeEXT ConstantBuffer<Light> lights;
+   | ^^^^^^^^^^^^^^^
+   |
+help: write 'static' as well, or remove it if the host sets the variable
+
+warning[E31002]: '[__vulkanCallablePayload]' has no meaning here
+  --> ray_words_without_effect.slang:11:2
+   |
+11 | [__vulkanCallablePayload] cbuffer Frame { float time; }
+   |  ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a field
+  --> ray_words_without_effect.slang:14:5
+   |
+14 |     hitAttributeEXT float2 place;
+   |     ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31002]: '[__vulkanHitObjectAttributes]' has no meaning here
+  --> ray_words_without_effect.slang:15:6
+   |
+15 |     [__vulkanHitObjectAttributes] float angle;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a property
+  --> ray_words_without_effect.slang:16:5
+   |
+16 |     hitAttributeEXT property float half { get { return angle / 2; } }
+   |     ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a function
+  --> ray_words_without_effect.slang:18:1
+   |
+18 | hitAttributeEXT float bright(hitAttributeEXT float2 a, [__vulkanRayPayload] inout Light b) {
+   | ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a parameter
+  --> ray_words_without_effect.slang:18:30
+   |
+18 | hitAttributeEXT float bright(hitAttributeEXT float2 a, [__vulkanRayPayload] inout Light b) {
+   |                              ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31002]: '[__vulkanRayPayload]' has no meaning here
+  --> ray_words_without_effect.slang:18:57
+   |
+18 | hitAttributeEXT float bright(hitAttributeEXT float2 a, [__vulkanRayPayload] inout Light b) {
+   |                                                         ^^^^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: 'hitAttributeEXT' is about 'static' variables, which the stages of ray tracing exchange, so it does nothing at a variable of a function
+  --> ray_words_without_effect.slang:19:5
+   |
+19 |     hitAttributeEXT float c = a.x;
+   |     ^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31002]: '[__vulkanRayPayload]' has no meaning here
+  --> ray_words_without_effect.slang:20:6
+   |
+20 |     [__vulkanRayPayload] Light d = b;
+   |      ^^^^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: '__global' is about variables outside of functions and types, so it does nothing at a field
+  --> ray_words_without_effect.slang:26:14
+   |
+26 | struct Sum { __global float part; }
+   |              ^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: '__global' is about variables outside of functions and types, so it does nothing at a parameter
+  --> ray_words_without_effect.slang:27:10
+   |
+27 | void add(__global float x) { __global float y = x; total += y; }
+   |          ^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: '__global' is about variables outside of functions and types, so it does nothing at a variable of a function
+  --> ray_words_without_effect.slang:27:30
+   |
+27 | void add(__global float x) { __global float y = x; total += y; }
+   |                              ^^^^^^^^
+   |
+help: remove it
+
+warning[E31201]: '__global' is about variables outside of functions and types, so it does nothing at a constant buffer
+  --> ray_words_without_effect.slang:28:1
+   |
+28 | __global cbuffer Other { float other; }
+   | ^^^^^^^^
+   |
+help: remove it
+
+error[E31201]: '__global' is about variables outside of functions and types, so it is not allowed at a function
+  --> ray_words_without_effect.slang:29:1
+   |
+29 | __global void nothing() {}
+   | ^^^^^^^^
+   |
+help: remove it
+

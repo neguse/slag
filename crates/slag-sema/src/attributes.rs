@@ -10,7 +10,7 @@ use crate::spirv_asm::nearest;
 use crate::world::*;
 use slag_base::{Diag, Diags, List, Severity, Span, Text, text};
 use slag_ir::{Lanes, Sym, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Stmt, StmtId};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Stmt, StmtId, Word, WordPlace};
 
 // What an attribute can stand at. A place can be several of these.
 const FUNCTION: u16 = 1;
@@ -302,18 +302,12 @@ impl World {
                 }
                 match rule.0 {
                     name if ray_attribute(name).is_some() => {
-                        let is_outside =
-                            matches!(around, None | Some(DeclKind::Module | DeclKind::Namespace));
-                        if !is_outside || !matches!(kind, DeclKind::Var | DeclKind::Let) {
-                            let (name, place) = self.name_of_attribute(m);
-                            let what = text!(
-                                "'[{name}]' at anything but a variable outside of functions and types"
-                            );
-                            self.diags.push(Diag::unsupported(
-                                place,
-                                what,
-                                "declare the variable outside of functions and types",
-                            ));
+                        let place = WordPlace::of(ast, d, self.units[unit].options.glsl);
+                        if !place.allows(Word::HitAttribute) {
+                            let (name, at) = self.name_of_attribute(m);
+                            let what = text!("'[{name}]' has no meaning here");
+                            let d = Diag::warning(31002, at, what);
+                            self.diags.push(d.help(place.help(Word::HitAttribute)));
                         }
                     }
                     "patchconstantfunc" => self.check_patch_function(unit, ast, d, m)?,

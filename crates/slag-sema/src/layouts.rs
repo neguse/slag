@@ -6,9 +6,9 @@ use crate::glsl::ray_space;
 use crate::threads::ThreadCount;
 use crate::tree::NodeKind;
 use crate::world::*;
-use slag_base::{Code, Diag, Name, Severity, Span, text};
+use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
 use slag_ir::{Format, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, DeclKind, ExprId, ModKind, Modifier, Word};
+use slag_syntax::{Ast, DeclId, DeclKind, ExprId, ModKind, Modifier, Word, WordPlace};
 
 /// Words that take a number.
 const WITH_NUMBER: [&str; 13] = [
@@ -61,7 +61,7 @@ fn direction(word: &str) -> Option<(usize, bool)> {
 
 impl World {
     /// Reports a word of `layout(...)` that nobody would take notice of.
-    pub(crate) fn check_layout(&mut self, ast: &Ast, d: DeclId, m: &Modifier) {
+    pub(crate) fn check_layout(&mut self, unit: UnitId, ast: &Ast, d: DeclId, m: &Modifier) {
         let word = self.names.get(m.name);
         let at = Span::at(m.span.start, word.len());
         const PLACES: [&str; 3] = ["push_constant", "shaderRecordNV", "shaderRecordEXT"];
@@ -82,8 +82,15 @@ impl World {
         let is_number = WITH_NUMBER.contains(&word);
         let found = if m.args.is_empty() {
             // Some words stand behind the parentheses.
-            let is_known = ALONE.contains(&word) || ray_space(word).is_some();
-            if is_known || Format::from_name(word).is_some() {
+            if ray_space(word).is_some() {
+                let place = WordPlace::of(ast, d, self.units[unit].options.glsl);
+                if !place.allows(Word::HitAttribute) {
+                    let word = Text::from(word);
+                    self.misplaced_word(&word, Word::HitAttribute, at, place, true);
+                }
+                return;
+            }
+            if ALONE.contains(&word) || Format::from_name(word).is_some() {
                 return;
             }
             match is_number {

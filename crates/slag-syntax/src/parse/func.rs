@@ -456,21 +456,8 @@ impl Parser<'_, '_> {
             self.ast.decls[ty].mods = self.ast.mods.extend(own.iter().copied());
         }
         for i in first..self.members.len() {
-            self.overlook_words(self.members[i], count, true);
-        }
-    }
-
-    /// Takes the meaning from those of the first `count` modifiers of a declaration that upstream overlooks there.
-    pub(super) fn overlook_words(&mut self, d: DeclId, count: usize, is_shared: bool) {
-        let place = WordPlace::of(&self.ast, d, self.options.glsl);
-        for m in self.ast.decls[d].mods.iter().take(count) {
-            let m = &mut self.ast.mods[m];
-            if let ModKind::Word(w) = m.kind
-                && !place.allows(w)
-                && place.overlooks(w, is_shared)
-            {
-                m.kind = ModKind::Idle(w);
-            }
+            self.ast
+                .overlook_words(self.members[i], count, true, self.options.glsl);
         }
     }
 

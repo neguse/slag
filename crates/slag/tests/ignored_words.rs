@@ -35,6 +35,8 @@ fn change_nothing(source: &str, words: &str, warning: &str) {
     }
 }
 
+const MAIN: &str = "[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint i : SV_GroupIndex)";
+
 const ANYWHERE: &str = "__exported inline __prefix __postfix";
 const PASSING: &str = "in out inout __ref __constref __borrow";
 const MEMORY: &str = "volatile restrict readonly writeonly";
@@ -72,4 +74,47 @@ fn words_before_several_global_variables() {
     [shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = x.a; }";
     change_nothing(source, ANYWHERE, "E31201");
     change_nothing(source, "override", "E31201");
+}
+
+/// Only `static` variables belong to the program, so the others stay what they are.
+#[test]
+fn words_of_ray_tracing_without_static() {
+    let attributes = "[__vulkanRayPayload] [__vulkanRayPayload(1)] [__vulkanCallablePayload] [__vulkanHitObjectAttributes] \
+        [__vulkanHitAttributes]";
+    let sources = [
+        format!(
+            "struct S {{ @ float x; float y; }}; {MAIN} {{ S s; s.x = i; s.y = 2; o[0] = s.x + sizeof(S); }}"
+        ),
+        format!(
+            "struct S {{ int a; @ property int p {{ get {{ return a; }} }} }}; {MAIN} {{ S s; s.a = i; o[0] = s.p; }}"
+        ),
+        format!("struct S {{ float a; }}; @ ConstantBuffer<S> b; {MAIN} {{ o[0] = b.a; }}"),
+        format!("@ cbuffer C {{ float x; }} {MAIN} {{ o[0] = x; }}"),
+        format!("float f(@ float x) {{ return x * x; }} {MAIN} {{ o[0] = f(i); }}"),
+        format!("{MAIN} {{ @ float x = i; x += 1; o[0] = x; }}"),
+    ];
+    for source in sources {
+        change_nothing(&source, "hitAttributeEXT", "E31201");
+        if !source.contains("property") {
+            change_nothing(&source, attributes, "E31002");
+        }
+    }
+    let source = format!("@ float x; {MAIN} {{ o[0] = x; }}");
+    change_nothing(&source, "hitAttributeEXT", "E31201");
+    change_nothing(&source, attributes, "E31002");
+}
+
+#[test]
+fn the_word_for_global_variables_at_others() {
+    let sources = [
+        format!(
+            "struct S {{ @ float x; float y; }}; {MAIN} {{ S s; s.x = i; s.y = 2; S t = s; t.x = 5; o[0] = s.x + t.x; }}"
+        ),
+        format!("float f(@ float x) {{ return x * x; }} {MAIN} {{ o[0] = f(i); }}"),
+        format!("{MAIN} {{ @ float x = i; x += 1; o[0] = x; }}"),
+        format!("cbuffer C {{ @ float x; float y; }}; {MAIN} {{ o[0] = x + y; }}"),
+    ];
+    for source in sources {
+        change_nothing(&source, "__global", "E31201");
+    }
 }

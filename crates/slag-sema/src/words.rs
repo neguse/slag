@@ -21,7 +21,7 @@ impl World {
     fn group_of(&self, m: &Modifier) -> Option<Group> {
         use Word::*;
         let w = match m.kind {
-            ModKind::Word(w) => w,
+            ModKind::Word(w) | ModKind::Idle(w) => w,
             ModKind::Attribute if m.name == self.attrs.unscoped => EnumClass,
             ModKind::Attribute => {
                 let name = self.names.get(m.name);
@@ -61,8 +61,10 @@ impl World {
                 && !place.allows(w)
             {
                 let is_idle = m.kind == ModKind::Idle(w) && place.overlooks(w, true);
-                self.misplaced_word(w, m.span, place, is_idle);
-                continue;
+                self.misplaced_word(w.text(), w, m.span, place, is_idle);
+                if !is_idle {
+                    continue;
+                }
             }
             if place.text().is_none() || is_about_this(ast, d, m) {
                 continue;
@@ -191,14 +193,23 @@ impl World {
             .push(Diag::error(39026, m.span, what).help(help).fix(m.span, ""));
     }
     /// Reports a word that means nothing before a declaration, as a warning if upstream lets it through.
-    fn misplaced_word(&mut self, w: Word, at: Span, place: WordPlace, is_idle: bool) {
+    ///
+    /// `w` is the word, or one that is about the same.
+    pub(crate) fn misplaced_word(
+        &mut self,
+        written: &str,
+        w: Word,
+        at: Span,
+        place: WordPlace,
+        is_idle: bool,
+    ) {
         let (severity, is) = match is_idle {
             true => (Severity::Warning, "does nothing"),
             false => (Severity::Error, "is not allowed"),
         };
         let about = About::of(w).map_or("is about declarations", About::text);
         let what = place.text().unwrap_or("this declaration");
-        let what = text!("'{}' {about}, so it {is} at {what}", w.text());
+        let what = text!("'{written}' {about}, so it {is} at {what}");
         let d = Diag::new(severity, Code::upstream(31201), at, what);
         self.diags.push(d.help(place.help(w)).fix(at, ""));
     }
@@ -206,7 +217,7 @@ impl World {
     pub(crate) fn report_both(&mut self, first: &Modifier, last: &Modifier) {
         let name = |m: &Modifier| match m.kind {
             ModKind::Attribute => text!("'[{}]'", self.name(m.name)),
-            ModKind::Word(w) => text!("'{}'", w.text()),
+            ModKind::Word(w) | ModKind::Idle(w) => text!("'{}'", w.text()),
             _ => text!("'{}'", self.name(m.name)),
         };
         let (a, b) = (name(first), name(last));

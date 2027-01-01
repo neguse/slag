@@ -55,7 +55,7 @@ fn is_exchanged(ast: &Ast, d: DeclId) -> bool {
 impl World {
     /// The memory that a variable is in when the stages of ray tracing exchange it.
     pub fn ray_space(&self, s: Sym) -> Option<Space> {
-        // The words make each such variable `static`, because no host provides it.
+        // Each such variable is `static`, because no host provides it.
         if self.kind(s) != Kind::Global || !self.has(s, flag::STATIC) {
             return None;
         }

@@ -19,8 +19,11 @@ pub enum About {
     Memory,
     /// The same for the words that parts of such memory can have as well.
     Coherence,
+    /// Variables that the stages of ray tracing exchange.
+    Rays,
     Functions,
     Methods,
+    Globals,
     Variables,
     /// Variables and functions.
     Values,
@@ -43,9 +46,11 @@ impl About {
             GroupShared => About::Group,
             Volatile | Restrict | ReadOnly | WriteOnly => About::Memory,
             Coherent | GloballyCoherent => About::Coherence,
+            HitAttribute => About::Rays,
             Inline | Prefix | Postfix => About::Functions,
             Override => About::Methods,
-            Global | RowMajor | ColumnMajor | Shared => About::Variables,
+            Global => About::Globals,
+            RowMajor | ColumnMajor | Shared => About::Variables,
             Const | ConstExpr | Static | Precise | HighP | MediumP | LowP => About::Values,
             Dyn => About::Interfaces,
             Exported => About::Imports,
@@ -62,8 +67,10 @@ impl About {
             About::Memory | About::Coherence => {
                 "is about memory that other threads see at the same time"
             }
+            About::Rays => "is about 'static' variables, which the stages of ray tracing exchange",
             About::Functions => "is about functions",
             About::Methods => "is about methods of types",
+            About::Globals => "is about variables outside of functions and types",
             About::Variables => "is about variables",
             About::Values => "is about variables and functions",
             About::Interfaces => "is about interfaces and variables whose type is one",
@@ -143,6 +150,11 @@ impl WordPlace {
             About::Memory => is_block(self.kind) || is_global || is_param && w != Word::Volatile,
             About::Coherence => is_block(self.kind) || self.is_plain_variable() && !self.is_local(),
             About::Interfaces => self.kind == DeclKind::Interface || self.is_variable(),
+            // Elsewhere the host provides what is not `static`. In GLSL such a word is enough.
+            About::Rays => {
+                let is_own = self.is_static || self.is_glsl && self.is_global();
+                self.is_plain_variable() && is_own || !is_known
+            }
             _ if !is_known => true,
             About::Passing => is_param || is_global,
             About::Reference => is_param,
@@ -156,6 +168,7 @@ impl WordPlace {
             About::Methods => {
                 self.is_function() && self.is_in_type() && self.kind != DeclKind::Subscript
             }
+            About::Globals => self.is_plain_variable() && self.is_global(),
             About::Variables => self.is_variable(),
             About::Values => self.is_variable() || self.is_function(),
             About::Imports => false,
@@ -170,6 +183,9 @@ impl WordPlace {
             Word::RowMajor | Word::ColumnMajor if matches!(self.kind, Struct | Class | Enum) => {
                 true
             }
+            // Upstream reads it like an attribute without a place of its own.
+            Word::HitAttribute => true,
+            Word::Global if self.is_variable() => true,
             // Other checks find the word in spite of that, among the members of a type and at a value.
             Word::Override if self.is_in_type() => false,
             Word::GroupShared if self.has_value => false,
@@ -222,6 +238,9 @@ impl WordPlace {
             Some(About::Memory | About::Coherence) if self.is_variable() && self.is_in_type() => {
                 "write it at a resource outside of the type"
             }
+            Some(About::Rays) if self.is_plain_variable() && self.is_global() => {
+                "write 'static' as well, or remove it if the host sets the variable"
+            }
             Some(About::Interfaces) => {
                 "write it before an interface or before the type of a variable"
             }
@@ -232,6 +251,28 @@ impl WordPlace {
                 "write it before the matrices that it is about"
             }
             _ => "remove it",
+        }
+    }
+}
+
+impl Ast {
+    /// Takes the meaning from those of the first `count` modifiers of a declaration that upstream overlooks there.
+    pub(crate) fn overlook_words(
+        &mut self,
+        d: DeclId,
+        count: usize,
+        is_shared: bool,
+        is_glsl: bool,
+    ) {
+        let place = WordPlace::of(self, d, is_glsl);
+        for m in self.decls[d].mods.iter().take(count) {
+            let m = &mut self.mods[m];
+            if let ModKind::Word(w) = m.kind
+                && !place.allows(w)
+                && place.overlooks(w, is_shared)
+            {
+                m.kind = ModKind::Idle(w);
+            }
         }
     }
 }

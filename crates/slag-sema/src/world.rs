@@ -1276,9 +1276,8 @@ impl World {
         for m in ast.mods(d) {
             let word = match m.kind {
                 ModKind::Word(w) => match w {
-                    // The stages of ray tracing exchange such a variable, so no host provides it.
-                    // `__global` says the same outside of types, also where `static` would mean that no other file sees it.
-                    Word::Static | Word::HitAttribute | Word::Global => flag::STATIC,
+                    // `__global` says the same, also where `static` would mean that no other file sees it.
+                    Word::Static | Word::Global => flag::STATIC,
                     Word::Extern => flag::EXTERN,
                     Word::Export => flag::EXPORT,
                     Word::Private => flag::PRIVATE,
@@ -1297,16 +1296,6 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
                 ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
                 ModKind::Attribute if m.name == self.attrs.by_ref => flag::BY_REF,
-                ModKind::Attribute => match crate::glsl::ray_attribute(self.names.get(m.name)) {
-                    Some(_) => flag::STATIC,
-                    None => 0,
-                },
-                ModKind::Layout if m.args.is_empty() => {
-                    match crate::glsl::ray_space(self.names.get(m.name)) {
-                        Some(_) => flag::STATIC,
-                        None => 0,
-                    }
-                }
                 _ => 0,
             };
             // Of several words about `this` the first one counts. The others are reported.
@@ -1316,6 +1305,10 @@ impl World {
         }
         let decl = &ast.decls[d];
         let options = &self.units[unit].options;
+        // The stages of ray tracing exchange such a variable, so no host provides it. Outside of GLSL it also needs the word.
+        if options.glsl && self.ray_space_of(ast, d).is_some() {
+            f |= flag::STATIC;
+        }
         let is_silent = || {
             f & (RECEIVER | flag::STATIC) == 0
                 && !ast
