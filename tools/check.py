@@ -234,7 +234,7 @@ STEPS = [
         "which types convert, and which types operators and functions take, against what upstream has answered",
         [
             "cargo build --release -p slag-cli",
-            "{python} tools/tables.py --slagc {target}/release/slagc --table conversions,operators,functions",
+            "{python} tools/tables.py --slagc {target}/release/slagc",
         ],
         # The names of the functions are in it.
         needs=("SLAG_UPSTREAM_LIBRARY",),

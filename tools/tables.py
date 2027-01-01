@@ -10,7 +10,7 @@ There are these tables:
 
 {tables}
 
-`conformance/tables.tsv` keeps what upstream says, because asking it takes ten times as long as asking slag.
+`conformance/tables.tsv` keeps what upstream says, because asking it takes much longer than asking slag.
 `--ask-upstream` asks it again and writes that file, which is needed for new questions and for a new version of upstream.
 It uses the compiler in the folder SLANG_BIN if no other is given, and it also shows why upstream refuses what slag accepts.
 
@@ -50,10 +50,14 @@ TABLES = {m.__name__.split(".")[1]: m for m in (conversions, operators, function
 # docs/scope.md leaves out programs for the host, and docs/conformance.md has a row for each of the others that a program can contain.
 KNOWN = {
     r"^(conversions|operators): .*\bNativeString\b": "only programs for the host have the type `NativeString`",
-    r'^conversions: .* \| (String|(String|"text") \| void\*)$': "only programs for the host make a `String` of another value, or take its address",
+    r'^conversions: .* \| (String|(String|"text") \| void\*)$|^attributes: .* \| RootSignature\(\{ 1 \}\)$': "only programs for the host make a `String` of another value, or take its address",
     r"^conversions: ((assign|return) \| \{.*\}|same type \| (float|int)\[\]) \| (float|int)\[\]$": "upstream makes wrong code of an array without a length",
     r"^operators: ~a \| 1\.5[hl]?$": "upstream changes the sign of a written number, and refuses `~` for a variable",
     r"^functions: (copysign_(half|float|double)|_WaveCountBits) \|": "these functions are parts of others in upstream's library, and no known program calls them",
+    r"^(words|attributes): .* \| \[?ValueTypeOnly\b": "the release of upstream does not know this attribute, and the pinned source refuses it as well",
+    r"^words: global constant buffer \| __global$": "upstream writes code that no validator accepts",
+    r"^words: value parameter \| [us]norm$": "upstream refuses every use of such a parameter",
+    r"^attributes: .* \| PrimalSubstitute\((int|S1)\)$": "upstream overlooks an attribute that names a type in the place of a function",
 }
 FILE = "questions.slang"
 # A parser that has not understood a question goes on somewhere behind it. This stands there, so that the next question is not blamed.
