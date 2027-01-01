@@ -96,7 +96,6 @@ TESTS = {
 # Causes that are mistakes of other tools. They come back with other numbers, so they stand apart in the table.
 # Only what a test cannot tell by itself belongs here, because nobody looks at these programs any more.
 KNOWN = {
-    r"edges-libvulkan_lvp-": "lavapipe leaves a loop with two ways out by the wrong one, or ends",
     r"Internal compiler error": "Apple's compiler ends with a mistake of its own",
 }
 # Causes that are always news, also in a test that has a rate: slag ends by itself or never, or a tool has not done its work.

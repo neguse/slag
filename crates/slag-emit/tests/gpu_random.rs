@@ -117,14 +117,40 @@ impl Machine {
             _ => lines.metal(new, &mut bound, &made, &String::from_utf8(code).unwrap()),
         }
         std::fs::write(&plan, lines.finish()).unwrap();
+        let mut outcome = self.judge(&plan, file, &mut bound, shader);
+        if outcome.is_err() && self.lang == Lang::Spirv {
+            let code = std::fs::read(&made).unwrap();
+            if let Some(other) = without_unrolling(&code) {
+                std::fs::write(&made, other).unwrap();
+                match self.judge(&plan, file, &mut bound, shader) {
+                    Ok(Outcome::Compared) => outcome = Ok(Outcome::Theirs),
+                    _ => std::fs::write(&made, code).unwrap(),
+                }
+            }
+        }
+        let outcome = outcome?;
+        for file in [made, plan] {
+            std::fs::remove_file(file).unwrap();
+        }
+        Ok(outcome)
+    }
+
+    /// Runs what a plan says, and compares what that leaves in the buffers with the interpreter.
+    fn judge(
+        &self,
+        plan: &Path,
+        file: &Path,
+        bound: &mut Bound,
+        shader: &Shader,
+    ) -> Result<Outcome, String> {
         let mut command = Command::new(&self.program);
-        let Some(ran) = finish(command.arg(&plan).args(&self.driver), file) else {
+        let Some(ran) = finish(command.arg(plan).args(&self.driver), file) else {
             return Err("the shader does not come to an end".into());
         };
-        let outcome = match ran.status.code() {
+        match ran.status.code() {
             Some(0) => {
                 let written = String::from_utf8(ran.stdout).unwrap();
-                read_back(&mut bound, &written);
+                read_back(bound, &written);
                 let got = bound.written();
                 let floats = shader.floats();
                 let mut wrong = differences(&[&shader.wanted], &got, floats);
@@ -133,19 +159,15 @@ impl Machine {
                     let flushed = shader.flushed();
                     wrong = differences(&[&shader.wanted, &flushed], &got, floats);
                 }
-                if !wrong.is_empty() {
-                    return Err(wrong);
+                match wrong.is_empty() {
+                    true => Ok(Outcome::Compared),
+                    false => Err(wrong),
                 }
-                Outcome::Compared
             }
             // The device does not have what the shader needs.
-            Some(4) => Outcome::Skipped,
-            _ => return Err(format!("{}\n{}", ran.status, said(&ran))),
-        };
-        for file in [made, plan] {
-            std::fs::remove_file(file).unwrap();
+            Some(4) => Ok(Outcome::Skipped),
+            _ => Err(format!("{}\n{}", ran.status, said(&ran))),
         }
-        Ok(outcome)
     }
 
     fn emit(&self, platform: &Platform, shader: &Shader) -> Result<Vec<u8>, String> {
@@ -202,6 +224,36 @@ fn validate(file: &Path) -> Result<(), String> {
         true => Ok(()),
         false => Err(said(&ran)),
     }
+}
+
+/// The same SPIR-V with the request at each loop not to unroll it.
+///
+/// This request never changes a result, so a machine that is only right with it contradicts itself, and the code is not to blame.
+/// But code that reads what nothing has set may have any result, and then it is. So there is nothing for code with an undefined value, or with a variable that starts without one.
+fn without_unrolling(code: &[u8]) -> Option<Vec<u8>> {
+    const UNDEF: u32 = 1;
+    const VARIABLE: u32 = 59;
+    const LOOP_MERGE: u32 = 246;
+    const DONT_UNROLL: u32 = 2;
+    // The storage classes that belong to the shader alone.
+    const OWN: [u32; 3] = [4, 6, 7];
+    let words = code.as_chunks().0.iter();
+    let mut words: Vec<u32> = words.map(|w| u32::from_le_bytes(*w)).collect();
+    let (mut at, mut loops) = (5, 0);
+    while at < words.len() {
+        let (op, len) = (words[at] & 0xffff, words[at] >> 16);
+        match op {
+            UNDEF => return None,
+            VARIABLE if len == 4 && OWN.contains(&words[at + 3]) => return None,
+            LOOP_MERGE => {
+                words[at + 3] = DONT_UNROLL;
+                loops += 1;
+            }
+            _ => {}
+        }
+        at += len as usize;
+    }
+    (loops > 0).then(|| words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
 /// Puts what a machine has left in its buffers into those of the interpreter.
