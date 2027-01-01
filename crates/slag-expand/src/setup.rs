@@ -1,7 +1,7 @@
 //! What the attributes of an entry point say about its stage.
 
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Code, Diag, List, Name, Severity, text};
+use slag_base::{Code, Diag, Diags, List, Name, Severity, text};
 use slag_ir::*;
 use slag_sema::{Res, World, attributes};
 
@@ -10,17 +10,13 @@ const NO_ROOM: Code = Code::own(804);
 
 impl Expansion {
     /// The argument of an attribute that is a number. It can depend on the generic arguments and on constants of other modules.
-    fn number_of(&mut self, w: &mut World, f: (Sym, ListId), attr: Name) -> Res<Option<u32>> {
-        self.number_at(w, f, attr, 0)
-    }
-    fn number_at(
+    fn number_of(
         &mut self,
         w: &mut World,
         (s, args): (Sym, ListId),
         attr: Name,
-        at: usize,
     ) -> Res<Option<u32>> {
-        let Some((v, place)) = w.attribute_number(s, attr, at)? else {
+        let Some((v, place)) = w.attribute_number(s, attr)? else {
             return Ok(None);
         };
         let v = w.fill(v, args)?;
@@ -278,11 +274,22 @@ impl Expansion {
         let Some(at) = w.attribute_place(f.0, attr) else {
             return Ok(Lanes::Any);
         };
+        let written = w.lane_numbers(f.0)?;
         let mut numbers = List::new();
-        while let Some(n) = self.number_at(w, f, attr, numbers.len())? {
-            numbers.push((i64::from(n), self.at));
+        for &(v, place) in written.iter() {
+            let v = w.fill(v, f.1)?;
+            if v.is_error() {
+                break;
+            }
+            self.at = place;
+            numbers.push((self.number(w, Some(v))?, place));
         }
-        let lanes = attributes::lanes(&numbers, at, &mut w.diags);
+        // What no argument changes has been checked already.
+        let is_told = written.iter().all(|&(v, _)| w.terms.as_int(v).is_some());
+        let lanes = match is_told {
+            true => attributes::lanes(&numbers, at, &mut Diags::new()),
+            false => attributes::lanes(&numbers, at, &mut w.diags),
+        };
         if lanes == Lanes::Any {
             return Ok(lanes);
         }

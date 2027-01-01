@@ -8,7 +8,7 @@ use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Word,
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Modifier, Word,
 };
 
 /// The number of `AddressSpace.GroupShared` in the library.
@@ -84,7 +84,9 @@ impl World {
     pub(crate) fn check_parameter_modifiers(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
         let unit = self.syms[s].unit;
         for &p in ast.members(ast.decls[d].params) {
-            for m in ast.mods(p).iter().filter(|m| m.kind == ModKind::Attribute) {
+            let is_attribute =
+                |m: &&Modifier| matches!(m.kind, ModKind::Attribute | ModKind::Unread);
+            for m in ast.mods(p).iter().filter(is_attribute) {
                 if let Some(c) = self.check_attribute(unit, ast, p, m)? {
                     Fx::for_attributes(self, unit, s)?.check_computed(p, c)?;
                 }

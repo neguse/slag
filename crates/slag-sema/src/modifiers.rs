@@ -5,7 +5,9 @@ use crate::check::Fx;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{Cap, Format, Need, Op, Scalar, Sym};
-use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, UnaryOp, Word};
+use slag_syntax::{
+    Ast, DeclId, DeclKind, Expr, ExprId, IntSuffix, ModKind, Modifier, UnaryOp, Word,
+};
 
 /// Words with which upstream's core library says that the compiler knows what a declaration means.
 const MAGIC: [&str; 6] = [
@@ -75,18 +77,50 @@ const NUMBERS: [(&str, Scalar); 12] = [
 /// The start of the name under which the program knows what such a struct is.
 const NUMBER: &str = "number ";
 
-/// The value of a number that is written out, perhaps with a sign.
-pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
-    let (e, sign) = match ast.exprs[e] {
-        Expr::Unary {
-            op: UnaryOp::Neg,
-            arg,
-        } => (arg, -1),
-        _ => (e, 1),
-    };
+/// A number that is written out, perhaps with signs before it.
+#[derive(Clone, Copy)]
+pub(crate) enum Written {
+    Int(i64),
+    Float(f64),
+}
+
+/// Reads a number where nothing has a value yet, so that no name and no calculation can stand there.
+///
+/// Like upstream, signs belong to the number, but parentheses are a calculation.
+pub(crate) fn written(ast: &Ast, e: ExprId) -> Option<Written> {
     match ast.exprs[e] {
-        Expr::Int(n, ..) => Some(i64::try_from(n).ok()? * sign),
+        Expr::Int(n, ..) => Some(i64::try_from(n).map_or(Written::Float(n as f64), Written::Int)),
+        Expr::Float(bits, _) => Some(Written::Float(f64::from_bits(bits))),
+        Expr::Unary { op, arg } => {
+            let n = written(ast, arg)?;
+            Some(match (op, n) {
+                (UnaryOp::Plus, n) => n,
+                (UnaryOp::Neg, Written::Int(n)) => Written::Int(n.wrapping_neg()),
+                (UnaryOp::Neg, Written::Float(x)) => Written::Float(-x),
+                (UnaryOp::BitNot, Written::Int(n)) => Written::Int(match is_unsigned(ast, arg) {
+                    true => i64::from(!(n as u32)),
+                    false => !n,
+                }),
+                _ => return None,
+            })
+        }
         _ => None,
+    }
+}
+
+/// Whether the number behind some signs is a `uint`.
+fn is_unsigned(ast: &Ast, e: ExprId) -> bool {
+    match ast.exprs[e] {
+        Expr::Unary { arg, .. } => is_unsigned(ast, arg),
+        Expr::Int(_, suffix, _) => suffix == IntSuffix::U,
+        _ => false,
+    }
+}
+
+pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
+    match written(ast, e)? {
+        Written::Int(n) => Some(n),
+        Written::Float(_) => None,
     }
 }
 
@@ -266,8 +300,10 @@ impl World {
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 // They have been checked at the type. Like upstream, nobody asks whether a variable could have them as well.
-                (ModKind::Attribute, _) if ast.decls[d].is_behind_type => continue,
-                (ModKind::Attribute, _) => {
+                (ModKind::Attribute | ModKind::Unread, _) if ast.decls[d].is_behind_type => {
+                    continue;
+                }
+                (ModKind::Attribute | ModKind::Unread, _) => {
                     computed.extend(self.check_attribute(unit, ast, d, m)?);
                     if m.name == self.attrs.require {
                         self.check_require(ast, m);

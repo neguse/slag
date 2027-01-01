@@ -68,7 +68,9 @@ impl World {
         if !word.is_some_and(|w| NUMBERED.contains(&w)) && ray_attribute(name).is_none() {
             return Ok(out);
         }
-        for &e in ast.args(m.args) {
+        // Like upstream, nobody looks at those that are too many.
+        let most = if name == "vk::binding" { 2 } else { 1 };
+        for &e in ast.args(m.args).iter().take(most) {
             out.push(match ast.exprs[e] {
                 Expr::Int(n, ..) => n as u32,
                 _ => self.fact(|w| w.number_at(s, e))?,

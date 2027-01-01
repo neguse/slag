@@ -1,4 +1,4 @@
-error[E31103]: a wave cannot have 64 lanes at least and 8 at most
+warning[E31103]: a wave cannot have 64 lanes at least and 8 at most, so only the first number counts
  --> wrong_ranges_of_waves.slang:6:15
   |
 6 | [WaveSize(64, 8)]
@@ -7,7 +7,7 @@ error[E31103]: a wave cannot have 64 lanes at least and 8 at most
   |
 help: write the smaller number first
 
-error[E31103]: a wave cannot have 24 lanes
+warning[E31103]: a wave cannot have 24 lanes, so only the first number counts
   --> wrong_ranges_of_waves.slang:11:14
    |
 11 | [WaveSize(8, 24)]
@@ -16,7 +16,7 @@ error[E31103]: a wave cannot have 24 lanes
    |
 help: write 4, 8, 16, 32, 64 or 128
 
-error[E31103]: 32 lanes cannot be the best for a wave of 8 to 16
+warning[E31103]: 32 lanes cannot be the best for a wave of 8 to 16, so only the first number counts
   --> wrong_ranges_of_waves.slang:16:18
    |
 16 | [WaveSize(8, 16, 32)]

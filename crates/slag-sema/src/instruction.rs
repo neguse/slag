@@ -3,10 +3,11 @@
 //! SPIR-V has the instruction itself, and GLSL can declare such a function.
 //! Every other target takes the body, if there is one.
 
+use crate::modifiers::written_number;
 use crate::world::*;
 use slag_base::{Name, Span};
 use slag_ir::{Cap, Lang, Need, Sym};
-use slag_syntax::{Ast, Expr, ExprId, ModKind, Modifier, UnaryOp};
+use slag_syntax::{Expr, ModKind, Modifier};
 
 /// The instruction that the attribute before a declaration names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,17 +18,6 @@ pub struct Instruction {
     /// The set of extended instructions that the number belongs to.
     pub set: Option<Name>,
     pub set_at: Span,
-}
-
-/// Whether an argument is a number as the attribute wants it. The attribute stands before anything has a value, so it takes no names and nothing to compute.
-pub(crate) fn is_plain_number(ast: &Ast, e: ExprId) -> bool {
-    match ast.exprs[e] {
-        Expr::Unary {
-            op: UnaryOp::Neg,
-            arg,
-        } => matches!(ast.exprs[arg], Expr::Int(..)),
-        ref e => matches!(e, Expr::Int(..)),
-    }
 }
 
 /// What a program writes instead of an attribute with which DXC brings SPIR-V into HLSL.
@@ -67,10 +57,7 @@ impl World {
         let &number = args.first()?;
         let span = |at: usize| args.get(at).map_or(m.span, |&e| ast.expr_spans[e]);
         Some(Instruction {
-            number: match ast.exprs[number] {
-                Expr::Int(n, ..) => u32::try_from(n).ok(),
-                _ => None,
-            },
+            number: written_number(&ast, number).and_then(|n| u32::try_from(n).ok()),
             number_at: span(0),
             set: args.get(1).and_then(|&e| match ast.exprs[e] {
                 Expr::Str(n) if !self.names.get(n).is_empty() => Some(n),

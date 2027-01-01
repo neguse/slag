@@ -3,6 +3,7 @@
 use super::decl::Head;
 use super::words::{Key, Term};
 use super::{Parser, Until};
+use crate::about::reads_attribute;
 use crate::ast::*;
 use crate::literal;
 use crate::token::Kind;
@@ -375,7 +376,12 @@ impl Parser<'_, '_> {
                 self.arguments();
             }
             let name = self.attribute_name(name);
-            self.add_modifier(ModKind::Attribute, name, word.0, args, start);
+            let is_read = reads_attribute(&self.ast, self.cx.names.get(name), &self.args[args..]);
+            let kind = match is_read {
+                true => ModKind::Attribute,
+                false => ModKind::Unread,
+            };
+            self.add_modifier(kind, name, word.0, args, start);
             self.eat(Kind::Comma);
             if matches!(self.kind, Kind::RBracket | Kind::End) {
                 break;

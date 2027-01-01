@@ -4,6 +4,7 @@
 
 use crate::check::Fx;
 use crate::glsl::ray_attribute;
+use crate::modifiers::{written, written_number};
 use crate::own_attributes::USAGE;
 use crate::registers::{OVERLAP, names_overlap};
 use crate::spirv_asm::nearest;
@@ -389,6 +390,7 @@ impl World {
         // Some have several names, and the messages use the one that is written.
         let (name, place) = self.name_of_attribute(m);
         let args = List::from(ast.args(m.args));
+        let is_unread = m.kind == ModKind::Unread;
         let is_short = args.len() < least as usize;
         if is_short || args.len() > most as usize {
             let wanted = match (least, most) {
@@ -403,18 +405,23 @@ impl World {
                 1 => "one is".into(),
                 n => text!("{n} are"),
             };
-            let what = text!("'[{name}]' takes {wanted}, but {given} given");
+            let effect = match is_unread {
+                true => ", so it does nothing",
+                false => "",
+            };
+            let what = text!("'[{name}]' takes {wanted}, but {given} given{effect}");
             let help = match known {
                 "require" => "name a capability, as in '[require(spirv)]'",
                 _ if most == 0 => "remove them",
                 _ => "write as many as it takes",
             };
             let d = match (is_short, most) {
+                (true, _) if is_unread => Diag::warning(31001, place, what),
                 (true, _) => Diag::error(31001, place, what),
                 (false, _) if known == USAGE => Diag::error(31120, place, what),
                 (false, _) if known == "vk::spirv_instruction" => Diag::error(31001, place, what),
                 (false, 0) => Diag::error(39999, place, what),
-                // Upstream reads the first ones and says nothing.
+                // Upstream says nothing about the others.
                 _ => Diag::warning(39999, place, what),
             };
             let is_error = d.severity == Severity::Error;
@@ -433,6 +440,17 @@ impl World {
                 .push(d.help(text!("write it before {}, or remove it", show_places(at))));
             return false;
         }
+        if is_unread {
+            // Of those with enough arguments, only these are ignored.
+            if !is_short && args.len() <= most as usize {
+                let what = text!(
+                    "the function for this derivative was not found, so '[{name}]' does nothing"
+                );
+                let d = Diag::warning(31148, place, what);
+                self.diags.push(d.help("name a function in this attribute"));
+            }
+            return false;
+        }
         if let Some((_, what)) = LATER.iter().find(|l| l.0 == known) {
             let what = text!("the attribute '[{name}]' ({what})");
             self.diags
@@ -442,11 +460,7 @@ impl World {
         let Some(&first) = args.first() else {
             return true;
         };
-        let (is_text, is_number) = match ast.exprs[first] {
-            Expr::Str(_) => (true, false),
-            Expr::Int(..) | Expr::Float(..) => (false, true),
-            _ => (false, false),
-        };
+        let is_text = matches!(ast.exprs[first], Expr::Str(_));
         let d = match known {
             "domain" | "outputtopology" | "partitioning" | "patchconstantfunc" if !is_text => {
                 Diag::error(31005, place, text!("'[{name}]' takes one text"))
@@ -461,7 +475,7 @@ impl World {
                 Diag::error(30019, at, text!("'[{name}]' takes one whole number"))
                     .help("write it without quotes")
             }
-            "maxtessfactor" if !is_number => Diag::error(31009, place, "'[maxtessfactor]' takes one number")
+            "maxtessfactor" if written(ast, first).is_none() => Diag::error(31009, place, "'[maxtessfactor]' takes one number")
                 .help("write the number itself, as in '[maxtessfactor(64.0)]'"),
             "shader" | "deprecated" | "allow" | "vk::image_format" | "COM" | "DllImport"
                 if !is_text =>
@@ -493,7 +507,7 @@ impl World {
                 Diag::warning(31111, ast.expr_spans[first], what)
                     .help(text!("it is only for '{}'; other warnings are turned off with '#pragma warning(disable: ...)'", OVERLAP))
             }
-            "vk::spirv_instruction" if !crate::instruction::is_plain_number(ast, first) => {
+            "vk::spirv_instruction" if written_number(ast, first).is_none() => {
                 Diag::error(31007, place, "the first argument of '[vk::spirv_instruction]' is the number of an instruction")
                     .help("write the number from the specification of SPIR-V")
             }
@@ -537,19 +551,49 @@ impl World {
         let Some(m) = ast.attr(d, self.attrs.lane) else {
             return Ok(());
         };
-        let mut known = List::new();
-        for &e in ast.args(m.args).iter().take(3) {
-            let mut fx = Fx::for_decl(self, s)?;
-            let v = fx.constant(e, TermId::scalar(slag_ir::Scalar::I32))?;
-            // A number that depends on a parameter still leaves the ones before it.
-            match self.terms.as_int(v) {
-                Some(n) => known.push((n, ast.expr_spans[e])),
-                None => break,
-            }
-        }
         let word = self.sources.first_word(m.span);
+        let numbers = self.lane_numbers(s)?;
+        if let (1, Some(&e)) = (numbers.len(), ast.args(m.args).get(1)) {
+            let what =
+                "a number of lanes is not known while compiling, so only the first one counts";
+            let d = Diag::warning(31103, ast.expr_spans[e], what);
+            let d = d.help("write 4, 8, 16, 32, 64 or 128");
+            self.diags
+                .push(d.label(word, "this attribute asks for them"));
+        }
+        // A number that depends on a parameter still leaves the ones before it.
+        let known = numbers.iter();
+        let known = known.map_while(|&(v, at)| Some((self.terms.as_int(v)?, at)));
+        let known: List<(i64, Span)> = known.collect();
         lanes(&known, word, &mut self.diags);
         Ok(())
+    }
+    /// The numbers in `[WaveSize(...)]`, which can depend on generic parameters.
+    ///
+    /// Upstream looks only at the first one. So if another one is not known, it stands alone.
+    pub fn lane_numbers(&mut self, s: Sym) -> Res<List<(TermId, Span)>> {
+        let ast = self.ast_of(s);
+        let mut out = List::new();
+        let Some(m) = ast.attr(self.syms[s].decl, self.attrs.lane) else {
+            return Ok(out);
+        };
+        let i32 = TermId::scalar(slag_ir::Scalar::I32);
+        for &e in ast.args(m.args).iter().take(3) {
+            let is_first = out.is_empty();
+            let v = self.fact(|w| {
+                let mut fx = Fx::for_decl(w, s)?;
+                match is_first {
+                    true => fx.constant(e, i32).map(Some),
+                    false => fx.try_constant(e, i32),
+                }
+            })?;
+            let Some(v) = v else {
+                out.truncate(1);
+                break;
+            };
+            out.push((v, ast.expr_spans[e]));
+        }
+        Ok(out)
     }
 }
 
@@ -559,36 +603,42 @@ pub(crate) fn names_of_compiler() -> impl Iterator<Item = &'static str> {
 
 /// What the numbers in `[WaveSize]` say. The second one is the most lanes, and the third is the best number for the shader.
 ///
-/// After a mistake in them the shader asks for nothing.
+/// After a mistake in the first one the shader asks for nothing. Upstream reads no other, so after a mistake there it asks for exactly the first.
 pub fn lanes(numbers: &[(i64, Span)], attr: Span, diags: &mut Diags) -> Lanes {
-    let mut refuse = |at, what, help| {
-        let d = Diag::error(31103, at, what).help(help);
-        diags.push(d.label(attr, "this attribute asks for them"));
-        Lanes::Any
-    };
-    if let Some(&(n, at)) = numbers
-        .iter()
-        .find(|(n, _)| !matches!(n, 4 | 8 | 16 | 32 | 64 | 128))
-    {
-        let what = text!("a wave cannot have {n} lanes");
-        return refuse(at, what, "write 4, 8, 16, 32, 64 or 128");
-    }
-    let number = |k| numbers.get(k).map(|&(n, _): &(i64, Span)| n as u32);
-    let (Some(fewest), most, best) = (number(0), number(1), number(2)) else {
+    let wrong = |n: &i64| !matches!(n, 4 | 8 | 16 | 32 | 64 | 128);
+    let any = "write 4, 8, 16, 32, 64 or 128";
+    let Some((&(first, at), others)) = numbers.split_first() else {
         return Lanes::Any;
     };
-    let most = most.unwrap_or(fewest);
-    if most < fewest {
-        let what = text!("a wave cannot have {fewest} lanes at least and {most} at most");
-        return refuse(numbers[1].1, what, "write the smaller number first");
+    if wrong(&first) {
+        let d = Diag::error(31103, at, text!("a wave cannot have {first} lanes"));
+        diags.push(d.help(any).label(attr, "this attribute asks for them"));
+        return Lanes::Any;
     }
-    if let Some(best) = best.filter(|n| !(fewest..=most).contains(n)) {
-        let what = text!("{best} lanes cannot be the best for a wave of {fewest} to {most}");
-        return refuse(numbers[2].1, what, "choose a number in the range");
+    let fewest = first as u32;
+    let most = others.first().map_or(first, |n| n.0);
+    let found = match (others.iter().find(|(n, _)| wrong(n)), others.get(1)) {
+        (Some(&(n, at)), _) => Some((at, text!("a wave cannot have {n} lanes"), any)),
+        _ if most < first => Some((
+            others[0].1,
+            text!("a wave cannot have {first} lanes at least and {most} at most"),
+            "write the smaller number first",
+        )),
+        (None, Some(&(best, at))) if !(first..=most).contains(&best) => Some((
+            at,
+            text!("{best} lanes cannot be the best for a wave of {first} to {most}"),
+            "choose a number in the range",
+        )),
+        _ => None,
+    };
+    if let Some((at, what, help)) = found {
+        let d = Diag::warning(31103, at, text!("{what}, so only the first number counts"));
+        diags.push(d.help(help).label(attr, "this attribute asks for them"));
+        return Lanes::Exactly(fewest);
     }
-    match fewest == most {
+    match first == most {
         true => Lanes::Exactly(fewest),
-        false => Lanes::Within(fewest, most, best),
+        false => Lanes::Within(fewest, most as u32, others.get(1).map(|n| n.0 as u32)),
     }
 }
 
@@ -624,7 +674,7 @@ impl Fx<'_> {
     ) -> Res<()> {
         let ast = self.ast.clone();
         for m in mods {
-            if m.kind != ModKind::Attribute {
+            if !matches!(m.kind, ModKind::Attribute | ModKind::Unread) {
                 // `no_diff f();` is a mark on the call, and has a check of its own.
                 if !is_value || m.kind != ModKind::Word(Word::NoDiff) {
                     self.w.idle_word(m, what);

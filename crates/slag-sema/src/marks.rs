@@ -103,7 +103,7 @@ impl World {
     pub(crate) fn mark_span(&self, m: &Modifier) -> Span {
         match m.kind {
             // `vk::` in front says only where the name comes from.
-            ModKind::Attribute => self.sources.token(Loc(m.data)),
+            ModKind::Attribute | ModKind::Unread => self.sources.token(Loc(m.data)),
             _ => m.span,
         }
     }

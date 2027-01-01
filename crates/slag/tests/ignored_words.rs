@@ -161,3 +161,38 @@ fn the_order_of_a_matrix_before_other_types() {
     assert_eq!(first, last);
     assert_ne!(first, other);
 }
+
+/// An attribute with more arguments than it takes says nothing at all, not what the first ones say.
+#[test]
+fn attributes_that_upstream_ignores_as_a_whole() {
+    let block = format!(
+        "struct S {{ float x; @ float y; }}; ConstantBuffer<S> b; {MAIN} {{ o[0] = b.y; }}"
+    );
+    change_nothing(&block, "[[vk::offset(64,1)]]", "E39999");
+    let buffer = format!("@ RWStructuredBuffer<float> b; {MAIN} {{ o[0] = b[1]; }}");
+    change_nothing(
+        &buffer,
+        "[[vk::binding(6,2,1)]] [[vk::binding(x,y,z)]]",
+        "E39999",
+    );
+    let sizes = format!(
+        "@ float f(float x) {{ return x * x; }} [Differentiable] float g(float x) {{ return no_diff f(x) * x; }} {MAIN} {{ o[0] = fwd_diff(g)(diffPair(i, 1.0)).d; }}"
+    );
+    change_nothing(&sizes, "[ForwardDerivative(sizeof(int))]", "E31148");
+    change_nothing(&sizes, "[OverloadRank] [OverloadRank()]", "E31001");
+    change_nothing(&sizes, "[OverloadRank(5,1)]", "E39999");
+}
+
+/// Of these, upstream reads the first ones.
+#[test]
+fn arguments_that_are_too_many() {
+    let plain = format!("[WaveSize(4)] {MAIN} {{ o[0] = WaveGetLaneCount(); }}");
+    let (plain, _) = compiled(&plain);
+    for more in ["4, 5", "4, 1, 1", "4, \"text\"", "4, i"] {
+        let (code, said) = compiled(&format!(
+            "[WaveSize({more})] {MAIN} {{ o[0] = WaveGetLaneCount(); }}"
+        ));
+        assert_eq!(code, plain, "{more}");
+        assert_eq!(said, ["E31103"], "{more}");
+    }
+}

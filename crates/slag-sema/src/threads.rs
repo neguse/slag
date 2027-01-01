@@ -105,7 +105,7 @@ impl World {
         let Some(m) = ast.attr(d, self.attrs.numthreads) else {
             return Ok(());
         };
-        for &e in ast.args(m.args) {
+        for &e in ast.args(m.args).iter().take(3) {
             let at = self.sources.first_word(m.span);
             if let ThreadCount::Value(v) = self.thread_count(s, e)?
                 && let Some(n) = self.terms.as_int(v)

@@ -1,0 +1,150 @@
+warning[E39999]: '[vk::offset]' takes one argument, but 2 are given, so it does nothing
+ --> arguments_that_nobody_reads.slang:6:11
+  |
+6 |     [[vk::offset(64, 1)]] float4 second;
+  |           ^^^^^^
+  |
+help: write as many as it takes
+
+warning[E39999]: '[vk::binding]' takes 1 to 2 arguments, but 3 are given, so it does nothing
+ --> arguments_that_nobody_reads.slang:8:7
+  |
+8 | [[vk::binding(6, 2, 1)]] ConstantBuffer<Lights> lights;
+  |       ^^^^^^^
+  |
+help: write as many as it takes
+
+warning[E39999]: '[vk::binding]' takes 1 to 2 arguments, but 3 are given, so it does nothing
+ --> arguments_that_nobody_reads.slang:9:7
+  |
+9 | [[vk::binding(changing, "two", nobody)]] Texture2D image;
+  |       ^^^^^^^
+  |
+help: write as many as it takes
+
+warning[E39999]: '[vk::constant_id]' takes one argument, but 2 are given
+  --> arguments_that_nobody_reads.slang:10:7
+   |
+10 | [[vk::constant_id(7, "text")]] const int count = 3;
+   |       ^^^^^^^^^^^
+   |
+help: write as many as it takes
+
+warning[E31001]: '[OverloadRank]' takes one argument, but none is given, so it does nothing
+  --> arguments_that_nobody_reads.slang:11:2
+   |
+11 | [OverloadRank] float rank(int x) { return x; }
+   |  ^^^^^^^^^^^^
+   |
+help: write as many as it takes
+
+warning[E39999]: '[OverloadRank]' takes one argument, but 2 are given, so it does nothing
+  --> arguments_that_nobody_reads.slang:12:2
+   |
+12 | [OverloadRank(1, 2)] float rank(float x) { return x; }
+   |  ^^^^^^^^^^^^
+   |
+help: write as many as it takes
+
+warning[E39999]: '[numthreads]' takes 1 to 3 arguments, but 4 are given
+  --> arguments_that_nobody_reads.slang:14:2
+   |
+14 | [numthreads(4, 1, 1, 0)] void four() { }
+   |  ^^^^^^^^^^
+   |
+help: write as many as it takes
+
+warning[E39999]: '[numthreads]' takes 1 to 3 arguments, but 4 are given
+  --> arguments_that_nobody_reads.slang:15:2
+   |
+15 | [numthreads(4, 1, 1, "text")] [WaveSize(4, "text")] void named() { }
+   |  ^^^^^^^^^^
+   |
+help: write as many as it takes
+
+warning[E31103]: a number of lanes is not known while compiling, so only the first one counts
+  --> arguments_that_nobody_reads.slang:15:44
+   |
+15 | [numthreads(4, 1, 1, "text")] [WaveSize(4, "text")] void named() { }
+   |                                            ^^^^^^
+   |                                -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+warning[E31103]: a wave cannot have 5 lanes, so only the first number counts
+  --> arguments_that_nobody_reads.slang:16:14
+   |
+16 | [WaveSize(4, 5)] void five() { }
+   |              ^
+   |  -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+warning[E31103]: a wave cannot have 8 lanes at least and 4 at most, so only the first number counts
+  --> arguments_that_nobody_reads.slang:17:14
+   |
+17 | [WaveSize(8, 4)] void turned() { }
+   |              ^
+   |  -------- this attribute asks for them
+   |
+help: write the smaller number first
+
+warning[E31103]: 64 lanes cannot be the best for a wave of 4 to 8, so only the first number counts
+  --> arguments_that_nobody_reads.slang:18:17
+   |
+18 | [WaveSize(4, 8, 64)] void best() { }
+   |                 ^^
+   |  -------- this attribute asks for them
+   |
+help: choose a number in the range
+
+warning[E31103]: a number of lanes is not known while compiling, so only the first one counts
+  --> arguments_that_nobody_reads.slang:19:14
+   |
+19 | [WaveSize(4, changing)] void late() { }
+   |              ^^^^^^^^
+   |  -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+error[E31103]: a wave cannot have 5 lanes
+  --> arguments_that_nobody_reads.slang:20:11
+   |
+20 | [WaveSize(5, 8)] void first() { }
+   |           ^
+   |  -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+warning[E31148]: the function for this derivative was not found, so '[ForwardDerivative]' does nothing
+  --> arguments_that_nobody_reads.slang:23:2
+   |
+23 | [ForwardDerivative(sizeof(int))] float once(float x) { return x; }
+   |  ^^^^^^^^^^^^^^^^^
+   |
+help: name a function in this attribute
+
+error[E31148]: the function for this derivative was not found
+  --> arguments_that_nobody_reads.slang:24:2
+   |
+24 | [ForwardDerivative(4)] float twice(float x) { return x; }
+   |  ^^^^^^^^^^^^^^^^^
+   |
+help: name a function in this attribute
+
+error[E31009]: '[maxtessfactor]' takes one number
+  --> arguments_that_nobody_reads.slang:28:2
+   |
+28 | [maxtessfactor(63 + 1)] [[vk::spirv_instruction(12 + 1)]] float b(float x);
+   |  ^^^^^^^^^^^^^
+   |
+help: write the number itself, as in '[maxtessfactor(64.0)]'
+
+error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
+  --> arguments_that_nobody_reads.slang:28:31
+   |
+28 | [maxtessfactor(63 + 1)] [[vk::spirv_instruction(12 + 1)]] float b(float x);
+   |                               ^^^^^^^^^^^^^^^^^
+   |
+help: write the number from the specification of SPIR-V
+

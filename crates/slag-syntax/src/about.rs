@@ -79,6 +79,42 @@ impl About {
     }
 }
 
+/// The attributes that upstream ignores as a whole unless they have as many arguments, with the fewest and the most. Of the others, it reads the first ones.
+///
+/// Where the fewest are none, leaving them out is an error of its own.
+const EXACT: [(&str, usize, usize); 8] = [
+    ("OverloadRank", 1, 1),
+    ("__GLSLRequireShaderInputParameter", 0, 1),
+    ("anyValueSize", 0, 1),
+    ("vk::binding", 0, 2),
+    ("vk::index", 0, 1),
+    ("vk::input_attachment_index", 0, 1),
+    ("vk::location", 0, 1),
+    ("vk::offset", 0, 1),
+];
+
+/// The attributes that name a function. Upstream ignores them when a size such as `sizeof(int)` stands there, but no other number.
+const NAMING: [&str; 3] = [
+    "BackwardDerivative",
+    "ForwardDerivative",
+    "PrimalSubstitute",
+];
+
+/// Whether upstream reads an attribute with these arguments.
+pub(crate) fn reads_attribute(ast: &Ast, name: &str, args: &[ExprId]) -> bool {
+    let is_size = args.first().is_some_and(|&e| {
+        use Special::{AlignOf, CountOf, SizeOf};
+        let what = match ast.exprs[e] {
+            Expr::Special { what, .. } => Some(what),
+            _ => None,
+        };
+        matches!(what, Some(SizeOf | AlignOf | CountOf))
+    });
+    let exact = EXACT.iter().find(|a| a.0 == name);
+    exact.is_none_or(|&(_, least, most)| (least..=most).contains(&args.len()))
+        && !(is_size && NAMING.contains(&name))
+}
+
 /// A declaration and what it stands in.
 #[derive(Clone, Copy, Debug)]
 pub struct WordPlace {

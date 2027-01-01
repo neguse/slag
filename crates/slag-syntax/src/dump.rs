@@ -510,6 +510,7 @@ impl Writer<'_> {
                 ModKind::Word(w) => w.text(),
                 ModKind::Idle(_) => "idle",
                 ModKind::Attribute => "@",
+                ModKind::Unread => "unread",
                 ModKind::Semantic => ":",
                 ModKind::Register => "register",
                 ModKind::PackOffset => "packoffset",

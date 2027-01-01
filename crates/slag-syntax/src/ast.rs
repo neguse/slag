@@ -725,6 +725,8 @@ pub enum ModKind {
     Idle(Word),
     /// `[name(args)]`. A name with a scope is stored as `scope::name`, and `data` is the [`Loc`] of its last word.
     Attribute,
+    /// The same with arguments for which upstream ignores it as a whole. Nothing else may take it for a [`ModKind::Attribute`].
+    Unread,
     /// `: NAME`. `data` is the number at the end of the name, which `name` does not contain.
     Semantic,
     /// `: register(t3, space1)`. `name` is the letter, and `data` the number or [`Modifier::NO_NUMBER`].

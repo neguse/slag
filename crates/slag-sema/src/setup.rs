@@ -4,6 +4,7 @@
 //! A number can depend on the arguments, so [`World::attribute_number`] gives a term, and expansion puts the arguments in.
 
 use crate::check::Fx;
+use crate::modifiers::{Written, written};
 use crate::world::*;
 use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
 use slag_ir::{
@@ -79,17 +80,12 @@ impl World {
         let m = ast.attr(self.syms[s].decl, attr)?;
         Some(Span::at(m.span.start, self.name(attr).len()))
     }
-    /// An argument of an attribute that is a number, and its place.
+    /// The first argument of an attribute that is a number, and its place.
     /// The generic arguments are not in it yet.
-    pub fn attribute_number(
-        &mut self,
-        s: Sym,
-        attr: Name,
-        at: usize,
-    ) -> Res<Option<(TermId, Span)>> {
+    pub fn attribute_number(&mut self, s: Sym, attr: Name) -> Res<Option<(TermId, Span)>> {
         let ast = self.ast_of(s);
         let m = ast.attr(self.syms[s].decl, attr);
-        let Some(&e) = m.and_then(|m| ast.args(m.args).get(at)) else {
+        let Some(&e) = m.and_then(|m| ast.args(m.args).first()) else {
             return Ok(None);
         };
         let v = self.fact(|w| Fx::for_decl(w, s)?.constant(e, TermId::scalar(Scalar::I32)))?;
@@ -147,11 +143,10 @@ impl World {
     fn max_factor_of(&self, s: Sym) -> Option<f32> {
         let ast = self.ast_of(s);
         let m = ast.attr(self.syms[s].decl, self.attrs.max_factor)?;
-        match ast.exprs[*ast.args(m.args).first()?] {
-            Expr::Int(n, ..) => Some(n as f32),
-            Expr::Float(bits, ..) => Some(f64::from_bits(bits) as f32),
-            _ => None,
-        }
+        Some(match written(&ast, *ast.args(m.args).first()?)? {
+            Written::Int(n) => n as f32,
+            Written::Float(x) => x as f32,
+        })
     }
     /// How a compute shader divides the threads of a group for derivatives.
     fn fours_of(&mut self, s: Sym) -> Divided {

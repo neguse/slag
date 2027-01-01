@@ -258,7 +258,7 @@ impl World {
     /// Reports that two words, of which `last` comes later, cannot stand together.
     pub(crate) fn report_both(&mut self, first: &Modifier, last: &Modifier) {
         let name = |m: &Modifier| match m.kind {
-            ModKind::Attribute => text!("'[{}]'", self.name(m.name)),
+            ModKind::Attribute | ModKind::Unread => text!("'[{}]'", self.name(m.name)),
             ModKind::Word(w) | ModKind::Idle(w) => text!("'{}'", w.text()),
             _ => text!("'{}'", self.name(m.name)),
         };
