@@ -1,0 +1,16 @@
+error[E30701]: 'SV_TessFactor' has the type 'float' or 'float[]', and not 'float2x2'
+ --> factors_everywhere.slang:3:26
+  |
+3 | struct Turned { float2x2 edges : SV_TessFactor; float inside[2] : SV_InsideTessFactor; }
+  |                          ^^^^^
+  |
+help: write an array of 'float' with one number for each part of the patch
+
+error[E30701]: 'SV_TessFactor' has the type 'float' or 'float[]', and not 'Names'
+ --> factors_everywhere.slang:5:22
+  |
+5 | struct Named { Names edges : SV_TessFactor; float inside[2] : SV_InsideTessFactor; }
+  |                      ^^^^^
+  |
+help: write an array of 'float' with one number for each part of the patch
+

@@ -243,7 +243,7 @@ fn requests_can_be_wrong() {
         change(&mut target);
         r.targets = slag::base::List::from([slag::Target::Code(target)]);
     }
-    let cases: [(&str, Change); 52] = [
+    let cases: [(&str, Change); 53] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -341,6 +341,11 @@ fn requests_can_be_wrong() {
             start(r, "fill", None);
             r.ignore_capabilities = true;
             r.targets = slag::base::List::from([code(Platform::new(Lang::Metal))]);
+        }),
+        ("factors_everywhere", |r| {
+            start(r, "turned", None);
+            start(r, "named", None);
+            r.ignore_capabilities = true;
         }),
         ("shaders_without_a_stage", |r| start(r, "Both", None)),
         ("shaders_of_another_stage", |r| {

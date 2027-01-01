@@ -233,21 +233,25 @@ impl World {
             return Ok(());
         };
         let system = System::from_semantic(self.name(m.name));
+        // No target can pass factors in another form, so this holds whatever the library says about the semantic.
+        // The patch has them where the function for it gives them, and where the domain shader takes them.
+        let has_factors = v.of_patch || stage == Stage::Domain && !v.output;
+        let is_factor = matches!(system, Some(System::TessFactor | System::InsideTessFactor));
+        if has_factors && is_factor && !self.is_list_of_numbers(v.ty) {
+            let name = Text::from(self.name(m.name));
+            let is = self.show(v.ty);
+            self.diags.push(
+                Diag::error(
+                    30701,
+                    v.at,
+                    text!("'{name}' has the type 'float' or 'float[]', and not '{is}'"),
+                )
+                .help("write an array of 'float' with one number for each part of the patch"),
+            );
+            return Ok(());
+        }
         if v.of_patch {
-            // Upstream checks nothing here, so only what no target can pass is refused.
-            let is_factor = matches!(system, Some(System::TessFactor | System::InsideTessFactor));
-            if is_factor && !self.is_list_of_numbers(v.ty) {
-                let name = Text::from(self.name(m.name));
-                let is = self.show(v.ty);
-                self.diags.push(
-                    Diag::error(
-                        30701,
-                        v.at,
-                        text!("'{name}' has the type 'float' or 'float[]', and not '{is}'"),
-                    )
-                    .help("write an array of 'float' with one number for each part of the patch"),
-                );
-            }
+            // Upstream checks nothing here.
             return Ok(());
         }
         let is_depth = matches!(
